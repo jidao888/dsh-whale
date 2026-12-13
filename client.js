@@ -13,6 +13,30 @@ window.__ModuleLoader__.load({
     const NS = 'dsh-whale'
     const SEGMENT = '/dsh-whale'
 
+    /**
+     * 把「一行一段」的分镜稿解析成 createVideo 吃的数据。
+     * 格式：`标题｜旁白`，竖线可全角可半角；只写一行就当作旁白。
+     * 空行忽略。解析不出东西时返回 undefined，让宿主走自动切段。
+     */
+    function parseScenes(text) {
+      const raw = String(text ?? '').trim()
+      if (raw.length === 0) return undefined
+      const scenes = []
+      for (const line of raw.split(/\r?\n/)) {
+        const trimmed = line.trim()
+        if (trimmed.length === 0) continue
+        const match = trimmed.match(/^(.*?)[｜|](.*)$/)
+        if (match) {
+          const heading = match[1].trim()
+          const narrationHint = match[2].trim()
+          scenes.push({ heading: heading || undefined, narrationHint })
+        } else {
+          scenes.push({ narrationHint: trimmed })
+        }
+      }
+      return scenes.length > 0 ? scenes : undefined
+    }
+
     const ZH = {
       nav: '鲸鱼',
       title: '成长型鲸鱼',
@@ -59,6 +83,8 @@ window.__ModuleLoader__.load({
       svCover: '做封面',
       svDuration: '时长（秒）',
       svEnv: '检查渲染环境',
+      svScenesHint: '分镜稿（可选）——一行一段，格式「标题｜旁白」。留空则按主题自动切段。',
+      svScenesPlaceholder: '开头钩子｜你有没有发现，鱼缸里的鱼从来不睡觉？\n中间｜因为它们没有眼睑，只能半脑休息。\n收尾｜评论区说说你养过什么。',
       svFontPath: '字体文件',
       svOutDir: '视频输出目录',
       svOutDirPlaceholder: '留空则用数据目录下的 videos/',
@@ -188,6 +214,8 @@ window.__ModuleLoader__.load({
       svCover: 'Make cover',
       svDuration: 'Duration (s)',
       svEnv: 'Check render env',
+      svScenesHint: 'Storyboard (optional) — one scene per line, "heading | narration". Leave blank to auto-split from the topic.',
+      svScenesPlaceholder: 'Hook | Did you know fish in a tank never sleep?\nMiddle | They have no eyelids, so they rest one hemisphere at a time.\nOutro | Tell me what you have kept in the comments.',
       svFontPath: 'Font file',
       svOutDir: 'Video output dir',
       svOutDirPlaceholder: 'Leave empty to use videos/ under the data dir',
@@ -390,6 +418,8 @@ window.__ModuleLoader__.load({
         const [svIndex, setSvIndex] = React.useState(0)
         const [svFile, setSvFile] = React.useState('')
         const [svDuration, setSvDuration] = React.useState(30)
+        // 分镜稿：一行一段，格式「标题｜旁白」。留空则由主题自动切段。
+        const [svScenes, setSvScenes] = React.useState('')
         const [chatText, setChatText] = React.useState('')
         const [chatResult, setChatResult] = React.useState('')
         const [learnText, setLearnText] = React.useState('')
@@ -899,6 +929,13 @@ window.__ModuleLoader__.load({
                 }),
               }, t('svShare')),
             ),
+            h('p', { style: { ...C.label, marginTop: 12 } }, t('svScenesHint')),
+            h('textarea', {
+              style: { ...C.input, minHeight: 96, resize: 'vertical', fontFamily: 'inherit' },
+              placeholder: t('svScenesPlaceholder'),
+              value: svScenes,
+              onChange: (event) => setSvScenes(event.target.value),
+            }),
             h('p', { style: { ...C.label, marginTop: 12 } }, t('svPublishTitle')),
             h('div', { style: { ...C.row, marginTop: 6 } },
               h('input', {
@@ -937,7 +974,12 @@ window.__ModuleLoader__.load({
                 onClick: () => run(async () => {
                   const data = await call('/sv/make', {
                     method: 'POST',
-                    body: JSON.stringify({ platform: sv.defaultPlatform || 'douyin', title: svText, duration: svDuration }),
+                    body: JSON.stringify({
+                      platform: sv.defaultPlatform || 'douyin',
+                      title: svText,
+                      duration: svDuration,
+                      scenes: parseScenes(svScenes),
+                    }),
                   })
                   setSvResult(JSON.stringify(data, null, 2))
                 }),
