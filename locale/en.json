@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Growing whale",
+    "description": "Cross-session memory with per-turn recall, a mind tree, emotions and persona, a free-model candidate pool, and self-driven intents.",
+    "detail": "docs/DETAIL.md"
+  }
+}

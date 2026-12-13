@@ -1,0 +1,116 @@
+/**
+ * 短视频动作自检：用假 page 跑一遍新增动作的失败路径。
+ *
+ * 目的不是证明功能可用（那必须实机登录），而是证明：
+ * 1. 失败时返回真实 error，而不是抛异常；
+ * 2. 绝不返回假的 ok:true。
+ */
+import { PlatformSession, PLATFORMS } from '../src/shortvideo.js'
+
+/** 一个几乎什么都不支持的 page：所有查询返回空。 */
+function barrenPage() {
+  return {
+    async eval() { return false },
+    async text() { return '' },
+    async texts() { return [] },
+    async url() { return 'https://example.com/' },
+    async click() {},
+    async type() {},
+    async goto() {},
+    async scroll() {},
+    async waitFor() { return false },
+    async screenshot() { return '' },
+  }
+}
+
+/** 一个很"配合"的 page：假装页面上什么都有。 */
+function richPage() {
+  const state = { files: [] }
+  return {
+    state,
+    async eval(expression) {
+      const text = String(expression)
+      if (text.includes('setFileInputFiles') || text.includes('document.querySelectorAll')) {
+        return [{ innerText: '第一条评论' }, { innerText: '第二条评论' }]
+      }
+      if (text.includes('aria-pressed')) return 'clicked'
+      return true
+    },
+    async text() { return '测试标题' },
+    async texts() { return ['第一条评论 很好', '第二条评论 不错', '第三条'] },
+    async url() { return 'https://www.douyin.com/video/123' },
+    async click() {},
+    async type() {},
+    async goto() {},
+    async scroll() {},
+    async waitFor() { return true },
+    async screenshot() { return '' },
+    async setFileInputFiles(selector, files) {
+      state.files.push({ selector, files })
+      return { ok: true }
+    },
+  }
+}
+
+const out = []
+const record = (label, value) => {
+  out.push(`${label}: ${JSON.stringify(value)}`)
+}
+
+// --- 1. 一切缺失的平台：所有新动作都必须如实报错 ---
+{
+  const session = new PlatformSession(barrenPage(), 'douyin', {})
+  record('A1 replyComment(空缺)', await session.replyComment('亚马逊'))
+  record('A2 replyDm(空缺)', await session.replyDm('在吗'))
+  record('A3 collect(空缺)', await session.collect())
+  record('A4 shareToOwner(无主人)', await session.shareToOwner())
+  record('A5 publish(无文件)', await session.publish({}))
+  record('A6 createVideo(无主题)', await session.createVideo({}))
+}
+
+// --- 2. 没配主人时，即使传递了 ownerName 也要走通搜索分支 ---
+{
+  const session = new PlatformSession(barrenPage(), 'douyin', { ownerName: '主人' })
+  record('B1 shareToOwner(找不到分享按钮)', await session.shareToOwner({ note: '看看这个' }))
+}
+
+// --- 3. 有 setFileInputFiles 的 page：publish 应该能走到上传 ---
+{
+  const page = richPage()
+  const session = new PlatformSession(page, 'douyin', {})
+  const result = await session.publish({ filePath: 'E:/tmp/a.mp4', title: '标题', tags: ['测试'] })
+  record('C1 publish(rich)', result)
+  record('C1 files', page.state.files)
+}
+
+// --- 4. 没有 setFileInputFiles 的 page：publish 必须明确拒绝 ---
+{
+  const session = new PlatformSession(barrenPage(), 'douyin', {})
+  record('D1 publish(无上传能力)', await session.publish({ filePath: 'E:/tmp/a.mp4' }))
+}
+
+// --- 5. createVideo 永远是配方，不 spawn ---
+{
+  const session = new PlatformSession(barrenPage(), 'douyin', {})
+  record('E1 createVideo(有ffmpeg)', await session.createVideo({ topic: 'AI 插件', duration: 30 }, { ffmpegAvailable: true }))
+  record('E2 createVideo(无ffmpeg)', await session.createVideo({ topic: 'AI 插件', duration: 20 }, { ffmpegAvailable: false }))
+}
+
+// --- 6. 三个平台都必须配齐新字段 ---
+for (const key of Object.keys(PLATFORMS)) {
+  const spec = PLATFORMS[key]
+  const required = ['commentReplyButton', 'collectButton', 'shareButton', 'publishEntry', 'publishFileInput', 'ownerSearch']
+  const missing = required.filter((field) => !(field in spec))
+  record(`F ${key}`, missing.length === 0 ? 'fields ok' : `MISSING ${missing.join(',')}`)
+}
+
+console.log(out.join('\n'))
+
+// 断言：任何一项都不应该出现 ok:true 的假成功
+const fakeSuccess = out.filter((line) =>
+  /"ok":true/.test(line) && /A[1-6]|B1|D1/.test(line))
+if (fakeSuccess.length > 0) {
+  console.error('\n!!! 假成功:', fakeSuccess.join('\n'))
+  process.exit(1)
+}
+console.log('\n断言通过：所有缺失场景都没有返回假 ok:true')

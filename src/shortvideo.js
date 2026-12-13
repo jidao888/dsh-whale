@@ -1,0 +1,785 @@
+/**
+ * 短视频平台层：抖音 / 头条 / B站。
+ *
+ * 设计原则：
+ * 1. 平台差异只放在 PLATFORMS 表里，动作逻辑（刷、读评论、回评、点赞、
+ *    关注、私聊）是共用的，新增平台只要加一条配置。
+ * 2. 所有动作都是「尽力而为」：找不到元素就如实说找不到，不假装成功。
+ * 3. 节奏带随机抖动。这不是为了骗平台，是因为连续匀速操作本来就是机器
+ *    特征，而真实用户不会那样点。仍然会被识别——风险由使用者承担。
+ */
+
+import { delay } from './browser.js'
+
+/**
+ * 每个平台的选择器与地址。改版后只需要动这里。
+ *
+ * 注意：这里是原生 CSS 选择器，不是 Playwright 语法。`:has-text()` 之类的
+ * 派生选择器在 querySelector 里不成立，带文字的按钮用 `buttonText` 字段
+ * 通过文本匹配来点，见 clickByText。
+ */
+export const PLATFORMS = {
+  douyin: {
+    label: '抖音',
+    home: 'https://www.douyin.com/',
+    feed: 'https://www.douyin.com/?recommend=1',
+    // 视频卡片容器
+    card: '[data-e2e="recommend-list-item-container"], li[data-e2e="scroll-list-item"]',
+    // 播放页里"下一个"用滚轮，不用按钮
+    nextScroll: 900,
+    title: '[data-e2e="video-desc"], h1',
+    author: '[data-e2e="video-author-name"], .author-name',
+    likeButton: '[data-e2e="video-player-digg"], [data-e2e="like-icon"]',
+    commentList: '[data-e2e="comment-list"] [data-e2e="comment-item"], .comment-item',
+    commentText: '[data-e2e="comment-content"], .comment-content',
+    commentInput: '[data-e2e="comment-input"] textarea, .public-DraftEditor-content, textarea[placeholder*="善"]',
+    commentSubmit: '[data-e2e="comment-publish"]',
+    commentSubmitText: '发送',
+    followButton: '[data-e2e="video-player-follow"]',
+    followButtonText: '关注',
+    dmEntry: '[data-e2e="video-player-message"]',
+    dmEntryText: '私信',
+    dmInput: 'textarea[placeholder*="消息"], .message-input textarea',
+    dmSend: '',
+    dmSendText: '发送',
+    // ---- 以下为回复/收藏/分享/发布，选择器均未实机校准，改版时须先核对这些 ----
+    // 每条评论上的「回复」按钮（结构随页面版本变化，多半只能靠文字兜底）
+    commentReplyButton: '',
+    commentReplyButtonText: '回复',
+    commentAuthor: '[data-e2e="comment-item"] [data-e2e="comment-author"], .comment-item .user-name',
+    collectButton: '[data-e2e="video-player-collect"], [data-e2e="collect-icon"]',
+    collectButtonText: '收藏',
+    collectActiveClass: 'active',
+    shareButton: '[data-e2e="video-player-share"], [data-e2e="share-icon"]',
+    shareButtonText: '分享',
+    shareDmEntry: '',
+    shareDmEntryText: '私信',
+    ownerSearch: 'input[placeholder*="搜索"], input[type="search"]',
+    // 创作中心：上传/发布
+    publishEntry: 'https://creator.douyin.com/creator-micro/content/upload',
+    publishFileInput: 'input[type="file"]',
+    publishTitleInput: 'input[placeholder*="标题"], textarea[placeholder*="标题"], .title-input input',
+    publishSubmit: '',
+    publishSubmitText: '发布',
+    dmList: '',
+    dmItem: '',
+    dmUnreadBadge: '',
+  },
+  toutiao: {
+    label: '头条',
+    home: 'https://www.toutiao.com/',
+    feed: 'https://www.toutiao.com/?wid=0',
+    card: '.feed-card-wrapper, .video-card',
+    nextScroll: 800,
+    title: 'h1.article-title, .video-title',
+    author: '.author-name, .user-name',
+    likeButton: '.digg-icon, [class*="like"]',
+    commentList: '.comment-item, [class*="comment-item"]',
+    commentText: '.comment-content, [class*="comment-content"]',
+    commentInput: 'textarea[placeholder*="评论"], .comment-input textarea',
+    commentSubmit: 'button[class*="submit"]',
+    commentSubmitText: '发布',
+    followButton: '',
+    followButtonText: '关注',
+    dmEntry: '',
+    dmEntryText: '私信',
+    dmInput: 'textarea[placeholder*="消息"]',
+    dmSend: '',
+    dmSendText: '发送',
+    commentReplyButton: '',
+    commentReplyButtonText: '回复',
+    commentAuthor: '.comment-item .user-name',
+    collectButton: '',
+    collectButtonText: '收藏',
+    collectActiveClass: 'active',
+    shareButton: '',
+    shareButtonText: '分享',
+    shareDmEntry: '',
+    shareDmEntryText: '私信',
+    ownerSearch: 'input[placeholder*="搜索"], input[type="search"]',
+    // 头条的发布入口在 mp.toutiao.com，需单独登录
+    publishEntry: 'https://mp.toutiao.com/profile_v4/xigua/upload-video',
+    publishFileInput: 'input[type="file"]',
+    publishTitleInput: '',
+    publishSubmit: '',
+    publishSubmitText: '发布',
+    dmList: '',
+    dmItem: '',
+    dmUnreadBadge: '',
+  },
+  bilibili: {
+    label: 'B站',
+    home: 'https://www.bilibili.com/',
+    feed: 'https://www.bilibili.com/video/online.html',
+    card: '.bili-video-card',
+    nextScroll: 700,
+    title: 'h1.video-title, .video-title',
+    author: '.up-name, .username',
+    likeButton: '.video-like, .like',
+    commentList: '.reply-item, .sub-reply-item',
+    commentText: '.reply-content, .sub-reply-content',
+    commentInput: '.reply-box textarea, textarea[placeholder*="评论"]',
+    commentSubmit: '.reply-btn',
+    commentSubmitText: '发布',
+    followButton: '.follow-btn',
+    followButtonText: '关注',
+    dmEntry: '.send-msg',
+    dmEntryText: '私信',
+    dmInput: 'textarea[placeholder*="消息"]',
+    dmSend: '',
+    dmSendText: '发送',
+    commentReplyButton: '',
+    commentReplyButtonText: '回复',
+    commentAuthor: '.reply-item .user-name, .sub-user-name',
+    collectButton: '.collect-btn, [class*="collect"]',
+    collectButtonText: '收藏',
+    collectActiveClass: 'active',
+    shareButton: '.share-btn, [class*="share"]',
+    shareButtonText: '分享',
+    shareDmEntry: '',
+    shareDmEntryText: '私信',
+    ownerSearch: 'input[placeholder*="搜索"], input[type="search"]',
+    // B站创作中心
+    publishEntry: 'https://member.bilibili.com/platform/upload/video/frame',
+    publishFileInput: 'input[type="file"]',
+    publishTitleInput: 'input[placeholder*="标题"], .video-title input',
+    publishSubmit: '',
+    publishSubmitText: '发布',
+    dmList: '',
+    dmItem: '',
+    dmUnreadBadge: '',
+  },
+}
+
+/** 随机停顿：把匀速变成有抖动的节奏。 */
+function jitter(baseMs, spreadMs = 0.5) {
+  const low = baseMs * (1 - spreadMs / 2)
+  const high = baseMs * (1 + spreadMs / 2)
+  return Math.round(low + Math.random() * (high - low))
+}
+
+/**
+ * 按可见文字点按钮。
+ *
+ * 原生 CSS 没有 :has-text()。这里在页面上下文里遍历候选元素，匹配
+ * innerText 完全相等或以它开头的那个，再点。找不到返回 false。
+ */
+async function clickByText(page, selector, text) {
+  if (!text) return false
+  const expression = `(() => {
+    const wanted = ${JSON.stringify(String(text))};
+    const nodes = document.querySelectorAll(${JSON.stringify(selector || 'button, [role="button"], a, span, div')});
+    for (const el of nodes) {
+      const label = (el.innerText || '').trim();
+      if (!label) continue;
+      if (label === wanted || label.startsWith(wanted)) {
+        // 只点最内层的那个，避免点到外层容器连带触发别的行为
+        if (el.querySelector('button, [role="button"]')) continue;
+        el.scrollIntoView({ block: 'center' });
+        el.click();
+        return true;
+      }
+    }
+    return false;
+  })()`
+  return Boolean(await page.eval(expression).catch(() => false))
+}
+
+/** 从文本里粗略抽互动量，用于判断这条内容值不值得停。 */
+function parseCount(text) {
+  const value = String(text ?? '').trim()
+  if (!value) return 0
+  const match = value.match(/([\d.]+)\s*(万|w|W|k|K)?/)
+  if (!match) return 0
+  const number = Number(match[1])
+  if (!Number.isFinite(number)) return 0
+  const unit = match[2]
+  if (unit === '万' || unit === 'w' || unit === 'W') return Math.round(number * 10000)
+  if (unit === 'k' || unit === 'K') return Math.round(number * 1000)
+  return Math.round(number)
+}
+
+/**
+ * 单个平台的会话。持有一个 Page，暴露平台语义的动作。
+ *
+ * 每个动作都返回结构化结果，包含 ok 和实际读到的内容——上层要能据此判断
+ * 到底发生了什么，而不是只拿到一句"已完成"。
+ */
+export class PlatformSession {
+  constructor(page, platformKey, { log, ownerName } = {}) {
+    this.page = page
+    this.key = platformKey
+    this.spec = PLATFORMS[platformKey]
+    this.log = log ?? (() => {})
+    this.ownerName = String(ownerName ?? '').trim()
+    if (!this.spec) throw new Error(`未知平台: ${platformKey}`)
+  }
+
+  /** 打开推荐流。 */
+  async openFeed() {
+    await this.page.goto(this.spec.feed)
+    await delay(jitter(2500, 0.4))
+    return { ok: true, url: await this.page.url(), platform: this.key }
+  }
+
+  /** 看当前这条内容：标题、作者、页面地址。 */
+  async current() {
+    const [title, author, url] = await Promise.all([
+      this.page.text(this.spec.title),
+      this.page.text(this.spec.author),
+      this.page.url(),
+    ])
+    return {
+      ok: Boolean(title || url),
+      platform: this.key,
+      title: (title || '').trim().slice(0, 200),
+      author: (author || '').trim().slice(0, 80),
+      url: url ?? null,
+    }
+  }
+
+  /**
+   * 刷：滚过 count 条，每条之间停一会儿。
+   * 返回途中看到的标题样本，用来让上层知道刷到了什么。
+   */
+  async scroll(count = 5) {
+    const seen = []
+    for (let index = 0; index < count; index++) {
+      await this.page.scroll(this.spec.nextScroll, { settleMs: jitter(1200, 0.5) })
+      const sample = await this.current()
+      if (sample.title) seen.push(sample.title)
+      await delay(jitter(800, 0.6))
+    }
+    return { ok: true, scrolled: count, seen }
+  }
+
+  /** 读当前页面的评论。 */
+  async readComments(limit = 10) {
+    // 先把评论区滚进视野，否则懒加载不触发。
+    await this.page.eval(
+      `(() => { const el = document.querySelector(${JSON.stringify(this.spec.commentList)}); if (el) el.scrollIntoView({block:'center'}); return true })()`,
+    ).catch(() => {})
+    await delay(jitter(900, 0.4))
+    const raw = await this.page.texts(this.spec.commentList, limit)
+    const comments = raw.map((text) => text.replace(/\s+/g, ' ').trim()).filter((text) => text && text.length > 1)
+    return { ok: comments.length > 0, count: comments.length, comments }
+  }
+
+  /** 发一条评论。 */
+  async comment(text) {
+    const body = String(text ?? '').trim()
+    if (!body) return { ok: false, error: '评论内容为空' }
+    try {
+      await this.page.click(this.spec.commentInput)
+      await delay(jitter(400, 0.4))
+      await this.page.type(this.spec.commentInput, body)
+      await delay(jitter(700, 0.4))
+      let submitted = false
+      if (this.spec.commentSubmit) {
+        submitted = await this.page.eval(
+          `(() => { const el = document.querySelector(${JSON.stringify(this.spec.commentSubmit)}); if (!el) return false; el.click(); return true })()`,
+        ).catch(() => false)
+      }
+      if (!submitted) {
+        submitted = await clickByText(this.page, 'button, [role="button"], span, div', this.spec.commentSubmitText)
+      }
+      if (!submitted) return { ok: false, error: '找不到评论发送按钮，平台可能改版了', drafted: body }
+      await delay(jitter(1400, 0.4))
+      // 验证：发完之后输入框应该被清空
+      const left = await this.page.eval(
+        `(() => { const el = document.querySelector(${JSON.stringify(this.spec.commentInput)}); return el ? (el.value ?? el.innerText ?? '') : '' })()`,
+      ).catch(() => null)
+      return { ok: true, sent: body, verified: !left, remaining: left }
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) }
+    }
+  }
+
+  /** 点赞当前内容。 */
+  async like() {
+    try {
+      const state = await this.page.eval(
+        `(() => {
+           const el = document.querySelector(${JSON.stringify(this.spec.likeButton)});
+           if (!el) return 'missing';
+           const pressed = el.getAttribute('aria-pressed') === 'true'
+             || el.classList.contains('active') || el.classList.contains('liked');
+           if (pressed) return 'already';
+           el.click();
+           return 'clicked';
+         })()`,
+      )
+      await delay(jitter(900, 0.5))
+      return { ok: state === 'clicked' || state === 'already', state }
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) }
+    }
+  }
+
+  /** 关注当前作者。 */
+  async follow() {
+    try {
+      let state = await this.page.eval(
+        `(() => {
+           const el = document.querySelector(${JSON.stringify(this.spec.followButton || '__none__')});
+           if (!el) return 'missing';
+           const label = (el.innerText || '').trim();
+           if (label.includes('已关注')) return 'already';
+           el.click();
+           return 'clicked';
+         })()`,
+      ).catch(() => 'missing')
+      if (state === 'missing') {
+        // 兜底：按文字找。多个"关注"按钮时可能点到推荐位上的，只做一次尝试。
+        const clicked = await clickByText(this.page, 'button, [role="button"]', this.spec.followButtonText)
+        state = clicked ? 'clicked' : 'missing'
+      }
+      await delay(jitter(1100, 0.4))
+      if (state === 'missing') return { ok: false, error: '找不到关注按钮，可能已关注或页面结构变了', state }
+      return { ok: true, state }
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) }
+    }
+  }
+
+  /** 给当前作者发私信。 */
+  async dm(text) {
+    const body = String(text ?? '').trim()
+    if (!body) return { ok: false, error: '私信内容为空' }
+    try {
+      let opened = false
+      if (this.spec.dmEntry) {
+        opened = await this.page.eval(
+          `(() => { const el = document.querySelector(${JSON.stringify(this.spec.dmEntry)}); if (!el) return false; el.click(); return true })()`,
+        ).catch(() => false)
+      }
+      if (!opened) {
+        opened = await clickByText(this.page, 'button, [role="button"], span', this.spec.dmEntryText)
+      }
+      if (!opened) return { ok: false, error: '找不到私信入口' }
+      await delay(jitter(1200, 0.4))
+      await this.page.type(this.spec.dmInput, body)
+      await delay(jitter(600, 0.4))
+      let sent = false
+      if (this.spec.dmSend) {
+        sent = await this.page.eval(
+          `(() => { const el = document.querySelector(${JSON.stringify(this.spec.dmSend)}); if (!el) return false; el.click(); return true })()`,
+        ).catch(() => false)
+      }
+      if (!sent) sent = await clickByText(this.page, 'button, [role="button"]', this.spec.dmSendText)
+      await delay(jitter(1200, 0.4))
+      if (!sent) return { ok: false, error: '找不到发送按钮', drafted: body }
+      return { ok: true, sent: body }
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) }
+    }
+  }
+
+  /**
+   * 回复第 index 条评论。
+   *
+   * 优先点那条评论自带的「回复」按钮；找不到就退化成在评论区 @ 对方发一条，
+   * 但必须如实标明 strategy，不能让上层以为真的挂到了那条评论下面。
+   */
+  async replyComment(text, { index = 0 } = {}) {
+    const body = String(text ?? '').trim()
+    if (!body) return { ok: false, error: '回复内容为空' }
+    try {
+      const listing = await this.readComments(Math.max(10, index + 10))
+      if (!listing.ok || listing.comments.length <= index) {
+        return { ok: false, error: `评论不足，找不到第 ${index + 1} 条`, available: listing.comments }
+      }
+      const target = listing.comments[index]
+
+      // 1) 尝试点那条评论的「回复」按钮
+      const clicked = await this.page.eval(
+        `(() => {
+           const items = Array.from(document.querySelectorAll(${JSON.stringify(this.spec.commentList)}));
+           const el = items[${Number(index)}];
+           if (!el) return 'no-item';
+           const scope = el.parentElement || el;
+           let btn = ${this.spec.commentReplyButton ? `scope.querySelector(${JSON.stringify(this.spec.commentReplyButton)})` : 'null'};
+           if (!btn) {
+             const wanted = ${JSON.stringify(this.spec.commentReplyButtonText || '回复')};
+             const nodes = Array.from(scope.querySelectorAll('button, [role="button"], span, div'));
+             btn = nodes.find((node) => (node.innerText || '').trim() === wanted) || null;
+           }
+           if (!btn) return 'no-button';
+           btn.click();
+           return 'clicked';
+         })()`,
+      ).catch(() => 'error')
+
+      if (clicked === 'clicked') {
+        await delay(jitter(700, 0.4))
+        await this.page.click(this.spec.commentInput)
+        await this.page.type(this.spec.commentInput, body)
+        await delay(jitter(500, 0.4))
+        let submitted = false
+        if (this.spec.commentSubmit) {
+          submitted = await this.page
+            .eval(`(() => { const el = document.querySelector(${JSON.stringify(this.spec.commentSubmit)}); if (!el) return false; el.click(); return true })()`)
+            .catch(() => false)
+        }
+        if (!submitted) {
+          submitted = await clickByText(this.page, 'button, [role="button"], span, div', this.spec.commentSubmitText)
+        }
+        await delay(jitter(1200, 0.4))
+        if (!submitted) return { ok: false, error: '找不到评论发送按钮', drafted: body, strategy: 'inline-reply' }
+        return { ok: true, strategy: 'inline-reply', repliedTo: target.slice(0, 80), text: body }
+      }
+
+      // 2) 兜底：@ 对方发一条
+      const fallback = await this.comment(`@${target.slice(0, 12)} ${body}`)
+      if (!fallback.ok) {
+        return { ok: false, error: `找不到「回复」按钮（${clicked}），兜底 @ 也失败：${fallback.error}`, available: listing.comments }
+      }
+      return {
+        ok: true,
+        strategy: 'fallback-mention',
+        repliedTo: target.slice(0, 80),
+        text: body,
+        note: '没有挂到那条评论下面，而是在评论区 @ 了对方',
+      }
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) }
+    }
+  }
+
+  /** 回复最新一条私信。 */
+  async replyDm(text) {
+    const body = String(text ?? '').trim()
+    if (!body) return { ok: false, error: '私信内容为空' }
+    if (!this.spec.dmList && !this.spec.dmItem) {
+      return { ok: false, error: '该平台未配置私信列表选择器（dmList/dmItem），无法定位最新会话' }
+    }
+    try {
+      const opened = await this.page.eval(
+        `(() => {
+           const entry = document.querySelector(${JSON.stringify(this.spec.dmList || this.spec.dmItem)});
+           if (!entry) return 'no-list';
+           entry.click();
+           return 'ok';
+         })()`,
+      ).catch(() => 'error')
+      if (opened !== 'ok') return { ok: false, error: `打不开私信列表（${opened}）` }
+      await delay(jitter(1000, 0.4))
+      const last = await this.page.text(this.spec.dmItem).catch(() => '')
+      if (!last) return { ok: false, error: '私信列表是空的，没有可回复的会话' }
+      await this.page.click(this.spec.dmItem)
+      await delay(jitter(900, 0.4))
+      await this.page.click(this.spec.dmInput)
+      await this.page.type(this.spec.dmInput, body)
+      await delay(jitter(500, 0.4))
+      let sent = false
+      if (this.spec.dmSend) {
+        sent = await this.page
+          .eval(`(() => { const el = document.querySelector(${JSON.stringify(this.spec.dmSend)}); if (!el) return false; el.click(); return true })()`)
+          .catch(() => false)
+      }
+      if (!sent) sent = await clickByText(this.page, 'button, [role="button"]', this.spec.dmSendText)
+      await delay(jitter(1100, 0.4))
+      if (!sent) return { ok: false, error: '找不到私信发送按钮', drafted: body }
+      return { ok: true, repliedTo: last.replace(/\s+/g, ' ').slice(0, 80), text: body }
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) }
+    }
+  }
+
+  /** 收藏当前内容，并回读按钮状态确认。 */
+  async collect() {
+    try {
+      const selector = this.spec.collectButton
+      const result = await this.page.eval(
+        `(() => {
+           let el = ${selector ? `document.querySelector(${JSON.stringify(selector)})` : 'null'};
+           if (!el) {
+             const wanted = ${JSON.stringify(this.spec.collectButtonText || '收藏')};
+             const nodes = Array.from(document.querySelectorAll('button, [role="button"], span, div'));
+             el = nodes.find((node) => {
+               const label = (node.innerText || '').trim();
+               return label === wanted && !node.querySelector('button');
+             }) || null;
+           }
+           if (!el) return { state: 'missing' };
+           const cls = ${JSON.stringify(this.spec.collectActiveClass || 'active')};
+           const before = el.className.includes(cls) || (el.getAttribute('aria-pressed') === 'true');
+           if (before) return { state: 'already' };
+           el.click();
+           return { state: 'clicked' };
+         })()`,
+      )
+      if (!result || result.state === 'missing') {
+        return { ok: false, error: '找不到收藏按钮，平台可能改版', collected: false }
+      }
+      if (result.state === 'already') return { ok: true, collected: true, verified: true, state: 'already' }
+
+      await delay(jitter(900, 0.5))
+      // 回读：类名/aria 变了才算真收藏上
+      const after = await this.page.eval(
+        `(() => {
+           const cls = ${JSON.stringify(this.spec.collectActiveClass || 'active')};
+           let el = ${selector ? `document.querySelector(${JSON.stringify(selector)})` : 'null'};
+           if (!el) {
+             const wanted = ${JSON.stringify(this.spec.collectButtonText || '收藏')};
+             const nodes = Array.from(document.querySelectorAll('button, [role="button"], span, div'));
+             el = nodes.find((node) => (node.innerText || '').trim() === wanted) || null;
+           }
+           if (!el) return false;
+           return el.className.includes(cls) || el.getAttribute('aria-pressed') === 'true'
+             || (el.innerText || '').includes('已收藏');
+         })()`,
+      ).catch(() => false)
+      return {
+        ok: true,
+        collected: Boolean(after),
+        verified: Boolean(after),
+        state: after ? 'collected' : 'clicked-unverified',
+        note: after ? '' : '点了收藏按钮，但读不到状态变化，不确定是否真的收藏成功',
+      }
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) }
+    }
+  }
+
+  /**
+   * 给主人分享当前内容。
+   *
+   * 主人是谁必须外部配置——插件猜不出来。没配就如实报错。
+   */
+  async shareToOwner({ note } = {}) {
+    if (!this.ownerName) {
+      return { ok: false, error: '未配置主人账号名（shortvideo.ownerName），无法确定要分享给谁' }
+    }
+    try {
+      const current = await this.current()
+      if (!current.ok) return { ok: false, error: '读不到当前内容，可能还没打开视频页' }
+      const extra = String(note ?? '').trim()
+      const payload = [
+        extra,
+        `《${current.title || '无标题'}》${current.author ? ' - ' + current.author : ''}`,
+        current.url ?? '',
+      ].filter(Boolean).join('\n')
+
+      // 1) 点分享
+      let opened = false
+      if (this.spec.shareButton) {
+        opened = await this.page
+          .eval(`(() => { const el = document.querySelector(${JSON.stringify(this.spec.shareButton)}); if (!el) return false; el.click(); return true })()`)
+          .catch(() => false)
+      }
+      if (!opened) opened = await clickByText(this.page, 'button, [role="button"], span, div', this.spec.shareButtonText)
+      if (!opened) return { ok: false, error: '找不到分享按钮，平台可能改版', payload }
+
+      await delay(jitter(900, 0.4))
+
+      // 2) 走「分享 → 私信」
+      let toDm = false
+      if (this.spec.shareDmEntry) {
+        toDm = await this.page
+          .eval(`(() => { const el = document.querySelector(${JSON.stringify(this.spec.shareDmEntry)}); if (!el) return false; el.click(); return true })()`)
+          .catch(() => false)
+      }
+      if (!toDm) toDm = await clickByText(this.page, 'button, [role="button"], span, div', this.spec.shareDmEntryText)
+      if (!toDm) {
+        return {
+          ok: false,
+          error: '分享面板打开了，但找不到「私信」入口；当前实现只会用私信分享，不点「复制链接」之类的副作用按钮',
+          payload,
+        }
+      }
+
+      await delay(jitter(1000, 0.4))
+
+      // 3) 搜主人
+      try {
+        await this.page.click(this.spec.ownerSearch)
+        await this.page.type(this.spec.ownerSearch, this.ownerName)
+        await delay(jitter(1200, 0.4))
+        const picked = await clickByText(this.page, 'div, li, span', this.ownerName)
+        if (!picked) return { ok: false, error: `搜到了但点不开「${this.ownerName}」，可能没这个好友`, payload }
+      } catch (error) {
+        return { ok: false, error: `搜索主人失败：${String(error?.message ?? error)}`, payload }
+      }
+
+      await delay(jitter(900, 0.4))
+      await this.page.click(this.spec.dmInput)
+      await this.page.type(this.spec.dmInput, payload)
+      await delay(jitter(500, 0.4))
+      let sent = false
+      if (this.spec.dmSend) {
+        sent = await this.page
+          .eval(`(() => { const el = document.querySelector(${JSON.stringify(this.spec.dmSend)}); if (!el) return false; el.click(); return true })()`)
+          .catch(() => false)
+      }
+      if (!sent) sent = await clickByText(this.page, 'button, [role="button"]', this.spec.dmSendText)
+      await delay(jitter(1100, 0.4))
+      if (!sent) return { ok: false, error: '找不到发送按钮', payload }
+      return {
+        ok: true,
+        shared: { title: current.title, author: current.author, url: current.url },
+        to: this.ownerName,
+      }
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error) }
+    }
+  }
+
+  /**
+   * 发视频。
+   *
+   * 上传本地文件必须走 CDP 的 DOM.setFileInputFiles；Page 没这个能力就直接说不行，
+   * 不做任何"看起来发了"的假动作。
+   */
+  async publish({ filePath, title, tags, coverPath } = {}) {
+    if (!filePath) return { ok: false, error: '缺少文件路径（filePath）' }
+    const canSetFiles = typeof this.page.setFileInputFiles === 'function'
+    if (!canSetFiles) {
+      return {
+        ok: false,
+        error: '当前 Page 不支持本地文件上传（缺少 setFileInputFiles），发视频需要该能力',
+      }
+    }
+    if (!this.spec.publishEntry) return { ok: false, error: '该平台未配置发布入口（publishEntry）' }
+    try {
+      await this.page.goto(this.spec.publishEntry)
+      await delay(jitter(2500, 0.4))
+
+      const login = await this.checkLogin()
+      if (!login.loggedIn) {
+        return { ok: false, stage: 'login', error: '创作中心未登录，请先手动登录', hint: login.hint }
+      }
+
+      await this.page.setFileInputFiles(this.spec.publishFileInput, filePath)
+      await delay(jitter(3000, 0.4))
+
+      const text = [String(title ?? '').trim(), (tags ?? []).map((tag) => `#${String(tag).replace(/^#/, '')}`).join(' ')]
+        .filter(Boolean).join(' ')
+      if (text && this.spec.publishTitleInput) {
+        await this.page.click(this.spec.publishTitleInput).catch(() => {})
+        await this.page.type(this.spec.publishTitleInput, text).catch(() => {})
+        await delay(jitter(700, 0.4))
+      }
+      if (coverPath && typeof this.page.setFileInputFiles === 'function') {
+        // 封面上传框通常是第二个 file input；找不到就跳过，不阻塞发布
+        await this.page.setFileInputFiles('input[type="file"][accept*="image"]', coverPath).catch(() => {})
+      }
+
+      let submitted = false
+      if (this.spec.publishSubmit) {
+        submitted = await this.page
+          .eval(`(() => { const el = document.querySelector(${JSON.stringify(this.spec.publishSubmit)}); if (!el) return false; el.click(); return true })()`)
+          .catch(() => false)
+      }
+      if (!submitted) submitted = await clickByText(this.page, 'button, [role="button"], span, div', this.spec.publishSubmitText)
+      if (!submitted) {
+        return {
+          ok: false,
+          stage: 'filled',
+          error: '视频已上传、标题已填，但找不到发布按钮——请人工确认后手动点发布',
+          filePath,
+          title: text,
+        }
+      }
+      await delay(jitter(3000, 0.4))
+      return { ok: true, stage: 'submitted', url: await this.page.url().catch(() => null), filePath, title: text }
+    } catch (error) {
+      return { ok: false, error: String(error?.message ?? error), stage: 'error' }
+    }
+  }
+
+  /**
+   * 「做视频」：这一层只产出制作配方，不碰 ffmpeg。
+   *
+   * 真正渲染由上层执行（需要子进程），把 ffmpeg 是否可用作为入参传进来，
+   * 避免平台层偷偷 spawn 进程。
+   */
+  async createVideo(plan = {}, { ffmpegAvailable = false } = {}) {
+    const topic = String(plan.topic ?? '').trim()
+    if (!topic) return { ok: false, error: '缺少主题（topic）' }
+    const duration = Math.max(5, Math.min(600, Number(plan.duration) || 30))
+    const aspect = String(plan.aspect ?? '9:16')
+    const style = String(plan.style ?? '口播')
+
+    // 调用方可以直接给分镜稿（真正有内容的旁白），没给才退回按段数自动切。
+    // 这样 AI 写好的稿子能原样进视频，而不是永远渲染那句「讲一个具体点」。
+    const supplied = Array.isArray(plan.scenes) ? plan.scenes.filter((s) => s && typeof s === 'object') : []
+    let scenes
+    if (supplied.length > 0) {
+      const secondsEach = Math.max(1, Math.round(duration / supplied.length))
+      scenes = supplied.slice(0, 40).map((scene, index) => ({
+        index: index + 1,
+        seconds: Math.max(1, Math.min(300, Number(scene.seconds) || secondsEach)),
+        heading: String(scene.heading ?? scene.title ?? `${topic} · 第 ${index + 1} 段`).slice(0, 120),
+        narrationHint: String(scene.narrationHint ?? scene.text ?? scene.narration ?? '').slice(0, 400),
+      }))
+    } else {
+      const count = Math.max(1, Math.ceil(duration / 8))
+      const perScene = Math.round(duration / count)
+      scenes = Array.from({ length: count }, (_, index) => ({
+        index: index + 1,
+        seconds: perScene,
+        heading: `${topic} · 第 ${index + 1} 段`,
+        narrationHint: index === 0 ? '抛问题、给钩子' : index === count - 1 ? '收尾、引导评论' : '讲一个具体点',
+      }))
+    }
+
+    const recipe = {
+      topic,
+      duration,
+      aspect,
+      style,
+      scenes,
+      suggestedTools: ['ffmpeg', 'edge-tts（可选，配音）', 'Pillow / canvas（可选，字幕底图）'],
+      ffmpegTemplate:
+        'ffmpeg -y -f concat -safe 0 -i {input} -vf "scale=-2:1920,crop=1080:1920" -c:v libx264 -preset veryfast -crf 23 -c:a aac {output}',
+    }
+
+    return {
+      ok: true,
+      recipe,
+      envCheck: {
+        ffmpeg: Boolean(ffmpegAvailable),
+        hint: ffmpegAvailable
+          ? '可以直接渲染'
+          : '本机没有 ffmpeg。装好 ffmpeg 并加入 PATH 后，用 recipe.ffmpegTemplate 渲染；在那之前只能产出脚本和分镜',
+      },
+    }
+  }
+
+  /** 当前页面是不是登录态——没登录什么都做不了，要早点说清楚。 */
+  async checkLogin() {
+    const probe = await this.page.eval(
+      `(() => {
+         const html = document.documentElement.innerHTML.slice(0, 200000);
+         const hasAvatar = Boolean(document.querySelector('img[class*="avatar"], .avatar, [class*="user-info"]'));
+         const needLogin = /登录后|请登录|扫码登录/.test(html);
+         return { hasAvatar, needLogin };
+       })()`,
+    ).catch(() => ({ hasAvatar: false, needLogin: true }))
+    return {
+      ok: !probe.needLogin,
+      loggedIn: probe.hasAvatar && !probe.needLogin,
+      hint: probe.needLogin ? '页面提示需要登录，请在弹出的浏览器窗口里手动登录一次' : '',
+    }
+  }
+}
+
+/** 从平台 key 建会话。bridge 由调用方持有，跨动作复用。 */
+export async function openPlatform(bridge, platformKey, { log, ownerName } = {}) {
+  const spec = PLATFORMS[platformKey]
+  if (!spec) throw new Error(`未知平台: ${platformKey}，可选 ${Object.keys(PLATFORMS).join(' / ')}`)
+  const page = await bridge.open(spec.home, `shortvideo:${platformKey}`)
+  const session = new PlatformSession(page, platformKey, { log, ownerName })
+  await session.openFeed()
+  return session
+}
+
+/** 按互动量给内容排序，帮上层挑"值得回"的。 */
+export function rankByEngagement(items) {
+  return items
+    .map((item) => ({ ...item, score: parseCount(item.likeText) + parseCount(item.commentText) * 2 }))
+    .sort((a, b) => b.score - a.score)
+}
+
+export { parseCount }

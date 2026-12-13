@@ -1,0 +1,2318 @@
+/**
+ * dsh-whale 宿主半侧。
+ *
+ * 六块能力都在这里接线，具体算法在各 src/ 模块：
+ *   记忆     —— 跨会话分块索引 + 每轮按当前提问召回，注入 systemPrompt.context
+ *   人格情绪 —— 七情六欲状态机，随时间衰减、被对话推动，渲染进提示词
+ *   思维树   —— 分支式念头记录，可回溯
+ *   模型池   —— 免费模型候选的搜集/轮换/增补/剔除
+ *   自主     —— 内在驱动产出"念头"，可选择性唤醒 agent
+ *   设置页   —— 同源 HTTP 接口，供 client 半侧读写
+ *
+ * 边界：模型断连重连、车道锁解锁、失败重启 DSH 属于看门狗，不在本插件内。
+ *
+ * @module index.js
+ */
+
+import fs from 'node:fs'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+
+import { JsonStore, resolveDshHome, DATA_DIR_NAME } from './src/store.js'
+import { MemoryIndex } from './src/memory.js'
+import { ModelPool } from './src/models.js'
+import { BrowserBridge } from './src/browser.js'
+import { PLATFORMS, openPlatform } from './src/shortvideo.js'
+import { CHAT_PLATFORMS, capabilityMatrix as chatCapabilities, openChat } from './src/chat.js'
+import { detectFfmpeg, renderScenes, renderCover, findFont } from './src/render.js'
+import {
+  createEmotionState, applyStimulus, decayState, renderMood,
+  dominantEmotion, dominantDrive, DEFAULT_PERSONA,
+  EMOTIONS, DRIVES, EMOTION_LABELS, DRIVE_LABELS,
+} from './src/persona.js'
+
+export const name = 'whale'
+export const inject = ['systemPrompt', 'tools', 'sessionQuery', 'agentDefaultModel', 'llm', 'webServer']
+
+const ROUTE_SEGMENT = '/dsh-whale'
+const BODY_LIMIT = 256 * 1024
+
+const DEFAULT_SETTINGS = {
+  enabled: true,
+  persona: DEFAULT_PERSONA,
+  memory: { enabled: true, recallLimit: 6, maxChars: 1400, backfill: true, maxSessions: 40 },
+  mood: { enabled: true },
+  learning: { enabled: true, maxPerTurn: 3 },
+  pool: { enabled: true, discoverProviders: [], maxFails: 3, minAvailable: 2, autoRefill: true, refillCooldownSeconds: 600 },
+  autonomy: { think: true, act: false, intervalSeconds: 900, maxPerHour: 2, minMotivation: 0.62 },
+  shortvideo: {
+    enabled: true,
+    defaultPlatform: 'douyin',
+    scrollPauseMs: 1200,
+    maxScrollPerRun: 20,
+    commentReply: false,
+    dmEnabled: false,
+    publishEnabled: false,
+    makeEnabled: true,
+    collectEnabled: true,
+    shareEnabled: false,
+    ownerName: '',
+    videoOutDir: '',
+    videoFontPath: '',
+    chromePath: '',
+    port: 9223,
+  },
+  chat: {
+    enabled: false,
+    defaultPlatform: 'wechat',
+    allowVoice: false,
+    allowSticker: false,
+    allowCall: false,
+    seekOwner: false,
+    ownerOnlineWindowMinutes: 5,
+  },
+}
+
+/** 递归合并默认值，避免旧状态文件缺字段。 */
+function withDefaults(base, patch) {
+  if (patch === null || patch === undefined) return base
+  if (typeof base !== 'object' || base === null || Array.isArray(base)) return patch
+  if (typeof patch !== 'object' || Array.isArray(patch)) return patch
+  const out = { ...base }
+  for (const [key, value] of Object.entries(patch)) {
+    out[key] = key in base ? withDefaults(base[key], value) : value
+  }
+  return out
+}
+
+/** 从消息类事件的 data 里尽量稳地抽出正文。 */
+function extractMessageText(data) {
+  if (data === null || data === undefined) return ''
+  const out = []
+  const walk = (node, depth) => {
+    if (node === null || node === undefined || depth > 4) return
+    if (typeof node === 'string') { out.push(node); return }
+    if (Array.isArray(node)) { for (const item of node) walk(item, depth + 1); return }
+    if (typeof node !== 'object') return
+    if (typeof node.text === 'string') { out.push(node.text); return }
+    for (const key of ['content', 'message', 'blocks', 'parts', 'body']) {
+      if (key in node) walk(node[key], depth + 1)
+    }
+  }
+  if (typeof data.content === 'string') out.push(data.content)
+  else if (data.content !== undefined) walk(data.content, 0)
+  if (typeof data.text === 'string') out.push(data.text)
+  if (data.message !== undefined) walk(data.message, 0)
+  if (data.prompt !== undefined) walk(data.prompt, 0)
+  return out.join('\n').trim()
+}
+
+/** 事件类型 -> 角色。只认消息类，工具结果不进记忆以免噪音淹没。 */
+function roleOfEventType(type) {
+  const value = String(type ?? '')
+  if (value === 'user/message') return 'user'
+  if (value === 'assistant/message') return 'assistant'
+  if (value.startsWith('user/')) return 'user'
+  if (value.startsWith('assistant/')) return 'assistant'
+  return null
+}
+
+/** 会话记录 -> 会话 id。不同版本的记录把 id 放在 header 里或顶层，两边都试。 */
+function sessionIdOf(record) {
+  const candidates = [
+    record?.header?.id, record?.header?.sessionId, record?.header?.sid,
+    record?.id, record?.sessionId, record?.sid,
+  ]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.length > 0) return candidate
+  }
+  return ''
+}
+
+function sendJson(res, status, value) {
+  const body = JSON.stringify(value)
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
+  res.end(body)
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []
+    let size = 0
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > BODY_LIMIT) {
+        reject(Object.assign(new Error('body too large'), { code: 'body-too-large' }))
+        req.destroy()
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8').trim()
+      if (raw.length === 0) { resolve(undefined); return }
+      try { resolve(JSON.parse(raw)) } catch { reject(new Error('invalid json body')) }
+    })
+    req.on('error', reject)
+  })
+}
+
+export function apply(ctx, pluginConfig) {
+  const log = (message) => {
+    try { ctx.logger?.info?.(message) } catch {}
+  }
+
+  const home = resolveDshHome()
+  const dataDir = path.join(home, DATA_DIR_NAME)
+  try { fs.mkdirSync(dataDir, { recursive: true }) } catch {}
+
+  const stateStore = new JsonStore(path.join(dataDir, 'state.json'), {
+    settings: DEFAULT_SETTINGS,
+    emotion: createEmotionState(),
+    pool: { entries: [], updatedAt: 0 },
+    mindTree: { nodes: [] },
+    autonomy: { lastRunAt: 0, runs: [], intents: [] },
+  }, { log })
+
+  const memoryStore = new JsonStore(path.join(dataDir, 'memory.json'), {
+    memory: { chunks: [], nextId: 1 },
+  }, { log })
+
+  stateStore.value.settings = withDefaults(DEFAULT_SETTINGS, stateStore.value.settings)
+  if (pluginConfig && typeof pluginConfig === 'object') {
+    stateStore.value.settings = withDefaults(stateStore.value.settings, pluginConfig)
+  }
+  if (!stateStore.value.emotion || typeof stateStore.value.emotion !== 'object') {
+    stateStore.value.emotion = createEmotionState()
+  }
+  if (!stateStore.value.mindTree || !Array.isArray(stateStore.value.mindTree.nodes)) {
+    stateStore.value.mindTree = { nodes: [] }
+  }
+  if (!stateStore.value.autonomy || typeof stateStore.value.autonomy !== 'object') {
+    stateStore.value.autonomy = { lastRunAt: 0, runs: [], intents: [] }
+  }
+
+  const settings = () => stateStore.value.settings
+  const memory = new MemoryIndex(memoryStore, { log })
+  const pool = new ModelPool(stateStore, {
+    maxFails: Number(settings().pool.maxFails) || 3,
+    minAvailable: Number(settings().pool.minAvailable) || 2,
+    log,
+  })
+
+  // ---------------------------------------------------------------- 将池里的模型注册到聊天框选项
+  const POOL_PROVIDER = 'whale-pool'
+
+  const poolAdapter = {
+    providerInfo(_provider) {
+      return { id: POOL_PROVIDER, name: '鲸鱼免费模型池' }
+    },
+    providerRetryPolicy() {
+      return undefined
+    },
+    async listModels(_provider) {
+      // 只暴露探测确认可用的模型，保证聊天框里出现的都能用。
+      const entries = pool.entries.filter((e) => e.status === 'ok')
+      return entries.map((e) => ({
+        provider: POOL_PROVIDER,
+        id: e.model,
+        name: `${e.model} （来自 ${e.provider}）`,
+        description: `免费模型，来源：${e.provider}`,
+      }))
+    },
+    async resolveModel(_provider, model, _signal) {
+      const entry = pool.entries.find((e) => e.model === model)
+      if (!entry) throw new Error(`模型不在池中: ${model}`)
+      return {
+        provider: POOL_PROVIDER,
+        id: model,
+        name: `${model} （来自 ${entry.provider}）`,
+        description: `免费模型，来源：${entry.provider}`,
+        context: { contextWindow: 4096 },
+      }
+    },
+    async prepareCall(_provider, model, signal) {
+      const first = pool.entries.find((e) => e.model === model)
+      if (!first) throw new Error(`模型不在池中: ${model}`)
+
+      const describe = (entry) => ({
+        provider: POOL_PROVIDER,
+        id: entry.model,
+        name: `${entry.model} （来自 ${entry.provider}）`,
+        description: `免费模型，来源：${entry.provider}`,
+      })
+
+      return {
+        // 注意：把 entry.provider/model 放在 ...options 后面，覆盖外层传来的 POOL_PROVIDER。
+        model: describe(first),
+        stream: async function* (options) {
+          const tried = new Set()
+          let entry = first
+          let lastError = null
+
+          // 硬要求：当前模型不可用时自动轮换到可用的模型上。
+          // 最多换 3 次；已经吐过内容就不换（换掉会让用户看到重复文本）。
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            tried.add(`${entry.provider}/${entry.model}`)
+            let yielded = 0
+            try {
+              const source = ctx.llm.stream({
+                ...options,
+                provider: entry.provider,
+                model: entry.model,
+              })
+              for await (const chunk of source) {
+                yielded += 1
+                yield chunk
+              }
+              try { pool.markOk(entry.provider, entry.model) } catch { /* 记账失败不影响结果 */ }
+              return
+            } catch (error) {
+              lastError = error
+              if (yielded > 0) throw error
+
+              const note = String(error?.message ?? error)
+              try { pool.markFail(entry.provider, entry.model, note) } catch { /* 同上 */ }
+              log(`whale: 模型不可用 ${entry.provider}/${entry.model}（${note}），尝试轮换`)
+
+              const next = pool.next({ provider: entry.provider, model: entry.model })
+              if (!next) break
+              if (tried.has(`${next.provider}/${next.model}`)) break
+              const candidate = pool.entries.find(
+                (e) => e.provider === next.provider && e.model === next.model,
+              )
+              if (!candidate) break
+
+              entry = candidate
+              log(`whale: 轮换到 ${entry.provider}/${entry.model}`)
+              // 池不参与「功能互相影响」，只记日志。
+            }
+          }
+
+          throw lastError ?? new Error('没有可用模型')
+        },
+      }
+    },
+  }
+
+  try {
+    ctx.llm.registerAdapter([POOL_PROVIDER], poolAdapter)
+    log(`pool adapter registered: ${POOL_PROVIDER}`)
+  } catch (error) {
+    log(`pool adapter register failed: ${String(error && error.message ? error.message : error)}`)
+  }
+
+  // ---------------------------------------------------------------- 短视频平台
+  /**
+   * 浏览器桥只在第一次真正要用时才启动，避免插件一加载就拉起 Chrome。
+   * 会话按平台缓存，同一平台复用同一个标签页。
+   */
+  let bridge = null
+  const svSessions = new Map()
+
+  const getBridge = () => {
+    if (bridge !== null) return bridge
+    const cfg = settings().shortvideo
+    bridge = new BrowserBridge({
+      log,
+      chromePath: String(cfg.chromePath ?? '') || undefined,
+      profileDir: path.join(dataDir, 'browser-profile'),
+      port: Number(cfg.port) || 9223,
+    })
+    return bridge
+  }
+
+  /**
+   * 探测本机有没有 ffmpeg。缓存结果，但允许 force 重探（用户可能刚装完）。
+   * 真正的渲染在 src/render.js，这一层只负责把路径和字体传下去。
+   */
+  let ffmpegProbe = null
+  const probeFfmpeg = async ({ force = false } = {}) => {
+    if (!force && ffmpegProbe !== null) return ffmpegProbe
+    ffmpegProbe = await detectFfmpeg()
+    return ffmpegProbe
+  }
+
+  /** 做视频的输出目录：默认落在数据目录下的 videos/。 */
+  const videoOutDir = () => {
+    const configured = String(settings().shortvideo.videoOutDir ?? '').trim()
+    const dir = configured.length > 0 ? configured : path.join(dataDir, 'videos')
+    try { fs.mkdirSync(dir, { recursive: true }) } catch { /* 已存在或建不了，交给下游报错 */ }
+    return dir
+  }
+
+  /** 生成一个不撞车的文件名。 */
+  const stampName = (prefix, ext) => {
+    const now = new Date()
+    const pad = (value) => String(value).padStart(2, '0')
+    const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`
+    return `${prefix}-${stamp}.${ext}`
+  }
+
+  const getSvSession = async (platformKey) => {
+    const cfg = settings().shortvideo
+    if (!cfg.enabled) throw new Error('短视频模块未启用，请先在设置里打开')
+    const key = String(platformKey ?? cfg.defaultPlatform ?? 'douyin')
+    if (!PLATFORMS[key]) throw new Error(`未知平台: ${key}，可选 ${Object.keys(PLATFORMS).join(' / ')}`)
+    const cached = svSessions.get(key)
+    if (cached) return cached
+    const session = await openPlatform(getBridge(), key, {
+      log,
+      ownerName: String(cfg.ownerName ?? '') || String(settings().ownerName ?? ''),
+    })
+    svSessions.set(key, session)
+    log(`whale: 短视频会话已打开 ${key}`)
+    return session
+  }
+
+  ctx.effect(() => () => {
+    svSessions.clear()
+    const current = bridge
+    bridge = null
+    if (current) {
+      Promise.resolve(current.shutdown?.()).catch((error) => {
+        log(`whale: 关闭浏览器失败（${String(error && error.message)}）`)
+      })
+    }
+  }, 'whale: browser bridge')
+
+  // ---------------------------------------------------------------- 聊天平台
+  /**
+   * 本机没有微信/QQ，所以这里只做「挂接」：接口开好，装好后即可用。
+   * 桌面客户端没有 DOM，CDP 接不进去，文档里写明了这一点。
+   */
+  const chatSessions = new Map()
+
+  const getChatSession = async (platformKey) => {
+    if (!settings().chat.enabled) throw new Error('聊天模块未启用，请先在设置里打开')
+    const key = String(platformKey ?? settings().chat.defaultPlatform ?? 'wechat')
+    if (!CHAT_PLATFORMS[key]) {
+      throw new Error(`未知聊天平台: ${key}，可选 ${Object.keys(CHAT_PLATFORMS).join(' / ')}`)
+    }
+    const cached = chatSessions.get(key)
+    if (cached) return cached
+    const opened = await openChat(getBridge(), key, { log })
+    chatSessions.set(key, opened)
+    log(`whale: 聊天会话已打开 ${key}`)
+    return opened
+  }
+
+  ctx.effect(() => () => {
+    chatSessions.clear()
+  }, 'whale: chat sessions')
+
+  let lastActiveSessionId = ''
+
+  /** 每个会话最近一条用户输入，召回时当作查询。 */
+  const lastUserBySession = new Map()
+  /** 存活 agent，用于自主唤醒。 */
+  const liveAgents = new Map()
+
+  /**
+   * 构造一条合法的 UserMessage。
+   *
+   * agent.followup(input) 的签名是 followup(input: UserMessage)，不是 followup(text)。
+   * 直接传字符串会被 inbox.splice 原样存进会话日志的 agent/inbox/spliced.inserted，
+   * 而格式校验要求 inserted 的每一项都是消息对象，否则整份日志会被判为 corrupt，
+   * 表现为界面上「历史加载失败」。这里必须构造完整对象。
+   */
+  const autonomyMessage = (text) => ({
+    role: 'user',
+    id: randomUUID(),
+    content: [{ type: 'text', text: String(text) }],
+    source: { kind: 'whale-autonomy' },
+  })
+
+  ctx.effect(() => () => {
+    stateStore.dispose()
+    memoryStore.dispose()
+  }, 'whale: stores')
+
+  // ---------------------------------------------------------------- 索引消息
+  const indexEvent = (session, event) => {
+    if (!settings().memory.enabled) return
+    const role = roleOfEventType(event?.type)
+    if (role === null) return
+    const text = extractMessageText(event.data)
+    if (text.length === 0) return
+    const sessionId = String(session?.id ?? session?.sessionId ?? session?.header?.id ?? '')
+    memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
+    if (role === 'user') {
+      lastUserBySession.set(sessionId, text)
+      lastActiveSessionId = sessionId
+      // 用户的话推动情绪
+      if (settings().mood.enabled) {
+        stateStore.value.emotion = applyStimulus(stateStore.value.emotion, text)
+        stateStore.schedule()
+      }
+      // 自主学习：从用户输入里提炼长期事实
+      learnFrom(text, { sessionId, seq: Number(event.seq) || 0, source: 'chat' })
+    }
+  }
+
+  ctx.on('session/event', (session, event) => {
+    try { indexEvent(session, event) } catch (error) { log(`whale: 索引事件失败（${String(error && error.message)}）`) }
+  })
+
+  /**
+   * 鲸鱼自己说的话也推动情绪。
+   * 「说出来了」这件事本身会抬高表达欲；用户回敬的语气由上一条 user 消息负责。
+   * 这实现了"人格/情绪 ← 对话"的反向连接，同时不会自激（只读事件，不写事件）。
+   */
+  ctx.on('session/event', (session, event) => {
+    try {
+      if (!settings().enabled || !settings().mood.enabled) return
+      if (roleOfEventType(event?.type) !== 'assistant') return
+      const text = extractMessageText(event.data)
+      if (text.length < 20) return
+      const emotion = decayState(stateStore.value.emotion)
+      const drive = dominantDrive(emotion)
+      // 只在自己"想表达"的时候被自己的话推一下，避免每轮都涨
+      if (drive.key !== 'expression' && drive.key !== 'curiosity') return
+      stateStore.value.emotion = applyStimulus(stateStore.value.emotion, '说出来了')
+      stateStore.schedule()
+    } catch (error) {
+      log(`whale: 自我刺激失败（${String(error && error.message)}）`)
+    }
+  })
+
+  // ---------------------------------------------------------------- 历史回填
+  const backfill = async () => {
+    if (!settings().memory.backfill) return
+    // 用持久化标记判断，不能看 memory.size —— 实时索引会抢先写入，让回填永远不跑。
+    if (stateStore.value.backfilled === true) return
+    const maxSessions = Number(settings().memory.maxSessions) || 40
+    let sessions = []
+    try {
+      sessions = await ctx.sessionQuery.listSessions()
+    } catch (error) {
+      log(`whale: 回填拿不到会话列表（${String(error && error.message)}）`)
+      return
+    }
+    if (!Array.isArray(sessions) || sessions.length === 0) return
+    const ordered = [...sessions].sort((a, b) => {
+      const ta = Number(a?.header?.updatedAt ?? a?.updatedAt ?? a?.header?.createdAt ?? a?.createdAt ?? 0)
+      const tb = Number(b?.header?.updatedAt ?? b?.updatedAt ?? b?.header?.createdAt ?? b?.createdAt ?? 0)
+      return tb - ta
+    }).slice(0, maxSessions)
+
+    let indexed = 0
+    const report = {
+      at: Date.now(), sessions: ordered.length, indexed: 0, frames: 0, failures: [],
+      headerKeys: ordered.length > 0 && ordered[0]?.header && typeof ordered[0].header === 'object'
+        ? Object.keys(ordered[0].header)
+        : null,
+    }
+    for (const session of ordered) {
+      const sessionId = sessionIdOf(session)
+      if (sessionId.length === 0) continue
+      let events = []
+      let source = ''
+      try {
+        const snapshot = await ctx.sessionQuery.readSession(sessionId)
+        if (report.probe === undefined) {
+          report.probe = snapshot && typeof snapshot === 'object'
+            ? Object.fromEntries(Object.entries(snapshot).map(([key, value]) => [
+              key, Array.isArray(value) ? `array(${value.length})` : typeof value,
+            ]))
+            : typeof snapshot
+        }
+        for (const key of ['events', 'records', 'log', 'entries', 'frames']) {
+          const value = snapshot?.[key]
+          if (Array.isArray(value) && value.length > 0) { events = value; source = `readSession.${key}`; break }
+        }
+      } catch (error) {
+        report.failures.push({ sessionId, error: `readSession: ${String(error && error.message)}` })
+      }
+      if (events.length === 0) {
+        try {
+          const listed = await ctx.sessionQuery.listEvents(sessionId)
+          if (Array.isArray(listed) && listed.length > 0) { events = listed; source = 'listEvents' }
+        } catch (error) {
+          report.failures.push({ sessionId, error: `listEvents: ${String(error && error.message)}` })
+        }
+      }
+      report.frames += events.length
+      report.sources = report.sources ?? {}
+      const sourceKey = source === '' ? 'none' : source
+      report.sources[sourceKey] = (report.sources[sourceKey] ?? 0) + 1
+      for (const event of events) {
+        const role = roleOfEventType(event?.type)
+        if (role === null) continue
+        const text = extractMessageText(event.data)
+        if (text.length === 0) continue
+        memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
+        indexed += 1
+      }
+    }
+    report.indexed = indexed
+    stateStore.value.backfillReport = report
+    stateStore.value.backfilled = true
+    stateStore.schedule()
+    log(`whale: 历史回填完成, 索引 ${indexed} 条消息, 共 ${memory.size} 块`)
+  }
+
+  // ---------------------------------------------------------------- 提示词注入
+  const conversationOf = () => stateStore.value
+
+  const personaText = () => {
+    const s = settings()
+    if (!s.enabled) return ''
+    return String(s.persona ?? '')
+  }
+
+  const moodText = () => {
+    const s = settings()
+    if (!s.enabled || !s.mood.enabled) return ''
+    stateStore.value.emotion = decayState(stateStore.value.emotion)
+    stateStore.schedule()
+    return renderMood(stateStore.value.emotion)
+  }
+
+  const memoryText = (assemblyContext) => {
+    const s = settings()
+    if (!s.enabled || !s.memory.enabled) return ''
+    let sessionId = ''
+    const candidates = [
+      assemblyContext?.agent?.session?.id,
+      assemblyContext?.session?.id,
+      assemblyContext?.agent?.sessionId,
+      assemblyContext?.sessionId,
+    ]
+    for (const candidate of candidates) {
+      if (typeof candidate === 'string' && candidate.length > 0) { sessionId = candidate; break }
+    }
+    if (sessionId.length === 0) sessionId = lastActiveSessionId
+    const query = lastUserBySession.get(sessionId) ?? ''
+    if (query.trim().length === 0) return ''
+    const hits = memory.search(query, {
+      limit: Number(s.memory.recallLimit) || 6,
+      excludeSessionId: sessionId,
+    })
+    if (hits.length === 0) return ''
+    const budget = Number(s.memory.maxChars) || 1400
+    const lines = ['以前聊过、和这次相关的事（不是本轮对话内容）：']
+    let used = lines[0].length
+    for (const hit of hits) {
+      const when = new Date(hit.time).toISOString().slice(0, 10)
+      const line = `- [${when} ${hit.role}] ${hit.text.replace(/\s+/g, ' ').slice(0, 240)}`
+      if (used + line.length > budget) break
+      lines.push(line)
+      used += line.length
+    }
+    return lines.length > 1 ? lines.join('\n') : ''
+  }
+
+  const intentText = () => {
+    const s = settings()
+    if (!s.enabled || !s.autonomy.think) return ''
+    const intents = stateStore.value.autonomy.intents ?? []
+    if (intents.length === 0) return ''
+    const latest = intents[intents.length - 1]
+    if (!latest || typeof latest.text !== 'string') return ''
+    return `你此刻自己冒出的念头（不必强行执行）：${latest.text}`
+  }
+
+  const disposers = []
+  disposers.push(ctx.systemPrompt.context({ name: 'whale/persona', order: 120, text: () => personaText() }))
+  disposers.push(ctx.systemPrompt.context({ name: 'whale/mood', order: 140, text: () => moodText() }))
+  disposers.push(ctx.systemPrompt.context({ name: 'whale/memory', order: 160, text: (assemblyContext) => memoryText(assemblyContext) }))
+  disposers.push(ctx.systemPrompt.context({ name: 'whale/intent', order: 180, text: () => intentText() }))
+  ctx.effect(() => () => { for (const dispose of disposers) { try { dispose() } catch {} } }, 'whale: prompt contexts')
+
+  // ---------------------------------------------------------------- 智能体追踪
+  ctx.on('agent/created', (payload) => {
+    const agent = payload?.agent
+    if (!agent) return
+    const id = String(agent?.session?.id ?? '')
+    if (id.length > 0) liveAgents.set(id, agent)
+  })
+  ctx.on('agent/disposed', (payload) => {
+    const id = String(payload?.agent?.session?.id ?? '')
+    if (id.length > 0) liveAgents.delete(id)
+  })
+
+  // ---------------------------------------------------------------- 自主学习
+  /**
+   * 用户要求「自主学习」。这里不是再挂一个模型调用，而是做确定性提炼：
+   * 从用户的每轮输入里挑出「像事实」的句子，沉淀成长期记忆条目。
+   *
+   * 判定规则刻意保守——宁可少记，也不要往记忆里灌噪音，
+   * 因为噪音会污染后续召回，比少记更糟。
+   */
+  const LEARN_MIN_CHARS = 12
+  const LEARN_MAX_PER_TURN = 3
+  /** 明显的指令/寒暄/情绪发泄，不当作事实。 */
+  const LEARN_SKIP = [
+    /^(好|行|嗯|哦|啊|OK|ok|谢谢|再见|在吗|你好|hi|hello)[\s!！。.~]*$/,
+    /^(你|帮我|给我|请|麻烦)?\s*(做|写|改|删|查|看|跑|执行|安装|部署)/,
+  ]
+  /** 事实的信号：有明确主语 + 判断词，或包含这类结构。 */
+  const LEARN_SIGNALS = [
+    '是', '叫', '位于', '属于', '用', '基于', '版本', '路径', '地址', '端口',
+    '配置', '默认', '我', '我的', '我们', '喜欢', '讨厌', '习惯', '以后', '记住',
+    '不要', '别', '必须', '规则', '约定', '目标', '计划',
+  ]
+
+  const looksLikeFact = (text) => {
+    const value = String(text ?? '').trim()
+    if (value.length < LEARN_MIN_CHARS || value.length > 500) return false
+    // 多个换行通常是粘贴的代码/日志，不是一句事实
+    if ((value.match(/\n/g) ?? []).length > 2) return false
+    if (value.startsWith('```')) return false
+    for (const pattern of LEARN_SKIP) if (pattern.test(value)) return false
+    let hits = 0
+    for (const signal of LEARN_SIGNALS) if (value.includes(signal)) hits += 1
+    return hits >= 2
+  }
+
+  /**
+   * 从一段用户输入里提炼可学习条目。
+   * 按句切分，逐句判定，最多取 LEARN_MAX_PER_TURN 条。
+   */
+  const extractLearnables = (text) => {
+    const raw = String(text ?? '')
+    if (raw.trim().length < LEARN_MIN_CHARS) return []
+    const sentences = raw
+      .split(/[。！？\n;；]/)
+      .map((part) => part.trim())
+      .filter((part) => part.length > 0)
+    const picked = []
+    const seen = new Set()
+    for (const sentence of sentences) {
+      if (picked.length >= LEARN_MAX_PER_TURN) break
+      if (!looksLikeFact(sentence)) continue
+      const normalized = sentence.replace(/\s+/g, ' ')
+      const key = normalized.slice(0, 60)
+      if (seen.has(key)) continue
+      seen.add(key)
+      picked.push(normalized)
+    }
+    return picked
+  }
+
+  /** 已学条目去重：同样开头 40 字视为同一条。 */
+  const learnedKeys = new Set()
+  const learnEntry = (sentence, { sessionId = '', seq = 0 } = {}) => {
+    const key = String(sentence).slice(0, 40)
+    if (learnedKeys.has(key)) return false
+    learnedKeys.add(key)
+    memory.add({
+      sessionId: sessionId === '' ? 'whale:learned' : sessionId,
+      seq,
+      time: Date.now(),
+      role: 'learned',
+      text: `（鲸鱼学到）${sentence}`,
+    })
+    return true
+  }
+
+  /**
+   * 自主学习的一轮：从用户输入提炼 → 写入记忆 → 记进思维树。
+   * 返回学到的条目，便于测试与观测。
+   */
+  const learnFrom = (text, { sessionId = '', seq = 0, source = 'chat' } = {}) => {
+    const s = settings()
+    if (!s.enabled || !s.learning?.enabled) {
+      return {
+        ok: true,
+        learned: [],
+        skipped: 'learning-disabled',
+        // 说清楚是哪一层关的，省得用户对着"没学到"猜
+        detail: { whaleEnabled: Boolean(s.enabled), learningEnabled: Boolean(s.learning?.enabled) },
+      }
+    }
+    const items = extractLearnables(text)
+    const learned = []
+    for (const item of items) {
+      try {
+        if (learnEntry(item, { sessionId, seq })) learned.push(item)
+      } catch (error) {
+        log(`whale: 写入学习条目失败（${String(error && error.message)}）`)
+      }
+    }
+    if (learned.length > 0) {
+      stateStore.value.learning = stateStore.value.learning ?? { total: 0, lastAt: 0 }
+      stateStore.value.learning.total = (Number(stateStore.value.learning.total) || 0) + learned.length
+      stateStore.value.learning.lastAt = Date.now()
+      stateStore.schedule()
+      addMindNode(`[学到 ${learned.length} 条] ${learned.join(' / ').slice(0, 300)}`, { kind: 'learned' })
+      log(`whale: 自主学习 ${learned.length} 条（${source}）`)
+    }
+    return { ok: true, learned }
+  }
+
+  // ---------------------------------------------------------------- 互相影响
+  /**
+   * 功能之间的影响总线。
+   *
+   * 除免费模型池以外的模块都往这里发事件：短视频/聊天/学习/维护/自主念头。
+   * 它做三件事，都是真实副作用，不是装饰：
+   *   1. 推动情绪与驱动（applyStimulus）；
+   *   2. 记录进思维树（只记值得记的）；
+   *   3. 写进长期记忆，下轮召回时能看到。
+   *
+   * 注意：这是单向汇聚，不做互相触发，避免 A→B→A 的自激。
+   */
+  const INFLUENCE_EMOTION = {
+    'sv:like': '喜欢',
+    'sv:comment-sent': '说出来了',
+    'sv:reply-comment': '有人接话',
+    'sv:dm-sent': '想说话',
+    'sv:reply-dm': '在聊天',
+    'sv:collect': '喜欢',
+    'sv:share': '想给主人看',
+    'sv:publish': '做完了',
+    'sv:scrolled': '看了不少',
+    'chat:send': '说出来了',
+    'chat:reply': '在聊天',
+    'chat:moments': '想让人看见',
+    'chat:seek': '想主人了',
+    'maintain:ran': '收拾干净了',
+  }
+
+  const influence = ({ source, action, detail = '', text = '', weight = 1 } = {}) => {
+    if (!settings().enabled) return null
+    const key = `${source}:${action}`
+    const record = { at: Date.now(), key, detail: String(detail).slice(0, 300), weight }
+    const store = stateStore.value.influence ?? (stateStore.value.influence = { total: 0, byKey: {}, last: null })
+    store.total = (Number(store.total) || 0) + 1
+    store.byKey[key] = (Number(store.byKey[key]) || 0) + 1
+    store.last = record
+
+    // 1. 情绪：拿自然语言提示去推，复用同一套关键词。
+    //    只有在真的有内容时才推——空跑一次维护不该让鲸鱼莫名开心起来。
+    const summary = String(detail || text || '').trim()
+    if (settings().mood.enabled && summary.length > 0) {
+      const cue = INFLUENCE_EMOTION[key]
+      const stimulus = [cue, text, detail].filter(Boolean).join(' ')
+      if (stimulus.length > 0) {
+        stateStore.value.emotion = applyStimulus(stateStore.value.emotion, stimulus)
+      }
+    }
+
+    // 2. 思维树：只有带 detail/text 的才记，避免刷屏
+    if (summary.length > 0 && weight >= 1) {
+      try { addMindNode(`[${key}] ${summary.slice(0, 300)}`, { kind: source }) } catch (error) {
+        log(`whale: 写思维树失败（${String(error && error.message)}）`)
+      }
+    }
+
+    // 3. 长期记忆：让下次能想起来"我做过什么"
+    if (summary.length >= 8 && settings().memory.enabled) {
+      try {
+        memory.add({
+          sessionId: `whale:${source}`,
+          seq: Date.now(),
+          time: Date.now(),
+          role: 'act',
+          text: `（鲸鱼${key}）${summary}`,
+        })
+      } catch (error) {
+        log(`whale: 记影响失败（${String(error && error.message)}）`)
+      }
+    }
+
+    stateStore.schedule()
+    return record
+  }
+
+  /**
+   * 情绪反过来影响行为：这里只调一个参数——每轮刷多少条。
+   * 「休息」高就少刷，「求知/新鲜」高就多刷。这是需求里"互相影响"最实际的落点。
+   */
+  const tunedScrollCount = (requested) => {
+    const base = Math.max(1, Number(requested) || 5)
+    if (!settings().mood.enabled) return base
+    const emotion = decayState(stateStore.value.emotion)
+    const rest = Number(emotion.drives.rest) || 0
+    const curiosity = Number(emotion.drives.curiosity) || 0
+    const novelty = Number(emotion.drives.novelty) || 0
+    // 休息 0.35 基准 → 系数 1；每高出 0.1 少 12%
+    const factor = 1 - (rest - 0.35) * 1.2 + (curiosity - 0.35) * 0.5 + (novelty - 0.35) * 0.5
+    const scaled = Math.round(base * Math.max(0.4, Math.min(1.8, factor)))
+    return Math.max(1, Math.min(200, scaled))
+  }
+
+  // ---------------------------------------------------------------- 自我维护
+  /**
+   * 用户要求「自我维护」。这里只做插件自己的事：
+   * 清理死模型、裁剪超量记忆、修补畸形配置、控制思维树长度、写健康报告。
+   *
+   * 明确不做：进程重启、模型断线重连、车道锁解锁 —— 那些属于看门狗。
+   */
+  const MAX_MIND_NODES = 2000
+  const MAX_MEMORY_CHUNKS = 40000
+
+  const selfCheck = () => {
+    const report = { at: Date.now(), actions: [], warnings: [], stats: {} }
+    const s = settings()
+
+    // 1. 配置修补：缺字段、类型不对的都拉回默认值
+    const repaired = withDefaults(DEFAULT_SETTINGS, s)
+    const repairedText = JSON.stringify(repaired)
+    if (repairedText !== JSON.stringify(s)) {
+      stateStore.value.settings = repaired
+      report.actions.push('settings-repaired')
+    }
+
+    // 2. 池：剔除连续失败的条目
+    try {
+      const before = pool.entries.length
+      pool.prune()
+      const after = pool.entries.length
+      if (after !== before) report.actions.push(`pool-pruned:${before - after}`)
+      report.stats.pool = pool.stats()
+    } catch (error) {
+      report.warnings.push(`pool: ${String(error && error.message)}`)
+    }
+
+    // 3. 记忆：超量就裁掉最老的块
+    try {
+      const chunks = memoryStore.value.memory?.chunks ?? []
+      if (chunks.length > MAX_MEMORY_CHUNKS) {
+        const drop = chunks.length - MAX_MEMORY_CHUNKS
+        chunks.splice(0, drop)
+        memoryStore.schedule()
+        report.actions.push(`memory-trimmed:${drop}`)
+      }
+      report.stats.memoryChunks = chunks.length
+    } catch (error) {
+      report.warnings.push(`memory: ${String(error && error.message)}`)
+    }
+
+    // 4. 思维树：保留最近的一批
+    try {
+      const nodes = stateStore.value.mindTree.nodes
+      if (nodes.length > MAX_MIND_NODES) {
+        const drop = nodes.length - MAX_MIND_NODES
+        nodes.splice(0, drop)
+        report.actions.push(`mindtree-trimmed:${drop}`)
+      }
+      report.stats.mindNodes = nodes.length
+    } catch (error) {
+      report.warnings.push(`mindtree: ${String(error && error.message)}`)
+    }
+
+    // 5. 情绪：把时间戳拉到现在，避免长期没活动后一次衰减过头
+    stateStore.value.emotion = decayState(stateStore.value.emotion)
+
+    // 6. 自主念头列表截断
+    const intents = stateStore.value.autonomy.intents ?? []
+    if (intents.length > 20) {
+      stateStore.value.autonomy.intents = intents.slice(-20)
+      report.actions.push('intents-trimmed')
+    }
+
+    stateStore.value.maintenance = {
+      lastAt: report.at,
+      actions: report.actions,
+      warnings: report.warnings,
+      stats: report.stats,
+    }
+    stateStore.schedule()
+
+    // 7. 自我维护本身也是"做了事"：推动情绪、留痕。
+    //    收拾干净了 → 掌控感上升；一堆警告 → 有点慌。这是真实感受，不是装饰。
+    //    无事可做时只计数不推情绪，否则每 10 分钟白涨一次喜。
+    try {
+      if (report.warnings.length > 0) {
+        influence({
+          source: 'maintain',
+          action: 'ran',
+          detail: `自检有 ${report.warnings.length} 条警告：${report.warnings.join(';').slice(0, 200)}`,
+          weight: 0,
+        })
+      } else if (report.actions.length > 0) {
+        influence({
+          source: 'maintain',
+          action: 'ran',
+          detail: `收拾了 ${report.actions.length} 项：${report.actions.join(',')}`,
+        })
+      } else {
+        influence({ source: 'maintain', action: 'ran', weight: 0 })
+      }
+    } catch (error) {
+      log(`whale: 维护影响记录失败（${String(error && error.message)}）`)
+    }
+
+    if (report.actions.length > 0 || report.warnings.length > 0) {
+      log(`whale: 自我维护 ${report.actions.join(',') || '无动作'}${report.warnings.length ? ' 警告:' + report.warnings.join(';') : ''}`)
+    }
+    return report
+  }
+
+  // ---------------------------------------------------------------- 思维树
+  const addMindNode = (text, { parent = null, kind = 'thought' } = {}) => {
+    const nodes = stateStore.value.mindTree.nodes
+    const node = {
+      id: `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      at: Date.now(),
+      parent: parent === null ? (nodes.length > 0 ? nodes[nodes.length - 1].id : null) : parent,
+      kind: String(kind),
+      text: String(text ?? '').slice(0, 2000),
+    }
+    nodes.push(node)
+    if (nodes.length > 2000) nodes.splice(0, nodes.length - 2000)
+    stateStore.schedule()
+    return node
+  }
+
+  const mindTreeView = ({ limit = 200 } = {}) => {
+    const nodes = stateStore.value.mindTree.nodes
+    return nodes.slice(-limit)
+  }
+
+  // ---------------------------------------------------------------- 自主念头
+  const produceIntent = () => {
+    const s = settings()
+    if (!s.enabled || !s.autonomy.think) return null
+    const emotion = decayState(stateStore.value.emotion)
+    const drive = dominantDrive(emotion)
+    const mood = dominantEmotion(emotion)
+    if (drive.value < (Number(s.autonomy.minMotivation) || 0.62)) return null
+    const templates = {
+      curiosity: '有个问题一直没弄明白，想去查一查',
+      expression: '攒了不少想法，想说出来',
+      connection: '有点想主人了，想知道他那边怎么样',
+      rest: '连续忙了很久，想歇一会儿',
+      novelty: '同一套东西做腻了，想换个花样试试',
+      control: '有件事悬着没落地，想把它收掉',
+    }
+    const text = templates[drive.key] ?? '冒出一个念头'
+    const intent = {
+      at: Date.now(),
+      text,
+      drive: drive.key,
+      emotion: mood.key,
+      motivation: Number(drive.value.toFixed(3)),
+    }
+    stateStore.value.autonomy.intents.push(intent)
+    const intents = stateStore.value.autonomy.intents
+    if (intents.length > 20) intents.splice(0, intents.length - 20)
+    stateStore.value.autonomy.lastRunAt = Date.now()
+    stateStore.schedule()
+    addMindNode(`[${drive.label}] ${text}`, { kind: 'intent' })
+    return intent
+  }
+
+  // ---------------------------------------------------------------- 工具
+  const toolOutput = () => ({
+    schema: { type: 'object', additionalProperties: true },
+    render: (_args, value) => [{ type: 'text', text: JSON.stringify(value ?? null) }],
+  })
+
+  const registerTool = (definition) => {
+    ctx.effect(() => ctx.tools.register(definition), `whale: tool ${definition.name}`)
+  }
+
+  registerTool({
+    name: 'whale_recall',
+    description: '在跨会话长期记忆里检索以前聊过的内容。当用户提到"之前""上次""你记得"或者需要旧上下文时使用。',
+    parameters: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: '检索词，尽量用具体名词' },
+        limit: { type: 'integer', description: '返回条数，默认 6，最多 20' },
+      },
+      required: ['query'],
+    },
+    output: toolOutput({ ok: true }),
+    execute: async (args) => {
+      const limit = Math.min(20, Math.max(1, Number(args?.limit) || 6))
+      const hits = memory.search(String(args?.query ?? ''), { limit })
+      return {
+        ok: true,
+        count: hits.length,
+        hits: hits.map((hit) => ({
+          when: new Date(hit.time).toISOString(),
+          sessionId: hit.sessionId,
+          seq: hit.seq,
+          role: hit.role,
+          text: hit.text,
+          score: Number(hit.score.toFixed(4)),
+        })),
+      }
+    },
+  })
+
+  registerTool({
+    name: 'whale_remember',
+    description: '把一条值得长期记住的事实或结论写进跨会话记忆。',
+    parameters: {
+      type: 'object',
+      properties: { text: { type: 'string', description: '要记住的内容，一条一个要点' } },
+      required: ['text'],
+    },
+    output: toolOutput({ ok: true }),
+    execute: async (args) => {
+      const text = String(args?.text ?? '').trim()
+      if (text.length === 0) return { ok: false, error: '文本为空' }
+      const added = memory.add({
+        sessionId: 'whale-notes', seq: Date.now(), time: Date.now(), role: 'note', text,
+      })
+      return { ok: added > 0, chunks: added, total: memory.size }
+    },
+  })
+
+  registerTool({
+    name: 'whale_mood',
+    description: '读取自己当前的情绪与内在驱动，以及主导项。',
+    parameters: { type: 'object', properties: {}, required: [] },
+    output: toolOutput({ ok: true }),
+    execute: async () => {
+      const state = decayState(stateStore.value.emotion)
+      return {
+        ok: true,
+        emotion: state.emotions,
+        drives: state.drives,
+        dominantEmotion: dominantEmotion(state),
+        dominantDrive: dominantDrive(state),
+        rendered: renderMood(state),
+      }
+    },
+  })
+
+  registerTool({
+    name: 'whale_pool',
+    description: '查看或维护免费模型候选池：列出、发现、新增、删除、剔除失效、取下一个。',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['status', 'list', 'providers', 'discover', 'refill', 'add', 'remove', 'setDefault', 'probe', 'probe-all', 'prune', 'next'],
+          description: '动作',
+        },
+        provider: { type: 'string', description: 'add/remove/setDefault 时的 provider' },
+        model: { type: 'string', description: 'add/remove/setDefault 时的模型 id' },
+        providers: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'discover 时指定要发现哪些 provider；省略则用设置里的列表',
+        },
+      },
+      required: ['action'],
+    },
+    output: toolOutput({ ok: true }),
+    execute: async (args) => {
+      const action = String(args?.action ?? 'status')
+      if (action === 'list') return { ok: true, entries: pool.entries, stats: pool.stats() }
+      if (action === 'status') return { ok: true, stats: pool.stats() }
+      if (action === 'add') {
+        const added = pool.add(String(args?.provider ?? ''), String(args?.model ?? ''))
+        return { ok: added, stats: pool.stats() }
+      }
+      if (action === 'remove') {
+        const removed = pool.remove(String(args?.provider ?? ''), String(args?.model ?? ''))
+        return { ok: removed > 0, removed, stats: pool.stats() }
+      }
+      if (action === 'setDefault') {
+        const prov = String(args?.provider ?? '')
+        const model = String(args?.model ?? '')
+        if (!prov || !model) {
+          return { ok: false, error: 'setDefault 需要 provider 和 model' }
+        }
+        const entry = pool.entries.find((e) => e.provider === prov && e.model === model)
+        if (!entry) {
+          return { ok: false, error: '池里没有这条模型记录，先 add 一下再设' }
+        }
+        let current
+        try { current = ctx.agentDefaultModel.currentSelection() } catch {}
+        try {
+          await ctx.agentDefaultModel.saveSelection({
+            provider: prov,
+            model: model,
+            ...(current?.reasoningEffort ? { reasoningEffort: current.reasoningEffort } : {}),
+          })
+          return { ok: true, provider: prov, model: model, previous: current }
+        } catch (error) {
+          return { ok: false, error: String(error?.message ?? error) }
+        }
+      }
+      if (action === 'probe') {
+        const prov = String(args?.provider ?? '')
+        const model = String(args?.model ?? '')
+        if (!prov || !model) {
+          return { ok: false, error: 'probe 需要 provider 和 model' }
+        }
+        const result = await pool.probe(ctx.llm, { provider: prov, model })
+        return { ok: true, probe: result, stats: pool.stats() }
+      }
+      if (action === 'probe-all') {
+        const limit = Math.min(50, Number(args?.limit) || 50)
+        const targets = pool.entries.slice(0, limit)
+        const results = []
+        for (const entry of targets) {
+          results.push(await pool.probe(ctx.llm, { provider: entry.provider, model: entry.model }))
+          await new Promise((r) => setTimeout(r, 500))
+        }
+        return { ok: true, results, stats: pool.stats() }
+      }
+      if (action === 'prune') return { ok: true, removed: pool.prune(), stats: pool.stats() }
+      if (action === 'next') {
+        let current
+        try { current = ctx.agentDefaultModel.currentSelection() } catch {}
+        return { ok: true, next: pool.next(current) }
+      }
+      if (action === 'providers') {
+        try {
+          const list = ctx.llm.listProviders()
+          return { ok: true, providers: Array.isArray(list) ? list : [] }
+        } catch (error) {
+          return { ok: false, error: String(error && error.message) }
+        }
+      }
+      if (action === 'discover') {
+        const requested = Array.isArray(args?.providers) && args.providers.length > 0
+          ? args.providers.map(String)
+          : (settings().pool.discoverProviders ?? [])
+        const found = {}
+        const failures = []
+        for (const provider of requested) {
+          try {
+            const models = await ctx.llm.listModels(provider)
+            if (Array.isArray(models)) found[provider] = models
+          } catch (error) {
+            failures.push({ provider, error: String(error && error.message) })
+          }
+        }
+        const added = pool.mergeDiscovered(found)
+        return { ok: true, added, providers: Object.keys(found), failures, stats: pool.stats() }
+      }
+      if (action === 'refill') return refillPool({ force: Boolean(args?.force), probe: args?.probe !== false })
+      return { ok: false, error: `未知动作: ${action}` }
+    },
+  })
+
+  registerTool({
+    name: 'whale_think',
+    description: '在思维树里记下一个念头或分支推理，便于之后回溯。',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: '想法内容' },
+        parentId: { type: 'string', description: '可选：挂到哪个节点下' },
+        kind: { type: 'string', description: '可选：节点类型，如 thought/branch/conclusion' },
+      },
+      required: ['text'],
+    },
+    output: toolOutput({ ok: true }),
+    execute: async (args) => {
+      const node = addMindNode(String(args?.text ?? ''), {
+        parent: args?.parentId ? String(args.parentId) : undefined,
+        kind: args?.kind ? String(args.kind) : 'thought',
+      })
+      return { ok: true, node, total: stateStore.value.mindTree.nodes.length }
+    },
+  })
+
+  registerTool({
+    name: 'whale_sv',
+    description: '操作短视频平台（抖音/头条/B站）：打开推荐流、刷、看当前内容、读评论、发评论、回复评论、点赞、关注、收藏、发私信、回复私信、给主人分享视频、发视频、生成做视频配方。需要本机能启动 Chrome/Edge 并在弹出的窗口里手动登录一次。',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['platforms', 'open', 'scroll', 'current', 'comments', 'comment', 'reply-comment', 'like', 'follow', 'collect', 'dm', 'reply-dm', 'share', 'publish', 'recipe', 'make', 'cover', 'ffmpeg', 'login'],
+          description: '动作：platforms 列出平台；open 打开推荐流；scroll 刷；current 看当前；comments 读评论；comment 发评论；reply-comment 回复第 N 条评论；like 点赞；follow 关注；collect 收藏；dm 发私信；reply-dm 回复最新私信；share 给主人分享当前视频；publish 发视频；recipe 生成做视频配方；make 真的渲染出 mp4；cover 渲染封面图；ffmpeg 检查渲染环境；login 检查登录态',
+        },
+        platform: { type: 'string', description: 'douyin / toutiao / bilibili，省略用设置里的默认平台' },
+        text: { type: 'string', description: 'comment / reply-comment / dm / reply-dm 的正文；share 的附言' },
+        count: { type: 'integer', description: 'scroll 刷几条、comments 读几条，默认 5 / 10' },
+        index: { type: 'integer', description: 'reply-comment 要回复第几条（从 0 开始），默认 0' },
+        filePath: { type: 'string', description: 'publish 要上传的视频文件绝对路径' },
+        title: { type: 'string', description: 'publish 的标题 / recipe 的主题' },
+        tags: { type: 'array', items: { type: 'string' }, description: 'publish 的话题标签' },
+        coverPath: { type: 'string', description: 'publish 的封面图路径（可选）' },
+        duration: { type: 'integer', description: 'recipe / make 的时长秒数，默认 30' },
+        aspect: { type: 'string', description: 'recipe / make 的画幅，默认 9:16' },
+        style: { type: 'string', description: 'recipe 的风格，默认 口播' },
+        outPath: { type: 'string', description: 'make / cover 的输出路径，省略则自动生成到视频输出目录' },
+        scenes: {
+          type: 'array',
+          description: 'make 的分镜稿，每段一个对象。省略则按主题自动切段',
+          items: {
+            type: 'object',
+            properties: {
+              heading: { type: 'string' },
+              narrationHint: { type: 'string' },
+              seconds: { type: 'integer' },
+            },
+          },
+        },
+      },
+      required: ['action'],
+    },
+    output: toolOutput({ ok: true }),
+    execute: async (args) => {
+      const action = String(args?.action ?? 'platforms')
+      if (action === 'platforms') {
+        return {
+          ok: true,
+          enabled: Boolean(settings().shortvideo.enabled),
+          defaultPlatform: settings().shortvideo.defaultPlatform,
+          platforms: Object.entries(PLATFORMS).map(([key, spec]) => ({ key, label: spec.label, home: spec.home })),
+        }
+      }
+      if (!settings().shortvideo.enabled) {
+        return { ok: false, error: '短视频模块未启用，请先在设置里打开 shortvideo.enabled' }
+      }
+      let session
+      try {
+        session = await getSvSession(args?.platform)
+      } catch (error) {
+        return { ok: false, error: String(error?.message ?? error) }
+      }
+      const maxScroll = Math.max(1, Number(settings().shortvideo.maxScrollPerRun) || 20)
+      if (action === 'open') {
+        try {
+          await session.openFeed()
+          return { ok: true, platform: session.key, current: await session.current() }
+        } catch (error) {
+          return { ok: false, error: String(error?.message ?? error) }
+        }
+      }
+      if (action === 'scroll') {
+        const count = Math.min(maxScroll, tunedScrollCount(Math.max(1, Number(args?.count) || 5)))
+        const result = await session.scroll(count)
+        influence({ source: 'sv', action: 'scrolled', detail: `刷了 ${count} 条`, weight: 0 })
+        return result
+      }
+      if (action === 'current') return session.current()
+      if (action === 'comments') {
+        const limit = Math.min(50, Math.max(1, Number(args?.count) || 10))
+        return session.readComments(limit)
+      }
+      if (action === 'comment') {
+        if (settings().shortvideo.commentReply !== true) {
+          return { ok: false, error: '自动评论未开启：请先在设置里打开 shortvideo.commentReply' }
+        }
+        const sent = String(args?.text ?? '')
+        const result = await session.comment(sent)
+        if (result.ok) influence({ source: 'sv', action: 'comment-sent', detail: sent })
+        return result
+      }
+      if (action === 'like') {
+        const result = await session.like()
+        if (result.ok) influence({ source: 'sv', action: 'like', detail: '给一条点了赞' })
+        return result
+      }
+      if (action === 'follow') {
+        const result = await session.follow()
+        if (result.ok) influence({ source: 'sv', action: 'follow', detail: '关注了一个账号' })
+        return result
+      }
+      if (action === 'dm') {
+        if (settings().shortvideo.dmEnabled !== true) {
+          return { ok: false, error: '自动私信未开启：请先在设置里打开 shortvideo.dmEnabled' }
+        }
+        const sent = String(args?.text ?? '')
+        const result = await session.dm(sent)
+        if (result.ok) influence({ source: 'sv', action: 'dm-sent', detail: sent })
+        return result
+      }
+      if (action === 'reply-comment') {
+        if (settings().shortvideo.commentReply !== true) {
+          return { ok: false, error: '自动回复评论未开启：请先在设置里打开 shortvideo.commentReply' }
+        }
+        const result = await session.replyComment(String(args?.text ?? ''), { index: Math.max(0, Number(args?.index) || 0) })
+        if (result.ok) influence({ source: 'sv', action: 'reply-comment', detail: String(args?.text ?? '') })
+        return result
+      }
+      if (action === 'reply-dm') {
+        if (settings().shortvideo.dmEnabled !== true) {
+          return { ok: false, error: '自动回复私信未开启：请先在设置里打开 shortvideo.dmEnabled' }
+        }
+        const result = await session.replyDm(String(args?.text ?? ''))
+        if (result.ok) influence({ source: 'sv', action: 'reply-dm', detail: String(args?.text ?? '') })
+        return result
+      }
+      if (action === 'collect') {
+        if (settings().shortvideo.collectEnabled === false) {
+          return { ok: false, error: '收藏未开启：请先在设置里打开 shortvideo.collectEnabled' }
+        }
+        const result = await session.collect()
+        if (result.ok) influence({ source: 'sv', action: 'collect', detail: '收藏了一条', weight: 0 })
+        return result
+      }
+      if (action === 'share') {
+        if (settings().shortvideo.shareEnabled !== true) {
+          return { ok: false, error: '给主人分享视频未开启：请先在设置里打开 shortvideo.shareEnabled' }
+        }
+        const result = await session.shareToOwner({ note: String(args?.text ?? '') })
+        if (result.ok) influence({ source: 'sv', action: 'share', detail: `给主人发了《${result.shared?.title ?? ''}》` })
+        return result
+      }
+      if (action === 'publish') {
+        if (settings().shortvideo.publishEnabled !== true) {
+          return { ok: false, error: '发布视频未开启：请先在设置里打开 shortvideo.publishEnabled' }
+        }
+        const result = await session.publish({
+          filePath: String(args?.filePath ?? ''),
+          title: String(args?.title ?? ''),
+          tags: Array.isArray(args?.tags) ? args.tags : [],
+          coverPath: String(args?.coverPath ?? '') || undefined,
+        })
+        if (result.ok) influence({ source: 'sv', action: 'publish', detail: `发了视频：${String(args?.title ?? '')}` })
+        return result
+      }
+      if (action === 'recipe') {
+        const probe = await probeFfmpeg()
+        const recipe = await session.createVideo({
+          topic: String(args?.title ?? args?.text ?? ''),
+          duration: Number(args?.duration) || 30,
+          aspect: String(args?.aspect ?? '9:16'),
+          style: String(args?.style ?? '口播'),
+        }, { ffmpegAvailable: probe.available })
+        return {
+          ...recipe,
+          ffmpeg: probe,
+          font: findFont(settings().shortvideo.videoFontPath) ?? null,
+          outDir: videoOutDir(),
+        }
+      }
+      if (action === 'make') {
+        if (settings().shortvideo.makeEnabled === false) {
+          return { ok: false, error: '做视频未开启：请先在设置里打开 shortvideo.makeEnabled' }
+        }
+        const probe = await probeFfmpeg()
+        if (!probe.available) {
+          return {
+            ok: false,
+            error: `本机没有 ffmpeg，做不了视频：${probe.error ?? '未知原因'}`,
+            hint: 'Windows 可执行：winget install Gyan.FFmpeg。装完重试（会自动重新探测）',
+            ffmpeg: probe,
+          }
+        }
+        const topic = String(args?.title ?? args?.text ?? '').trim()
+        if (topic.length === 0) return { ok: false, error: '缺少主题（title）' }
+        const recipe = await session.createVideo({
+          topic,
+          duration: Number(args?.duration) || 30,
+          aspect: String(args?.aspect ?? '9:16'),
+          style: String(args?.style ?? '口播'),
+          scenes: args?.scenes,
+        }, { ffmpegAvailable: true })
+        const outPath = String(args?.outPath ?? '').trim() || path.join(videoOutDir(), stampName('whale-video', 'mp4'))
+        const rendered = await renderScenes({
+          topic,
+          scenes: recipe.recipe.scenes,
+          aspect: String(args?.aspect ?? '9:16'),
+          outPath,
+          fontPath: String(settings().shortvideo.videoFontPath ?? '') || undefined,
+        }, { log })
+        if (rendered.ok) {
+          influence({ source: 'sv', action: 'publish', detail: `做出视频：${topic}` })
+        }
+        return { ...rendered, recipe: recipe.recipe }
+      }
+      if (action === 'cover') {
+        const title = String(args?.title ?? args?.text ?? '').trim()
+        if (title.length === 0) return { ok: false, error: '缺少封面标题（title）' }
+        const probe = await probeFfmpeg()
+        if (!probe.available) {
+          return { ok: false, error: `本机没有 ffmpeg，做不了封面：${probe.error ?? '未知原因'}`, ffmpeg: probe }
+        }
+        const outPath = String(args?.outPath ?? '').trim() || path.join(videoOutDir(), stampName('whale-cover', 'png'))
+        return renderCover({
+          title,
+          subtitle: String(args?.text ?? ''),
+          aspect: String(args?.aspect ?? '9:16'),
+          outPath,
+          fontPath: String(settings().shortvideo.videoFontPath ?? '') || undefined,
+        }, { log })
+      }
+      if (action === 'ffmpeg') {
+        const probe = await probeFfmpeg({ force: true })
+        return { ok: true, ffmpeg: probe, font: findFont(settings().shortvideo.videoFontPath) ?? null, outDir: videoOutDir() }
+      }
+      if (action === 'login') return session.checkLogin()
+      return { ok: false, error: `未知动作: ${action}` }
+    },
+  })
+
+  // ---------------------------------------------------------------- 模型池自动补货
+  /**
+   * 用户硬性要求：池里必须一直有可用模型。
+   * 策略：可用数低于 minAvailable 时，向 discoverProviders 逐个抓一遍模型列表并合并进池，
+   * 然后对新增的 unknown 条目做一次探测，把能用的标成 ok。
+   * 带冷却，避免每次调用都去打上游。
+   */
+  let lastRefillAt = 0
+  let refillRunning = false
+
+  const refillPool = async ({ force = false, probe = true } = {}) => {
+    const cfg = settings().pool
+    if (!cfg.enabled) return { ok: false, skipped: 'pool-disabled' }
+    const cooldownMs = Math.max(0, Number(cfg.refillCooldownSeconds) || 600) * 1000
+    const since = Date.now() - lastRefillAt
+    if (!force && since < cooldownMs) {
+      return { ok: true, skipped: 'cooldown', nextInMs: cooldownMs - since, stats: pool.stats() }
+    }
+    if (refillRunning) return { ok: true, skipped: 'running', stats: pool.stats() }
+    refillRunning = true
+    try {
+      lastRefillAt = Date.now()
+      const requested = (cfg.discoverProviders ?? []).map(String).filter((value) => value.length > 0)
+      const found = {}
+      const failures = []
+      for (const provider of requested) {
+        try {
+          const models = await ctx.llm.listModels(provider)
+          if (Array.isArray(models) && models.length > 0) found[provider] = models
+        } catch (error) {
+          failures.push({ provider, error: String(error?.message ?? error) })
+        }
+      }
+      const added = pool.mergeDiscovered(found)
+
+      // 把新进池的、还没探测过的条目先探一遍，能用的立刻变成 ok，聊天框才能马上选到。
+      let probed = 0
+      let okCount = 0
+      if (probe) {
+        const targets = pool.entries.filter((entry) => entry.status === 'unknown').slice(0, 20)
+        for (const entry of targets) {
+          const result = await pool.probe(ctx.llm, { provider: entry.provider, model: entry.model })
+          probed += 1
+          if (result.ok) okCount += 1
+          await new Promise((resolve) => setTimeout(resolve, 400))
+        }
+      }
+      log(`whale: 池补货完成 新增 ${added} / 探测 ${probed} / 可用 ${okCount}`)
+      return { ok: true, added, probed, okCount, providers: Object.keys(found), failures, stats: pool.stats() }
+    } finally {
+      refillRunning = false
+    }
+  }
+
+  /** 空闲时检查一次，池子不够就补。 */
+  const maybeRefill = async () => {
+    const cfg = settings().pool
+    if (!cfg.enabled || cfg.autoRefill === false) return
+    if (!pool.needsRefill()) return
+    try {
+      await refillPool({})
+    } catch (error) {
+      log(`whale: 自动补货失败（${String(error && error.message ? error.message : error)}）`)
+    }
+  }
+
+  registerTool({
+    name: 'whale_chat',
+    description: '接入聊天平台（网页版微信/QQ）：发文字、发涂音、发表情、读消息、回复、主动找主人。本机未安装微信/QQ 时无法实测，适配器选择器需登录后校准，未适配的动作会如实报错而不是假装成功。',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['platforms', 'capabilities', 'open', 'send', 'voice', 'sticker', 'read', 'reply', 'seek', 'moments', 'login'],
+          description: 'platforms/capabilities 查看支持情况；open 打开网页版；send 发文字；voice 发语音；sticker 发表情；read 读消息；reply 回复最后一条；seek 主动找主人；moments 发社交圈',
+        },
+        platform: { type: 'string', description: 'wechat / qq' },
+        text: { type: 'string', description: 'send / reply / seek 的正文' },
+        name: { type: 'string', description: 'sticker 的表情名' },
+        seconds: { type: 'number', description: 'voice 录制秒数' },
+        count: { type: 'integer', description: 'read 读几条' },
+      },
+      required: ['action'],
+    },
+    output: toolOutput({ ok: true }),
+    execute: async (args) => {
+      const action = String(args?.action ?? 'platforms')
+      if (action === 'platforms') {
+        return {
+          ok: true,
+          enabled: Boolean(settings().chat.enabled),
+          defaultPlatform: settings().chat.defaultPlatform,
+          platforms: Object.values(CHAT_PLATFORMS).map((spec) => ({
+            key: spec.key, label: spec.label, kind: spec.kind, webUrl: spec.webUrl,
+          })),
+        }
+      }
+      if (action === 'capabilities') {
+        return {
+          ok: true,
+          matrix: chatCapabilities(),
+          note: 'selectorStatus = unverified 表示选择器未经实机登录校准',
+        }
+      }
+      if (!settings().chat.enabled) {
+        return { ok: false, error: '聊天模块未启用，请先在设置里打开 chat.enabled' }
+      }
+      let opened
+      try {
+        opened = await getChatSession(args?.platform)
+      } catch (error) {
+        return { ok: false, error: String(error?.message ?? error) }
+      }
+      const adapter = opened.adapter
+      if (action === 'open') {
+        return { ok: true, platform: opened.platform, url: opened.url, login: opened.login, selectorStatus: opened.selectorStatus }
+      }
+      if (action === 'login') return adapter.checkLogin()
+      if (action === 'read') return adapter.readMessages(Math.min(50, Math.max(1, Number(args?.count) || 20)))
+      if (action === 'send') {
+        const sent = String(args?.text ?? '')
+        const result = await adapter.sendText(sent)
+        if (result.ok) influence({ source: 'chat', action: 'send', detail: sent })
+        return result
+      }
+      if (action === 'reply') {
+        const sent = String(args?.text ?? '')
+        const result = await adapter.replyLast(sent)
+        if (result.ok) influence({ source: 'chat', action: 'reply', detail: sent })
+        return result
+      }
+      if (action === 'voice') {
+        if (settings().chat.allowVoice !== true) {
+          return { ok: false, error: '发语音未开启：请先在设置里打开 chat.allowVoice' }
+        }
+        return adapter.sendVoice({ recordSeconds: Number(args?.seconds) || 2 })
+      }
+      if (action === 'sticker') {
+        if (settings().chat.allowSticker !== true) {
+          return { ok: false, error: '发表情未开启：请先在设置里打开 chat.allowSticker' }
+        }
+        return adapter.sendSticker(String(args?.name ?? ''))
+      }
+      if (action === 'seek') {
+        if (settings().chat.seekOwner !== true) {
+          return { ok: false, error: '主动找主人未开启：请先在设置里打开 chat.seekOwner' }
+        }
+        const result = await adapter.seekOwner(String(args?.text ?? ''))
+        if (result.ok) influence({ source: 'chat', action: 'seek', detail: String(args?.text ?? '') })
+        return result
+      }
+      if (action === 'moments') {
+        if (typeof adapter.postMoments !== 'function') {
+          return { ok: false, error: '该平台适配器没有实现 postMoments' }
+        }
+        const result = await adapter.postMoments({ text: String(args?.text ?? '') })
+        if (result.ok) influence({ source: 'chat', action: 'moments', detail: String(args?.text ?? '') })
+        return result
+      }
+      return { ok: false, error: `未知动作: ${action}` }
+    },
+  })
+
+  registerTool({
+    name: 'whale_learn',
+    description: '自主学习：从一段文本里提炼值得长期记住的事实并写入记忆。插件本身会在每轮对话自动做，这个工具用于手动喂料（比如粘贴一段文档、一份配置说明）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: '要学习的文本，可以是一段话或几条事实' },
+        sessionId: { type: 'string', description: '可选：标记来源会话' },
+      },
+      required: ['text'],
+    },
+    output: toolOutput({ ok: true }),
+    execute: async (args) => {
+      const text = String(args?.text ?? '')
+      if (text.trim().length === 0) return { ok: false, error: '文本为空' }
+      const result = learnFrom(text, { sessionId: String(args?.sessionId ?? ''), source: 'tool' })
+      return { ...result, total: Number(stateStore.value.learning?.total) || 0 }
+    },
+  })
+
+  registerTool({
+    name: 'whale_maintain',
+    description: '自我维护：检查并修复插件自己的状态——剔除死模型、裁剪超量记忆、修补畸形配置、控制思维树长度，并返回健康报告。不负责进程重启与断线重连（那是看门狗的事）。',
+    parameters: { type: 'object', properties: {} },
+    output: toolOutput({ ok: true }),
+    execute: async () => ({ ok: true, report: selfCheck() }),
+  })
+
+  registerTool({
+    name: 'whale_status',
+    description: '查看鲸鱼自身状态：记忆规模与回填报告、模型池、情绪、自主记录、数据目录。',
+    parameters: { type: 'object', properties: {}, required: [] },
+    output: toolOutput(),
+    execute: async () => {
+      let sessionSample = null
+      try {
+        const list = await ctx.sessionQuery.listSessions()
+        if (Array.isArray(list) && list.length > 0) {
+          const first = list[0]
+          sessionSample = {
+            count: list.length,
+            keys: first && typeof first === 'object' ? Object.keys(first) : typeof first,
+            preview: first && typeof first === 'object'
+              ? Object.fromEntries(Object.entries(first).slice(0, 14).map(([key, value]) => [
+                key,
+                Array.isArray(value) ? `array(${value.length})` : typeof value === 'object' ? 'object' : String(value).slice(0, 60),
+              ]))
+              : String(first),
+          }
+        } else {
+          sessionSample = { count: Array.isArray(list) ? list.length : -1 }
+        }
+      } catch (error) {
+        sessionSample = { error: String(error && error.message) }
+      }
+      return {
+        ok: true,
+        dataDir,
+        memory: memory.stats(),
+        backfill: stateStore.value.backfillReport ?? null,
+        sessionSample,
+        pool: pool.stats(),
+        emotion: decayState(stateStore.value.emotion),
+        autonomy: stateStore.value.autonomy,
+        mindTree: { total: stateStore.value.mindTree.nodes.length },
+        settings: settings(),
+      }
+    },
+  })
+
+  // ---------------------------------------------------------------- HTTP
+  const handle = async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://localhost')
+    const route = url.pathname.slice(ROUTE_SEGMENT.length) || '/'
+    const method = req.method ?? 'GET'
+
+    if (method === 'GET' && route === '/state') {
+      const emotion = decayState(stateStore.value.emotion)
+      sendJson(res, 200, {
+        ok: true,
+        settings: settings(),
+        emotion,
+        emotionLabels: EMOTION_LABELS,
+        driveLabels: DRIVE_LABELS,
+        emotions: EMOTIONS,
+        drives: DRIVES,
+        dominantEmotion: dominantEmotion(emotion),
+        dominantDrive: dominantDrive(emotion),
+        mood: renderMood(emotion),
+        memory: memory.stats(),
+        pool: pool.stats(),
+        poolEntries: pool.entries.slice(0, 200),
+        mindTree: { total: stateStore.value.mindTree.nodes.length },
+        learning: {
+          enabled: settings().learning?.enabled !== false,
+          total: Number(stateStore.value.learning?.total) || 0,
+          lastAt: Number(stateStore.value.learning?.lastAt) || 0,
+        },
+        influence: {
+          total: Number(stateStore.value.influence?.total) || 0,
+          byKey: { ...(stateStore.value.influence?.byKey ?? {}) },
+          last: stateStore.value.influence?.last ?? null,
+        },
+        shortvideo: {
+          enabled: Boolean(settings().shortvideo.enabled),
+          defaultPlatform: settings().shortvideo.defaultPlatform,
+          platforms: Object.keys(PLATFORMS),
+          openSessions: Array.from(svSessions.keys()),
+          autoRefill: settings().pool.autoRefill !== false,
+        },
+        chat: {
+          enabled: Boolean(settings().chat.enabled),
+          defaultPlatform: settings().chat.defaultPlatform,
+          platforms: Object.keys(CHAT_PLATFORMS),
+          capabilities: chatCapabilities(),
+          openSessions: Array.from(chatSessions.keys()),
+        },
+        autonomy: {
+          lastRunAt: stateStore.value.autonomy.lastRunAt,
+          intents: (stateStore.value.autonomy.intents ?? []).slice(-5),
+        },
+        dataDir,
+      })
+      return
+    }
+
+    if (method === 'GET' && route === '/diag') {
+      const out = { ok: true, segment: ROUTE_SEGMENT }
+      try {
+        const cm = ctx.get('clientModules')
+        out.hasClientModules = Boolean(cm)
+        if (cm) {
+          const g = cm.graph()
+          const ids = (g.entries ?? []).map((e) => e.id)
+          out.graphEntryCount = ids.length
+          out.hasWhale = ids.includes('dsh-whale')
+          out.hasPet = ids.includes('dsh-pet')
+          out.entries = ids
+          out.batches = (g.batches ?? []).map((b) => ({ phase: b.phase, ids: b.entries ?? b.ids }))
+        }
+      } catch (error) {
+        out.error = String(error && error.message ? error.message : error)
+      }
+
+      // LLM 适配器诊断
+      let llmDiag = null
+      try {
+        const providers = ctx.llm ? ctx.llm.listProviders() : null
+        llmDiag = {
+          hasLlm: Boolean(ctx.llm),
+          registerAdapterType: ctx.llm ? typeof ctx.llm.registerAdapter : null,
+          listProvidersType: ctx.llm ? typeof ctx.llm.listProviders : null,
+          providerIds: Array.isArray(providers) ? providers.map((p) => (typeof p === 'string' ? p : p?.id ?? JSON.stringify(p).slice(0, 60))) : null,
+          poolRegistered: Array.isArray(providers) ? providers.some((p) => (typeof p === 'string' ? p === POOL_PROVIDER : p?.id === POOL_PROVIDER)) : false,
+        }
+        if (ctx.llm) {
+          try {
+            const poolModels = await ctx.llm.listModels(POOL_PROVIDER)
+            llmDiag.poolModelCount = poolModels.length
+            llmDiag.poolModels = poolModels.slice(0, 5)
+          } catch (error) {
+            llmDiag.listModelsError = String(error && error.message ? error.message : error)
+          }
+        }
+      } catch (error) {
+        llmDiag = { llmError: String(error && error.message ? error.message : error) }
+      }
+      out.llm = llmDiag
+
+      sendJson(res, 200, out)
+      return
+    }
+
+    if (method === 'GET' && route === '/settings') {
+      let defaultModel
+      try { defaultModel = ctx.agentDefaultModel.currentSelection() } catch {}
+      sendJson(res, 200, { ok: true, settings: settings(), defaultModel })
+      return
+    }
+
+    if (method === 'GET' && route === '/memories') {
+      const query = url.searchParams.get('q') ?? ''
+      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 10))
+      if (query.trim().length === 0) {
+        sendJson(res, 200, { ok: true, stats: memory.stats(), recent: memory.chunks.slice(-limit) })
+        return
+      }
+      sendJson(res, 200, { ok: true, stats: memory.stats(), hits: memory.search(query, { limit }) })
+      return
+    }
+
+    if (method === 'GET' && route === '/mindtree') {
+      sendJson(res, 200, { ok: true, nodes: mindTreeView({}) })
+      return
+    }
+
+    // ---------------------------------------------------------------- 自我维护
+    if (method === 'GET' && route === '/health') {
+      sendJson(res, 200, {
+        ok: true,
+        maintenance: stateStore.value.maintenance ?? null,
+        stats: {
+          pool: pool.stats(),
+          memoryChunks: (memoryStore.value.memory?.chunks ?? []).length,
+          mindNodes: stateStore.value.mindTree.nodes.length,
+          learned: Number(stateStore.value.learning?.total) || 0,
+        },
+      })
+      return
+    }
+
+    if (method === 'POST' && route === '/maintain') {
+      sendJson(res, 200, { ok: true, report: selfCheck() })
+      return
+    }
+
+    // ---------------------------------------------------------------- 自主学习
+    if (method === 'POST' && route === '/learn') {
+      const body = await readBody(req).catch(() => undefined)
+      const text = String(body?.text ?? '')
+      if (text.trim().length === 0) {
+        sendJson(res, 200, { ok: false, error: '文本为空' })
+        return
+      }
+      const result = learnFrom(text, { sessionId: String(body?.sessionId ?? ''), source: 'http' })
+      sendJson(res, 200, { ...result, total: Number(stateStore.value.learning?.total) || 0 })
+      return
+    }
+
+    // ---------------------------------------------------------------- 短视频
+    if (route === '/sv/platforms' && method === 'GET') {
+      sendJson(res, 200, {
+        ok: true,
+        enabled: Boolean(settings().shortvideo.enabled),
+        defaultPlatform: settings().shortvideo.defaultPlatform,
+        platforms: Object.entries(PLATFORMS).map(([key, spec]) => ({ key, label: spec.label, home: spec.home })),
+      })
+      return
+    }
+
+    if (route.startsWith('/sv/') && method === 'POST') {
+      const action = route.slice('/sv/'.length)
+      const body = await readBody(req).catch(() => undefined)
+      if (!settings().shortvideo.enabled) {
+        sendJson(res, 200, { ok: false, error: '短视频模块未启用' })
+        return
+      }
+      let session
+      try {
+        session = await getSvSession(body?.platform)
+      } catch (error) {
+        sendJson(res, 200, { ok: false, error: String(error?.message ?? error) })
+        return
+      }
+      try {
+        if (action === 'open') {
+          await session.openFeed()
+          sendJson(res, 200, { ok: true, platform: session.key, current: await session.current() })
+          return
+        }
+        if (action === 'scroll') {
+          const maxScroll = Math.max(1, Number(settings().shortvideo.maxScrollPerRun) || 20)
+          sendJson(res, 200, await session.scroll(Math.min(maxScroll, Math.max(1, Number(body?.count) || 5))))
+          return
+        }
+        if (action === 'current') { sendJson(res, 200, await session.current()); return }
+        if (action === 'comments') {
+          sendJson(res, 200, await session.readComments(Math.min(50, Math.max(1, Number(body?.count) || 10))))
+          return
+        }
+        if (action === 'comment') {
+          if (settings().shortvideo.commentReply !== true) {
+            sendJson(res, 200, { ok: false, error: '自动评论未开启（shortvideo.commentReply）' })
+            return
+          }
+          sendJson(res, 200, await session.comment(String(body?.text ?? '')))
+          return
+        }
+        if (action === 'like') { sendJson(res, 200, await session.like()); return }
+        if (action === 'follow') { sendJson(res, 200, await session.follow()); return }
+        if (action === 'dm') {
+          if (settings().shortvideo.dmEnabled !== true) {
+            sendJson(res, 200, { ok: false, error: '自动私信未开启（shortvideo.dmEnabled）' })
+            return
+          }
+          sendJson(res, 200, await session.dm(String(body?.text ?? '')))
+          return
+        }
+        if (action === 'login') { sendJson(res, 200, await session.checkLogin()); return }
+        if (action === 'reply-comment') {
+          if (settings().shortvideo.commentReply !== true) {
+            sendJson(res, 200, { ok: false, error: '自动回复评论未开启（shortvideo.commentReply）' })
+            return
+          }
+          sendJson(res, 200, await session.replyComment(String(body?.text ?? ''), { index: Math.max(0, Number(body?.index) || 0) }))
+          return
+        }
+        if (action === 'reply-dm') {
+          if (settings().shortvideo.dmEnabled !== true) {
+            sendJson(res, 200, { ok: false, error: '自动回复私信未开启（shortvideo.dmEnabled）' })
+            return
+          }
+          sendJson(res, 200, await session.replyDm(String(body?.text ?? '')))
+          return
+        }
+        if (action === 'collect') {
+          if (settings().shortvideo.collectEnabled === false) {
+            sendJson(res, 200, { ok: false, error: '收藏未开启（shortvideo.collectEnabled）' })
+            return
+          }
+          sendJson(res, 200, await session.collect())
+          return
+        }
+        if (action === 'share') {
+          if (settings().shortvideo.shareEnabled !== true) {
+            sendJson(res, 200, { ok: false, error: '给主人分享视频未开启（shortvideo.shareEnabled）' })
+            return
+          }
+          sendJson(res, 200, await session.shareToOwner({ note: String(body?.text ?? '') }))
+          return
+        }
+        if (action === 'publish') {
+          if (settings().shortvideo.publishEnabled !== true) {
+            sendJson(res, 200, { ok: false, error: '发布视频未开启（shortvideo.publishEnabled）' })
+            return
+          }
+          sendJson(res, 200, await session.publish({
+            filePath: String(body?.filePath ?? ''),
+            title: String(body?.title ?? ''),
+            tags: Array.isArray(body?.tags) ? body.tags : [],
+            coverPath: String(body?.coverPath ?? '') || undefined,
+          }))
+          return
+        }
+        if (action === 'recipe') {
+          const probe = await probeFfmpeg()
+          const recipe = await session.createVideo({
+            topic: String(body?.title ?? body?.text ?? ''),
+            duration: Number(body?.duration) || 30,
+            aspect: String(body?.aspect ?? '9:16'),
+            style: String(body?.style ?? '口播'),
+          }, { ffmpegAvailable: probe.available })
+          sendJson(res, 200, {
+            ...recipe,
+            ffmpeg: probe,
+            font: findFont(settings().shortvideo.videoFontPath) ?? null,
+            outDir: videoOutDir(),
+          })
+          return
+        }
+        if (action === 'make') {
+          if (settings().shortvideo.makeEnabled === false) {
+            sendJson(res, 200, { ok: false, error: '做视频未开启（shortvideo.makeEnabled）' })
+            return
+          }
+          const probe = await probeFfmpeg()
+          if (!probe.available) {
+            sendJson(res, 200, {
+              ok: false,
+              error: `本机没有 ffmpeg，做不了视频：${probe.error ?? '未知原因'}`,
+              hint: 'Windows 可执行：winget install Gyan.FFmpeg。装完重试',
+              ffmpeg: probe,
+            })
+            return
+          }
+          const topic = String(body?.title ?? body?.text ?? '').trim()
+          if (topic.length === 0) { sendJson(res, 200, { ok: false, error: '缺少主题（title）' }); return }
+          const recipe = await session.createVideo({
+            topic,
+            duration: Number(body?.duration) || 30,
+            aspect: String(body?.aspect ?? '9:16'),
+            style: String(body?.style ?? '口播'),
+            scenes: body?.scenes,
+          }, { ffmpegAvailable: true })
+          const outPath = String(body?.outPath ?? '').trim() || path.join(videoOutDir(), stampName('whale-video', 'mp4'))
+          const rendered = await renderScenes({
+            topic,
+            scenes: recipe.recipe.scenes,
+            aspect: String(body?.aspect ?? '9:16'),
+            outPath,
+            fontPath: String(settings().shortvideo.videoFontPath ?? '') || undefined,
+          }, { log })
+          if (rendered.ok) influence({ source: 'sv', action: 'publish', detail: `做出视频：${topic}` })
+          sendJson(res, 200, { ...rendered, recipe: recipe.recipe })
+          return
+        }
+        if (action === 'cover') {
+          const title = String(body?.title ?? body?.text ?? '').trim()
+          if (title.length === 0) { sendJson(res, 200, { ok: false, error: '缺少封面标题（title）' }); return }
+          const probe = await probeFfmpeg()
+          if (!probe.available) {
+            sendJson(res, 200, { ok: false, error: `本机没有 ffmpeg，做不了封面：${probe.error ?? '未知原因'}`, ffmpeg: probe })
+            return
+          }
+          const outPath = String(body?.outPath ?? '').trim() || path.join(videoOutDir(), stampName('whale-cover', 'png'))
+          sendJson(res, 200, await renderCover({
+            title,
+            subtitle: String(body?.text ?? ''),
+            aspect: String(body?.aspect ?? '9:16'),
+            outPath,
+            fontPath: String(settings().shortvideo.videoFontPath ?? '') || undefined,
+          }, { log }))
+          return
+        }
+        if (action === 'ffmpeg') {
+          const probe = await probeFfmpeg({ force: true })
+          sendJson(res, 200, {
+            ok: true,
+            ffmpeg: probe,
+            font: findFont(settings().shortvideo.videoFontPath) ?? null,
+            outDir: videoOutDir(),
+          })
+          return
+        }
+        sendJson(res, 200, { ok: false, error: `未知动作: ${action}` })
+      } catch (error) {
+        sendJson(res, 200, { ok: false, error: String(error?.message ?? error) })
+      }
+      return
+    }
+
+    if (method === 'POST' && route === '/settings') {
+      const body = await readBody(req)
+      if (!body || typeof body !== 'object') { sendJson(res, 400, { ok: false, error: '需要 JSON 对象' }); return }
+      stateStore.value.settings = withDefaults(settings(), body)
+      stateStore.schedule()
+      sendJson(res, 200, { ok: true, settings: settings() })
+      return
+    }
+
+    if (method === 'POST' && route === '/emotion') {
+      const body = await readBody(req)
+      if (!body || typeof body !== 'object') { sendJson(res, 400, { ok: false, error: '需要 JSON 对象' }); return }
+      const next = decayState(stateStore.value.emotion)
+      if (body.stimulus !== undefined) {
+        stateStore.value.emotion = applyStimulus(next, String(body.stimulus))
+      } else if (body.set && typeof body.set === 'object') {
+        for (const [key, value] of Object.entries(body.set)) {
+          if (EMOTIONS.includes(key)) next.emotions[key] = Math.max(0, Math.min(1, Number(value) || 0))
+          else if (DRIVES.includes(key)) next.drives[key] = Math.max(0, Math.min(1, Number(value) || 0))
+        }
+        next.at = Date.now()
+        stateStore.value.emotion = next
+      } else {
+        stateStore.value.emotion = next
+      }
+      stateStore.schedule()
+      sendJson(res, 200, { ok: true, emotion: stateStore.value.emotion })
+      return
+    }
+
+    if (method === 'POST' && route === '/pool') {
+      const body = await readBody(req)
+      const action = String(body?.action ?? 'status')
+      if (action === 'remove') {
+        sendJson(res, 200, { ok: true, removed: pool.remove(String(body.provider ?? ''), String(body.model ?? '')), stats: pool.stats() })
+        return
+      }
+      if (action === 'add') {
+        sendJson(res, 200, { ok: true, added: pool.add(String(body.provider ?? ''), String(body.model ?? ''), body.kind), stats: pool.stats() })
+        return
+      }
+      if (action === 'prune') {
+        sendJson(res, 200, { ok: true, removed: pool.prune(), stats: pool.stats() })
+        return
+      }
+      if (action === 'discover') {
+        const providers = Array.isArray(body?.providers) && body.providers.length > 0
+          ? body.providers.map(String)
+          : (settings().pool.discoverProviders ?? [])
+        const found = {}
+        for (const provider of providers) {
+          try {
+            const models = await ctx.llm.listModels(provider)
+            if (Array.isArray(models)) found[provider] = models
+          } catch (error) {
+            log(`whale: 发现 ${provider} 失败（${String(error && error.message)}）`)
+          }
+        }
+        sendJson(res, 200, { ok: true, added: pool.mergeDiscovered(found), found: Object.keys(found), stats: pool.stats() })
+        return
+      }
+      if (action === 'prune-dead') {
+        sendJson(res, 200, { ok: true, removed: pool.prune(), stats: pool.stats() })
+        return
+      }
+      if (action === 'refill') {
+        const result = await refillPool({ force: Boolean(body?.force), probe: body?.probe !== false })
+        sendJson(res, 200, result)
+        return
+      }
+      if (action === 'probe') {
+        const provider = String(body?.provider ?? '')
+        const model = String(body?.model ?? '')
+        if (!provider || !model) {
+          sendJson(res, 400, { ok: false, error: 'probe 需要 provider 和 model' })
+          return
+        }
+        const result = await pool.probe(ctx.llm, { provider, model })
+        sendJson(res, 200, { ok: true, probe: result, stats: pool.stats() })
+        return
+      }
+      if (action === 'probe-all') {
+        const limit = Math.min(30, Number(body?.limit) || 30)
+        const targets = pool.entries.slice(0, limit)
+        const results = []
+        for (const entry of targets) {
+          results.push(await pool.probe(ctx.llm, { provider: entry.provider, model: entry.model }))
+          await new Promise((r) => setTimeout(r, 500))
+        }
+        sendJson(res, 200, { ok: true, results, stats: pool.stats() })
+        return
+      }
+      if (action === 'next') {
+        let current = null
+        try { current = ctx.agentDefaultModel.currentSelection() } catch {}
+        sendJson(res, 200, { ok: true, next: pool.next(current), stats: pool.stats() })
+        return
+      }
+      sendJson(res, 200, { ok: true, entries: pool.entries, stats: pool.stats() })
+      return
+    }
+
+    if (method === 'POST' && route === '/think') {
+      const body = await readBody(req)
+      const text = String(body?.text ?? '').trim()
+      if (text.length === 0) { sendJson(res, 400, { ok: false, error: '文本为空' }); return }
+      const node = addMindNode(text, { kind: body?.kind ? String(body.kind) : 'thought' })
+      sendJson(res, 200, { ok: true, node })
+      return
+    }
+
+    if (method === 'POST' && route === '/remember') {
+      const body = await readBody(req)
+      const text = String(body?.text ?? '').trim()
+      if (text.length === 0) { sendJson(res, 400, { ok: false, error: '文本为空' }); return }
+      const added = memory.add({ sessionId: 'whale-notes', seq: Date.now(), time: Date.now(), role: 'note', text })
+      sendJson(res, 200, { ok: added > 0, chunks: added, stats: memory.stats() })
+      return
+    }
+
+    if (method === 'POST' && route === '/autonomy') {
+      const body = await readBody(req)
+      const intent = produceIntent()
+      if (body?.act === true && intent) {
+        const target = liveAgents.values().next().value
+        if (target && typeof target.followup === 'function') {
+          try {
+            await target.followup(autonomyMessage(`（你自己起的念头）${intent.text}`))
+            sendJson(res, 200, { ok: true, intent, acted: true })
+            return
+          } catch (error) {
+            sendJson(res, 200, { ok: true, intent, acted: false, error: String(error && error.message) })
+            return
+          }
+        }
+        sendJson(res, 200, { ok: true, intent, acted: false, error: '没有空闲的 agent' })
+        return
+      }
+      sendJson(res, 200, { ok: true, intent })
+      return
+    }
+
+    // ---------------------------------------------------------------- 聊天平台
+    if (route === '/chat/platforms' && method === 'GET') {
+      sendJson(res, 200, {
+        ok: true,
+        enabled: Boolean(settings().chat.enabled),
+        defaultPlatform: settings().chat.defaultPlatform,
+        platforms: Object.entries(CHAT_PLATFORMS).map(([key, spec]) => ({
+          key, label: spec.label, kind: spec.kind, webUrl: spec.webUrl, selectorStatus: spec.selectorStatus,
+        })),
+        capabilities: chatCapabilities(),
+      })
+      return
+    }
+
+    if (route.startsWith('/chat/') && method === 'POST') {
+      const action = route.slice('/chat/'.length)
+      const body = await readBody(req).catch(() => undefined)
+      if (!settings().chat.enabled) {
+        sendJson(res, 200, { ok: false, error: '聊天模块未启用' })
+        return
+      }
+      let opened
+      try {
+        opened = await getChatSession(body?.platform)
+      } catch (error) {
+        sendJson(res, 200, { ok: false, error: String(error?.message ?? error) })
+        return
+      }
+      const adapter = opened.adapter
+      try {
+        if (action === 'open') {
+          sendJson(res, 200, { ok: true, platform: opened.platform, url: opened.url, login: opened.login, selectorStatus: opened.selectorStatus })
+          return
+        }
+        if (action === 'login') { sendJson(res, 200, await adapter.checkLogin()); return }
+        if (action === 'read') {
+          sendJson(res, 200, await adapter.readMessages(Math.min(50, Math.max(1, Number(body?.count) || 20))))
+          return
+        }
+        if (action === 'send') { sendJson(res, 200, await adapter.sendText(String(body?.text ?? ''))); return }
+        if (action === 'reply') { sendJson(res, 200, await adapter.replyLast(String(body?.text ?? ''))); return }
+        if (action === 'voice') {
+          if (settings().chat.allowVoice !== true) {
+            sendJson(res, 200, { ok: false, error: '发语音未开启（chat.allowVoice）' })
+            return
+          }
+          sendJson(res, 200, await adapter.sendVoice({ recordSeconds: Number(body?.seconds) || 2 }))
+          return
+        }
+        if (action === 'sticker') {
+          if (settings().chat.allowSticker !== true) {
+            sendJson(res, 200, { ok: false, error: '发表情未开启（chat.allowSticker）' })
+            return
+          }
+          sendJson(res, 200, await adapter.sendSticker(String(body?.name ?? '')))
+          return
+        }
+        if (action === 'seek') {
+          if (settings().chat.seekOwner !== true) {
+            sendJson(res, 200, { ok: false, error: '主动找主人未开启（chat.seekOwner）' })
+            return
+          }
+          sendJson(res, 200, await adapter.seekOwner(String(body?.text ?? '')))
+          return
+        }
+        if (action === 'moments') {
+          if (typeof adapter.postMoments !== 'function') {
+            sendJson(res, 200, { ok: false, error: '该平台适配器没有实现 postMoments' })
+            return
+          }
+          sendJson(res, 200, await adapter.postMoments({ text: String(body?.text ?? '') }))
+          return
+        }
+        sendJson(res, 200, { ok: false, error: `未知动作: ${action}` })
+      } catch (error) {
+        sendJson(res, 200, { ok: false, error: String(error?.message ?? error) })
+      }
+      return
+    }
+
+    sendJson(res, 404, { ok: false, error: `未知路由: ${method} ${route}` })
+  }
+
+  ctx.effect(() => ctx.webServer.register({
+    kind: 'prefix',
+    path: ROUTE_SEGMENT,
+    handler: async (req, res) => {
+      try {
+        await handle(req, res)
+      } catch (error) {
+        const code = error && error.code
+        if (!res.destroyed && !res.writableEnded) {
+          if (code === 'body-too-large') sendJson(res, 413, { ok: false, error: '请求体过大' })
+          else sendJson(res, 500, { ok: false, error: String(error && error.message) })
+        }
+      }
+    },
+  }), 'whale: http route')
+
+  // ---------------------------------------------------------------- 自主节拍
+  const autonomyTimer = setInterval(() => {
+    try {
+      const s = settings()
+      if (!s.enabled || !s.autonomy.think) return
+      const intervalMs = Math.max(60, Number(s.autonomy.intervalSeconds) || 900) * 1000
+      const last = Number(stateStore.value.autonomy.lastRunAt) || 0
+      if (Date.now() - last < intervalMs) return
+      const intent = produceIntent()
+      if (intent === null) return
+      log(`whale: 自主念头 [${intent.drive}] ${intent.text}`)
+      if (!s.autonomy.act) return
+      const target = liveAgents.values().next().value
+      if (target && typeof target.followup === 'function') {
+        Promise.resolve(target.followup(autonomyMessage(`（你自己起的念头）${intent.text}`))).catch((error) => {
+          log(`whale: 自主唤醒失败（${String(error && error.message)}）`)
+        })
+      }
+    } catch (error) {
+      log(`whale: 自主节拍异常（${String(error && error.message)}）`)
+    }
+  }, 30000)
+  if (typeof autonomyTimer.unref === 'function') autonomyTimer.unref()
+  ctx.effect(() => () => clearInterval(autonomyTimer), 'whale: autonomy timer')
+
+  // ---------------------------------------------------------------- 池子保活节拍
+  // 用户硬性要求：永远要有可用模型。每 60 秒看一眼，不够就补。
+  const poolTimer = setInterval(() => {
+    maybeRefill().catch((error) => {
+      log(`whale: 池保活异常（${String(error && error.message)}）`)
+    })
+  }, 60000)
+  if (typeof poolTimer.unref === 'function') poolTimer.unref()
+  ctx.effect(() => () => clearInterval(poolTimer), 'whale: pool keepalive timer')
+
+  // ---------------------------------------------------------------- 自我维护节拍
+  // 每 10 分钟做一次体检；只在真有动作时记日志，避免刷屏。
+  const maintainTimer = setInterval(() => {
+    try {
+      if (!settings().enabled) return
+      selfCheck()
+    } catch (error) {
+      log(`whale: 自我维护异常（${String(error && error.message)}）`)
+    }
+  }, 600000)
+  if (typeof maintainTimer.unref === 'function') maintainTimer.unref()
+  ctx.effect(() => () => clearInterval(maintainTimer), 'whale: maintain timer')
+
+  // ---------------------------------------------------------------- 启动
+  setTimeout(() => {
+    backfill().catch((error) => log(`whale: 回填失败（${String(error && error.message)}）`))
+    maybeRefill().catch((error) => log(`whale: 启动补货失败（${String(error && error.message)}）`))
+    try { selfCheck() } catch (error) { log(`whale: 启动体检失败（${String(error && error.message)}）`) }
+  }, 4000).unref?.()
+
+  log(`whale: 已启用, 数据目录 ${dataDir}, 记忆 ${memory.size} 块, 模型池 ${pool.entries.length} 条`)
+}
