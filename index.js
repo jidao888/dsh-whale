@@ -9,7 +9,7 @@
  *   自主     —— 内在驱动产出"念头"，可选择性唤醒 agent
  *   设置页   —— 同源 HTTP 接口，供 client 半侧读写
  *
- * 边界：模型断连重连、车道锁解锁、失败重启 DSH 属于看门狗，不在本插件内。
+ * 边界：模型断连重连、失败重启 DSH 属于外部进程守护，不在本插件内。
  *
  * @module index.js
  */
@@ -205,7 +205,7 @@ export function apply(ctx, pluginConfig) {
 
   const poolAdapter = {
     providerInfo(_provider) {
-      return { id: POOL_PROVIDER, name: '鲸鱼免费模型池' }
+      return { id: POOL_PROVIDER, name: '大肥鱼阿栖 · 免费模型池' }
     },
     providerRetryPolicy() {
       return undefined
@@ -702,7 +702,7 @@ export function apply(ctx, pluginConfig) {
       seq,
       time: Date.now(),
       role: 'learned',
-      text: `（鲸鱼学到）${sentence}`,
+      text: `（阿栖学到）${sentence}`,
     })
     return true
   }
@@ -814,7 +814,7 @@ export function apply(ctx, pluginConfig) {
           seq: Date.now(),
           time: Date.now(),
           role: 'act',
-          text: `（鲸鱼${key}）${summary}`,
+          text: `（阿栖${key}）${summary}`,
         })
       } catch (error) {
         log(`whale: 记影响失败（${String(error && error.message)}）`)
@@ -847,7 +847,7 @@ export function apply(ctx, pluginConfig) {
    * 用户要求「自我维护」。这里只做插件自己的事：
    * 清理死模型、裁剪超量记忆、修补畸形配置、控制思维树长度、写健康报告。
    *
-   * 明确不做：进程重启、模型断线重连、车道锁解锁 —— 那些属于看门狗。
+   * 明确不做：进程重启、模型断线重连 —— 那些属于外部的进程守护，不是插件职责。
    */
   const MAX_MIND_NODES = 2000
   const MAX_MEMORY_CHUNKS = 40000
@@ -1631,7 +1631,7 @@ export function apply(ctx, pluginConfig) {
 
   registerTool({
     name: 'whale_maintain',
-    description: '自我维护：检查并修复插件自己的状态——剔除死模型、裁剪超量记忆、修补畸形配置、控制思维树长度，并返回健康报告。不负责进程重启与断线重连（那是看门狗的事）。',
+    description: '自我维护：检查并修复插件自己的状态——剔除死模型、裁剪超量记忆、修补畸形配置、控制思维树长度，并返回健康报告。不负责进程重启与断线重连。',
     parameters: { type: 'object', properties: {} },
     output: toolOutput({ ok: true }),
     execute: async () => ({ ok: true, report: selfCheck() }),
@@ -1639,7 +1639,7 @@ export function apply(ctx, pluginConfig) {
 
   registerTool({
     name: 'whale_status',
-    description: '查看鲸鱼自身状态：记忆规模与回填报告、模型池、情绪、自主记录、数据目录。',
+    description: '查看大肥鱼阿栖自身状态：记忆规模与回填报告、模型池、情绪、自主记录、数据目录。',
     parameters: { type: 'object', properties: {}, required: [] },
     output: toolOutput(),
     execute: async () => {
