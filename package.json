@@ -42,12 +42,12 @@
   "author": "dsh-whale contributors",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/YOUR_GITHUB_NAME/dsh-whale.git"
+    "url": "git+https://github.com/jidao888/dsh-whale.git"
   },
   "bugs": {
-    "url": "https://github.com/YOUR_GITHUB_NAME/dsh-whale/issues"
+    "url": "https://github.com/jidao888/dsh-whale/issues"
   },
-  "homepage": "https://github.com/YOUR_GITHUB_NAME/dsh-whale#readme",
+  "homepage": "https://github.com/jidao888/dsh-whale#readme",
   "engines": {
     "node": ">=20"
   },
