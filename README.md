@@ -52,7 +52,7 @@
 
 ```powershell
 # 1) 克隆到任意位置
-git clone https://github.com/<you>/dsh-whale.git E:\DSH\whale
+git clone https://github.com/jidao888/dsh-whale.git E:\DSH\whale
 
 # 2) 挂到 profile 的 node_modules 里（Windows 用 Junction，免管理员）
 New-Item -ItemType Junction -Path "<profile>\node_modules\dsh-whale" -Target "E:\DSH\whale"
@@ -75,6 +75,31 @@ dsh plugin enable dsh-whale
 - Node.js **>= 20**（用到原生 `fetch`、`WebSocket`、`node:test`）
 - 零运行时依赖，不需要 `npm install`
 - 短视频/聊天模块额外需要本机有 Chrome 或 Edge（用于 CDP 自动化）
+
+### 可选：ffmpeg（做视频用）
+
+仓库**不含**二进制（79 MB，且分平台）。不做视频就不需要管它。要做视频，按任一方式给它：
+
+```powershell
+# a) 丢进 vendor/，代码自动发现
+Invoke-WebRequest `
+  -Uri 'https://registry.npmmirror.com/-/binary/ffmpeg-static/b6.1.1/ffmpeg-win32-x64' `
+  -OutFile 'vendor\ffmpeg.exe'
+```
+
+```bash
+# b) 系统装（Linux 服务器推荐这条）
+apt install ffmpeg        # Debian/Ubuntu
+brew install ffmpeg       # macOS
+```
+
+```powershell
+# c) 用环境变量指路（容器里最省事）
+$env:DSH_FFMPEG = 'D:\tools\ffmpeg.exe'
+```
+
+查找顺序：设置页填的路径 → `DSH_FFMPEG` → `vendor/ffmpeg` → 系统 `PATH`。
+一个都没找到时，「做视频」返回真实错误并提示去哪装，**不会产出一个空文件冒充视频**。
 
 ---
 
@@ -226,7 +251,7 @@ dsh plugin enable dsh-whale
 | **发语音** | 已实现（未实测）——需要 CDP 授权麦克风；浏览器会弹权限框 |
 | **发表情** | 已实现（未实测） |
 | **主动找主人** | 已实现（未实测） |
-| **发社交圈** | **接口已就绪，待接入**——`postMoments` 已写，但两个网页版都没有朋友圈入口 |
+| **发社交圈** | **不可用**——`postMoments` 的代码在（会去点 `momentsEntry` → `momentsInput` → `momentsSubmit`），但网页版微信/QQ 都没有朋友圈入口，所以必然返回 `ok:false` 并列出缺哪几个选择器，不会假装发出去 |
 | **打语音/视频通话** | **不支持**——网页版没有这个能力，会如实报错 |
 
 **本机没有装微信/QQ，这两个适配器没有跑过一次真实成功路径。** 能力矩阵和未验证项列在 [`docs/CHAT-PLATFORMS.md`](docs/CHAT-PLATFORMS.md)。
@@ -289,7 +314,10 @@ dsh plugin enable dsh-whale
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/state` | 全量状态（设置、情绪、池、树、学习、影响） |
-| GET | `/health` | 最近一次自我维护报告 |
+| GET | `/health` | 最近一次自我维护报告 + 规模统计 |
+| GET | `/settings` | 只读当前设置 |
+| GET | `/emotion` | 当前情绪 + 主导项 + 影响计数 |
+| GET | `/pool` | 池统计 + 全部条目 |
 | GET | `/mindtree` | 思维树节点 |
 | POST | `/settings` | 部分更新设置（深合并） |
 | POST | `/emotion` | 施压 / 直接设值 / 重置 |
@@ -300,6 +328,9 @@ dsh plugin enable dsh-whale
 | POST | `/chat/<action>` | 聊天动作 |
 
 `<action>` 取值范围见上文功能表。
+
+失败一律返回 `{ ok: false, error: "..." }`，HTTP 状态码仍是 200 —— 这是刻意保持的，
+让设置页只需看 `ok` 字段，不必区分「网络错误」和「动作失败」。
 
 ---
 
@@ -312,8 +343,8 @@ dsh plugin enable dsh-whale
 | `whale_recall` | 检索长期记忆 |
 | `whale_remember` | 写一条事实进记忆 |
 | `whale_status` | 看自身状态 |
-| `whale_emotion` | 读/改情绪 |
-| `whale_mindtree` | 记一个念头 / 读树 |
+| `whale_mood` | 读/改情绪 |
+| `whale_think` | 记一个念头 / 读思维树 |
 | `whale_learn` | 手动喂料学习 |
 | `whale_maintain` | 跑自我维护 |
 | `whale_pool` | 池操作 |
