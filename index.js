@@ -738,6 +738,13 @@ export function apply(ctx, pluginConfig) {
       stateStore.schedule()
       addMindNode(`[学到 ${learned.length} 条] ${learned.join(' / ').slice(0, 300)}`, { kind: 'learned' })
       log(`whale: 自主学习 ${learned.length} 条（${source}）`)
+      // 学到东西要反过来推动情绪：这是「学习 → 情绪」那条影响通路。
+      // influence 在下面定义，但运行时才调用，不会碰到 TDZ。
+      influence({
+        source: 'learn',
+        action: 'learned',
+        detail: learned.join(' / ').slice(0, 300),
+      })
     }
     return { ok: true, learned }
   }
@@ -769,10 +776,11 @@ export function apply(ctx, pluginConfig) {
     'chat:moments': '想让人看见',
     'chat:seek': '想主人了',
     'maintain:ran': '收拾干净了',
+    'learn:learned': '学到了新东西',
+    'auto:intent': '想做事',
   }
 
-  const influence = ({ source, action, detail = '', text = '', weight = 1 } = {}) => {
-    if (!settings().enabled) return null
+  const influence = ({ source, action, detail = '', text = '', weight = 1 } = {}) => {    if (!settings().enabled) return null
     const key = `${source}:${action}`
     const record = { at: Date.now(), key, detail: String(detail).slice(0, 300), weight }
     const store = stateStore.value.influence ?? (stateStore.value.influence = { total: 0, byKey: {}, last: null })
@@ -993,6 +1001,10 @@ export function apply(ctx, pluginConfig) {
     stateStore.value.autonomy.lastRunAt = Date.now()
     stateStore.schedule()
     addMindNode(`[${drive.label}] ${text}`, { kind: 'intent' })
+    // 自主念头也是「功能」之一：它要能被后来的维护/统计看见，
+    // 但它本身是情绪驱动的结果，所以 weight 用 0 —— 只计数，不再回推情绪，
+    // 否则「情绪高→念头→情绪更高」会自激。
+    influence({ source: 'auto', action: 'intent', detail: text, weight: 0 })
     return intent
   }
 
