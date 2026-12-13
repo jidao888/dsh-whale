@@ -118,9 +118,27 @@ const session = bareSession()
     check('有 ffmpeg 时渲染出真实文件', real.ok === true && fs.existsSync(outPath) && fs.statSync(outPath).size > 0, JSON.stringify(real).slice(0, 200))
   } else {
     check('没 ffmpeg 时如实报错（不假成功）', real.ok === false && String(real.error).includes('ffmpeg'), JSON.stringify(real).slice(0, 200))
-    check('没 ffmpeg 时给出安装提示', typeof real.hint === 'string' && real.hint.length > 0)
-    check('没 ffmpeg 时没有生成空文件', !fs.existsSync(outPath) || fs.statSync(outPath).size === 0)
   }
+
+  // 失败路径必须无条件被测：装没装 ffmpeg 都要证一遍"找不到就不产文件"。
+  // 否则有 ffmpeg 的机器上，这条保证永远没人验。
+  const fakePath = path.join(tmp, 'no-such-ffmpeg.exe')
+  const forcedFail = await renderScenes({
+    topic: '强制失败',
+    scenes: [{ heading: '测试', narrationHint: '一行字', seconds: 2 }],
+    outPath: path.join(tmp, 'forced.mp4'),
+    ffmpegPath: fakePath,
+  })
+  check(
+    '指定不存在的 ffmpeg 时如实报错（不假成功）',
+    forcedFail.ok === false && String(forcedFail.error).includes('ffmpeg'),
+    JSON.stringify(forcedFail).slice(0, 200),
+  )
+  check('失败时给出安装提示', typeof forcedFail.hint === 'string' && forcedFail.hint.length > 0)
+  check(
+    '失败时没有生成空文件',
+    !fs.existsSync(path.join(tmp, 'forced.mp4')) || fs.statSync(path.join(tmp, 'forced.mp4')).size === 0,
+  )
 
   // 清理
   try { fs.rmSync(tmp, { recursive: true, force: true }) } catch { /* 忽略 */ }

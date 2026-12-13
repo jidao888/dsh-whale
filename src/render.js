@@ -61,19 +61,24 @@ export function findFont(explicit) {
  *
  * 顺序很重要：
  *   1. 用户显式配置的路径（设置页里填的）
- *   2. 插件自带的 vendor/ffmpeg（发布包带上它，别人 clone 下来就能用）
- *   3. 系统 PATH 里的 ffmpeg（服务器上一般这条）
+ *   2. 环境变量 DSH_FFMPEG（服务器上没法点界面时用这个指路）
+ *   3. 插件自带的 vendor/ffmpeg（发布包带上它，别人 clone 下来就能用）
+ *   4. 系统 PATH 里的 ffmpeg（服务器上一般这条）
  * 都找不到返回 null，由调用方如实报错。
  */
 export function resolveFfmpeg(explicit) {
   const exeName = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg'
   const candidates = []
-  if (explicit) candidates.push(String(explicit))
+  if (explicit) candidates.push({ path: String(explicit), source: 'configured' })
+  const fromEnv = process.env.DSH_FFMPEG
+  if (fromEnv) candidates.push({ path: String(fromEnv), source: 'env' })
   // vendor 目录与 src/ 同级
-  candidates.push(path.join(MODULE_DIR, '..', 'vendor', exeName))
-  candidates.push(path.join(MODULE_DIR, '..', 'vendor', 'ffmpeg'))
+  candidates.push({ path: path.join(MODULE_DIR, '..', 'vendor', exeName), source: 'vendor' })
+  candidates.push({ path: path.join(MODULE_DIR, '..', 'vendor', 'ffmpeg'), source: 'vendor' })
   for (const candidate of candidates) {
-    try { if (candidate && fs.existsSync(candidate)) return candidate } catch { /* 忽略 */ }
+    try {
+      if (candidate.path && fs.existsSync(candidate.path)) return candidate
+    } catch { /* 忽略 */ }
   }
   return null
 }
@@ -85,16 +90,16 @@ export function resolveFfmpeg(explicit) {
 export async function detectFfmpeg({ explicit } = {}) {
   const result = { available: false }
   const local = resolveFfmpeg(explicit)
-  const bin = local ?? 'ffmpeg'
+  const bin = local?.path ?? 'ffmpeg'
   try {
     const { stdout } = await run(bin, ['-version'], { timeout: 6000, windowsHide: true })
     result.available = true
     result.version = String(stdout ?? '').split('\n')[0].trim()
-    result.path = local ?? 'ffmpeg (PATH)'
-    result.source = local ? (explicit && local === String(explicit) ? 'configured' : 'vendor') : 'path'
+    result.path = local?.path ?? 'ffmpeg (PATH)'
+    result.source = local?.source ?? 'path'
   } catch (error) {
     result.error = String(error?.message ?? error)
-    result.path = local ?? 'ffmpeg (PATH)'
+    result.path = local?.path ?? 'ffmpeg (PATH)'
     return result
   }
   const probeBin = result.path === 'ffmpeg (PATH)'
@@ -187,7 +192,21 @@ export async function renderScenes(plan, { log } = {}) {
   const outPath = String(plan.outPath ?? '').trim()
   if (!outPath) return { ok: false, error: '缺少输出路径（outPath）' }
 
-  const ffmpeg = await detectFfmpeg({ explicit: plan.ffmpegPath })
+  // 显式指定了 ffmpegPath 就必须用它。找不到就报错，不许偷偷退回 PATH —
+  // 否则用户在设置页填错了路径，看到的却是"成功"，下次换机器才发现不对。
+  const explicitFfmpeg = String(plan.ffmpegPath ?? '').trim()
+  if (explicitFfmpeg) {
+    const exists = (() => { try { return fs.existsSync(explicitFfmpeg) } catch { return false } })()
+    if (!exists) {
+      return {
+        ok: false,
+        error: `指定的 ffmpeg 不存在：${explicitFfmpeg}`,
+        hint: '检查设置里的 ffmpeg 路径，或清空它让插件自动查找（vendor/ffmpeg 或 PATH）',
+      }
+    }
+  }
+
+  const ffmpeg = await detectFfmpeg({ explicit: explicitFfmpeg || undefined })
   if (!ffmpeg.available) {
     return {
       ok: false,
@@ -287,7 +306,20 @@ export async function renderCover({ title, outPath, aspect, fontPath, subtitle, 
   const target = String(outPath ?? '').trim()
   if (!target) return { ok: false, error: '缺少输出路径（outPath）' }
 
-  const ffmpeg = await detectFfmpeg({ explicit: ffmpegPath })
+  // 同 renderScenes：显式指定的路径不存在就报错，不偷偷回退。
+  const explicitFfmpeg = String(ffmpegPath ?? '').trim()
+  if (explicitFfmpeg) {
+    const exists = (() => { try { return fs.existsSync(explicitFfmpeg) } catch { return false } })()
+    if (!exists) {
+      return {
+        ok: false,
+        error: `指定的 ffmpeg 不存在：${explicitFfmpeg}`,
+        hint: '检查设置里的 ffmpeg 路径，或清空它让插件自动查找',
+      }
+    }
+  }
+
+  const ffmpeg = await detectFfmpeg({ explicit: explicitFfmpeg || undefined })
   if (!ffmpeg.available) {
     return { ok: false, error: `找不到可用的 ffmpeg：${ffmpeg.error ?? '未知原因'}` }
   }

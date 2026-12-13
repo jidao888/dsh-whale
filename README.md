@@ -203,9 +203,13 @@ dsh plugin enable dsh-whale
 | **回复私信** | 已实现（未实测） |
 | **给主人分享视频** | 已实现（未实测）——必须先在设置里填主人账号名，没填直接报错 |
 | **发视频** | 已实现（未实测）——走 CDP `DOM.setFileInputFiles` 上传本地文件 |
-| **做视频** | **接口已就绪，待接入**——只产出分镜脚本 + ffmpeg 命令模板，不执行渲染 |
+| **做视频** | **已实现**——真渲染 mp4：分镜 → `filter_complex_script` → 子进程 ffmpeg → h264 1080×1920 |
 
-做视频为什么是"待接入"：渲染需要子进程调 ffmpeg，而本机没有 ffmpeg。`recipe` 动作会返回 `envCheck.ffmpeg` 让你知道能不能渲染，但它不会假装做出了一个视频。
+做视频需要 ffmpeg，按这个顺序找：设置页填的路径 → `vendor/ffmpeg.exe` → 系统 `PATH`。
+仓库不带二进制（79 MB），`vendor/README.md` 有一行命令教你怎么放。没装也不骗人：
+`make` 会返回 `{ok:false, error:'找不到可用的 ffmpeg：…'}`，并留下 `ffmpeg` 动作让你随时自查。
+
+`/sv/recipe` 只出分镜和命令模板、不渲染；`/sv/make` 才真的产出文件。两者是不同动作，不是同一个东西的两种说法。
 
 **适配器选择器未经实机登录校准。** 平台改版会让选择器失效，届时动作会返回真实的错误而不是假成功。
 
@@ -382,7 +386,7 @@ dsh plugin enable dsh-whale
 3. **不做假成功。** 所有动作失败时返回真实 `error`，绝不返回假的 `ok: true`。这条有自测脚本守着（`scripts/sv-selftest.mjs`）。
 4. **不猜主人是谁。** 分享视频必须先在设置里填账号名，没填就报错。
 5. **不假装能通话。** 网页版没有语音通话能力，调用会返回不支持。
-6. **不做无 ffmpeg 的渲染。** 做视频只出配方，不凭空生成视频。
+6. **没有 ffmpeg 就不渲染。** 探测不到就返回错误并说清去哪装，绝不产出一个空文件冒充视频。
 
 ---
 
@@ -393,20 +397,30 @@ dsh plugin enable dsh-whale
 node --check index.js
 node --check client.js
 
-# 短视频动作失败路径自测
-node scripts/sv-selftest.mjs
+# 自测：全绿才算数
+node scripts/pool-selftest.mjs    # 模型池轮换、失败记账、全挂时抛真错
+node scripts/sv-selftest.mjs      # 短视频缺失场景不许返回假 ok:true
+node scripts/video-selftest.mjs   # 真渲染：分镜透传、时长收敛、无 ffmpeg 不产空文件
 
 # 动态导入检查
 node --input-type=module -e "import('file:///E:/DSH/whale/index.js').then(m=>console.log(Object.keys(m)))"
+```
+
+### 想要真渲染视频
+
+```powershell
+# 把 ffmpeg 丢进 vendor/，代码会自动发现（见 vendor/README.md）
+$env:DSH_FFMPEG = 'D:\tools\ffmpeg.exe'   # 或者用环境变量指路
+node scripts/video-selftest.mjs            # 有 ffmpeg 时会真的渲一段出来验
 ```
 
 改动后需要重启 DSH 才会加载新代码。插件客户端 bundle 由 DSH 在启动时扫描。
 
 提交前请确认：
 
-- `state.json` / `memory.json` / `.browser-profile/` 没有被加进暂存区
+- `state.json` / `memory.json` / `.browser-profile/` / `browser-profile/` / `vendor/ffmpeg*` 没有被加进暂存区
 - `package.json` 里的 `repository` / `bugs` / `homepage` 指向真实仓库
-- `node --check` 全绿
+- `node --check` 全绿，三个自测脚本全绿
 
 ---
 
