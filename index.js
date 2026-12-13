@@ -2039,6 +2039,24 @@ export function apply(ctx, pluginConfig) {
       return
     }
 
+    if (method === 'GET' && route === '/emotion') {
+      // 设置页要能直接读当前情绪，不必先发一次刺激。
+      const emotion = decayState(stateStore.value.emotion)
+      sendJson(res, 200, {
+        ok: true,
+        emotion,
+        dominantEmotion: dominantEmotion(emotion),
+        dominantDrive: dominantDrive(emotion),
+        influence: stateStore.value.influence ?? null,
+      })
+      return
+    }
+
+    if (method === 'GET' && route === '/pool') {
+      sendJson(res, 200, { ok: true, stats: pool.stats(), entries: pool.entries })
+      return
+    }
+
     if (method === 'POST' && route === '/emotion') {
       const body = await readBody(req)
       if (!body || typeof body !== 'object') { sendJson(res, 400, { ok: false, error: '需要 JSON 对象' }); return }
