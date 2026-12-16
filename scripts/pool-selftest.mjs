@@ -120,6 +120,21 @@ const isValidSource = (id) => NETWORK_SOURCES.includes(id)
   e.markOk('pollinations', 'cold')
   e.markFail('pollinations', 'hot', 'HTTP 429 too many requests', true)
   check('冷却中的排在后面', e.available()[0].model === 'cold', JSON.stringify(e.available().map((x) => x.model)))
+
+  // 回归：曾经成功过、但状态已被旧逻辑降成 unknown 的条目，
+  // 遇到限流类失败时必须回到 ok —— 否则池子会慢慢全变 unknown、下拉清空。
+  const f = new ModelPool(fakeStore(), { maxFails: 3, minAvailable: 1, isValidSource })
+  f.mergeDiscovered({ pollinations: ['z'] })
+  f.markOk('pollinations', 'z')
+  f.entries[0].status = 'unknown'      // 模拟遗留的降级状态
+  f.markFail('pollinations', 'z', 'HTTP 429 too many requests', true)
+  check('成功过的条目限流后回到 ok', f.entries[0].status === 'ok', `status=${f.entries[0].status}`)
+
+  // 反例：从没成功过的条目，限流失败后不能谎称 ok
+  const g = new ModelPool(fakeStore(), { maxFails: 3, minAvailable: 1, isValidSource })
+  g.mergeDiscovered({ pollinations: ['never-ok'] })
+  g.markFail('pollinations', 'never-ok', 'HTTP 429 too many requests', true)
+  check('没成功过的限流后仍是 unknown', g.entries[0].status === 'unknown', `status=${g.entries[0].status}`)
 }
 
 // ---- 4. next()：按 model 认当前项，优先 ok ----

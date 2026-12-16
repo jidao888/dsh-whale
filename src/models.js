@@ -191,10 +191,11 @@ export class ModelPool {
     entry.note = msg.slice(0, 200)
     if (result.transient) {
       // 限流/超时/额度：这个模型本身没坏，只是现在打不动。
-      // 保持它原来的可用状态 —— 否则一次 429 就把聊天框的下拉清空，
-      // 和"永远有可用模型可选"直接冲突。只加一个冷却时间，让候选排序先跳开它。
+      // 若它曾经成功过（lastOkAt>0），就仍是可用的 —— 否则一次 429 就把聊天框
+      // 的下拉清空，和"永远有可用模型可选"直接冲突。只加冷却，让候选排序先跳开它。
+      // 没成功过的保持 unknown，别谎称它可用。
+      if ((Number(entry.lastOkAt) || 0) > 0) entry.status = 'ok'
       entry.cooldownUntil = Date.now() + cooldownMsFor(entry.fails)
-      if (entry.status !== 'ok') entry.status = 'unknown'
     } else {
       // 确定性失败（模型不存在、鉴权失败）：立刻退出 ok，累计到阈值判死。
       entry.status = 'unknown'
@@ -236,8 +237,9 @@ export class ModelPool {
     entry.lastProbeAt = now
     entry.note = String(note ?? '').slice(0, 200)
     if (transient) {
+      // 同上：成功过的模型限流只加冷却，状态仍算可用。
+      if ((Number(entry.lastOkAt) || 0) > 0) entry.status = 'ok'
       entry.cooldownUntil = now + cooldownMsFor(entry.fails)
-      if (entry.status !== 'ok') entry.status = 'unknown'
     } else if (entry.fails >= this.maxFails) {
       entry.status = 'dead'
       entry.cooldownUntil = 0
