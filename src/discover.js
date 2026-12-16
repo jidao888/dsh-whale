@@ -59,7 +59,101 @@ export const FREE_SOURCES = [
     keyless: true,
     note: '匿名可用，有免费 token 额度；目录里多数模型需要付费',
   },
+  // ── 下面是「有免费额度但需要 key」的源 ──
+  // 用户允许用免费额度：插件自己去这些源的公开目录里筛出免费模型，
+  // key 由用户在设置页填（存 DSH 凭据或环境变量），插件不内置任何 key。
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    baseURL: 'https://openrouter.ai/api/v1/chat/completions',
+    modelsURL: 'https://openrouter.ai/api/v1/models',
+    keyEnv: 'OPENROUTER_API_KEY',
+    extraHeaders: { 'HTTP-Referer': 'https://github.com/jidao888/dsh-whale', 'X-Title': 'dsh-whale' },
+    keyless: false,
+    // 只留「:free 结尾」或「定价为 0」的条目
+    freeFilter: 'free-or-zero',
+    note: '有每天免费额度（:free 模型），需要免费的 OpenRouter API Key',
+  },
+  {
+    id: 'groq',
+    name: 'Groq',
+    baseURL: 'https://api.groq.com/openai/v1/chat/completions',
+    modelsURL: 'https://api.groq.com/openai/v1/models',
+    keyEnv: 'GROQ_API_KEY',
+    keyless: false,
+    freeFilter: 'all',
+    note: '有免费额度（每日限额），需要免费的 Groq API Key',
+  },
+  {
+    id: 'gemini',
+    name: 'Google Gemini',
+    baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+    modelsURL: 'https://generativelanguage.googleapis.com/v1beta/openai/models',
+    keyEnv: 'GEMINI_API_KEY',
+    keyless: false,
+    freeFilter: 'all',
+    note: '有免费额度（每日限额），需要免费的 Gemini API Key',
+  },
+  {
+    id: 'cerebras',
+    name: 'Cerebras',
+    baseURL: 'https://api.cerebras.ai/v1/chat/completions',
+    modelsURL: 'https://api.cerebras.ai/v1/models',
+    keyEnv: 'CEREBRAS_API_KEY',
+    keyless: false,
+    freeFilter: 'all',
+    note: '有免费额度（每日限额），需要免费的 Cerebras API Key',
+  },
 ]
+
+/**
+ * 运行时 key 表：由 index.js 从 DSH 凭据库解析后写进来。
+ *
+ * 为什么要这一层：DSH 的凭据存在 `ctx.credentials` 里（不在 process.env），
+ * 而 discover.js 是纯函数模块，不该去依赖 DSH 的 ctx。index.js 负责把凭据
+ * 取出来塞进这里；取不到就退回环境变量。key 不落盘、不进日志。
+ */
+const runtimeKeys = new Map()
+
+/** 记下某个源此刻的 key（index.js 在解析凭据后调用）。 */
+export function setSourceKey(sourceId, key) {
+  const value = typeof key === 'string' ? key.trim() : ''
+  if (value.length === 0) runtimeKeys.delete(sourceId)
+  else runtimeKeys.set(sourceId, value)
+}
+
+/** 这个源有没有运行时 key。 */
+export function hasRuntimeKey(sourceId) {
+  return runtimeKeys.has(sourceId)
+}
+
+/** 从环境变量读某个源的 key。没配返回空串。 */
+export function envKeyFor(source) {
+  if (!source || !source.keyEnv) return ''
+  const raw = process.env[source.keyEnv]
+  return typeof raw === 'string' ? raw.trim() : ''
+}
+
+/**
+ * 这个源此刻有没有可用的 key。
+ * keyless 的源永远算有；需要 key 的源看环境变量。
+ * 注意：DSH 凭据库里存的 key 由 index.js 在启动时写进环境变量（见 index.js 的 key bridge）。
+ */
+export function sourceHasKey(source) {
+  if (!source) return false
+  if (source.keyless === true) return true
+  if (!source.keyEnv) return false
+  return runtimeKeys.has(source.id) || envKeyFor(source).length > 0
+}
+
+/** 构建一次请求的 headers：带上鉴权与源自定义头。 */
+export function headersFor(source, key) {
+  const headers = { 'content-type': 'application/json' }
+  if (source?.extraHeaders) Object.assign(headers, source.extraHeaders)
+  const token = key || runtimeKeys.get(source?.id) || envKeyFor(source)
+  if (token) headers.authorization = `Bearer ${token}`
+  return headers
+}
 
 /** 把 AbortSignal.timeout 的异常翻译成人话。 */
 function describeError(error) {
@@ -111,10 +205,14 @@ export function isTransientFailure(message) {
  * GET 一个 JSON 目录。失败返回 {ok:false, error}，不抛。
  * @param {string} url
  * @param {number} [timeoutMs]
+ * @param {Record<string,string>} [headers]
  */
-export async function fetchJson(url, timeoutMs = CATALOG_TIMEOUT_MS) {
+export async function fetchJson(url, timeoutMs = CATALOG_TIMEOUT_MS, headers) {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) })
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(timeoutMs),
+      ...(headers ? { headers } : {}),
+    })
     const text = await res.text()
     if (!res.ok) {
       return { ok: false, status: res.status, error: `HTTP ${res.status}：${text.slice(0, 160)}` }
@@ -145,7 +243,11 @@ export async function listSourceModels(source) {
   if (!source.modelsURL) {
     return { source: source.id, models: [], error: '这个源既没有静态列表也没有目录接口' }
   }
-  const got = await fetchJson(source.modelsURL)
+  // 需要 key 的源：没配 key 就直接说没配，不浪费一次请求。
+  if (!sourceHasKey(source)) {
+    return { source: source.id, models: [], error: `未配置 ${source.keyEnv}，这个免费额度源暂不可用` }
+  }
+  const got = await fetchJson(source.modelsURL, CATALOG_TIMEOUT_MS, headersFor(source))
   if (!got.ok) return { source: source.id, models: [], error: got.error }
   const list = Array.isArray(got.json?.data) ? got.json.data : Array.isArray(got.json) ? got.json : []
   const models = []
@@ -154,6 +256,14 @@ export async function listSourceModels(source) {
     if (id.length === 0) continue
     // 目录里标了付费/需要账号的就跳过，保证进池的都是免费可试的
     if (item && (item.usage_based_only === true || item.tier === 'pro')) continue
+    // 源的免费筛选规则：OpenRouter 只取 :free 或零价；其他源目录本身只列免费可用模型
+    if (source.freeFilter === 'free-or-zero' && item) {
+      const pricing = item.pricing ?? {}
+      const zero = (v) => v === '0' || v === 0 || v === '0.0' || v === '0.00'
+      const isFree = String(id).endsWith(':free') ||
+        (zero(pricing.prompt) && zero(pricing.completion) && zero(pricing.request ?? '0'))
+      if (!isFree) continue
+    }
     models.push(id)
   }
   return { source: source.id, models }
@@ -167,12 +277,18 @@ export async function listSourceModels(source) {
 export async function discoverFreeModels(sources = FREE_SOURCES) {
   const models = []
   const errors = []
+  const skipped = []
   for (const source of sources) {
+    // 需要 key 的源没配 key：跳过，但要说出来原因，不能悄悄当它不存在。
+    if (!sourceHasKey(source)) {
+      skipped.push({ source: source.id, reason: `未配置 ${source.keyEnv ?? '凭据'}` })
+      continue
+    }
     const result = await listSourceModels(source)
     if (result.error) errors.push({ source: source.id, error: result.error })
     for (const model of result.models) models.push({ source: source.id, model })
   }
-  return { models, errors }
+  return { models, errors, skipped }
 }
 
 /**
@@ -219,6 +335,7 @@ function toWireMessages(messages) {
  */
 export async function* streamSourceText({
   baseURL,
+  source,
   model,
   messages,
   system,
@@ -242,7 +359,7 @@ export async function* streamSourceText({
   try {
     res = await fetch(baseURL, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: headersFor(source),
       body: JSON.stringify(body),
       signal: merged,
     })
@@ -325,6 +442,7 @@ export async function probeSourceModel({ source, model, signal }) {
     let text = ''
     for await (const piece of streamSourceText({
       baseURL: source.baseURL,
+      source,
       model,
       messages: [{ role: 'user', content: 'ping' }],
       maxTokens: 16,
@@ -356,10 +474,11 @@ export function sourceById(id) {
  *
  * @returns {Promise<string>} 完整文本
  */
-async function nonStreamText({ baseURL, model, messages, system, maxTokens, temperature, signal }) {
+async function nonStreamText({ baseURL, source, model, messages, system, maxTokens, temperature, signal }) {
   let text = ''
   for await (const piece of streamSourceText({
     baseURL,
+    source,
     model,
     messages,
     system,
@@ -448,6 +567,7 @@ export async function* runWithFailover({
       // 且还没吐过字时，用同一个模型退回非流式再试一次 —— 不换模型，也不算它失败。
       const streamed = streamSourceText({
         baseURL: source.baseURL,
+        source,
         model: candidate.model,
         messages,
         system,
@@ -470,6 +590,7 @@ export async function* runWithFailover({
         if (classifyFailure(describeError(streamError)) !== 'bad-request') throw streamError
         const fallback = await nonStreamText({
           baseURL: source.baseURL,
+          source,
           model: candidate.model,
           messages,
           system,

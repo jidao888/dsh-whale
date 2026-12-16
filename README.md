@@ -206,14 +206,25 @@ $env:DSH_FFMPEG = 'D:\tools\ffmpeg.exe'
 - 所有新增入口都只接受 `FREE_SOURCES` 里登记过的源 id（`src/discover.js`），别的来源直接拒收；
 - 启动时 `purgeNonNetwork()` 会把老版本收进来的本地条目清掉。
 
-**内置的免 key 源**（2026-12-16 逐条实测）：
+**内置的源分两类**（2026-12-16 逐条实测）：
 
 | 源 | 模型 | 实测 |
 |---|---|---|
 | Pollinations | `openai`、`openai-fast` | 免 key 可用；约每 IP 45 秒一次 |
 | LLM7 | `gemma4:31b` | 免 key 可用；有免费 token 额度 |
 
-其余模型名（`openai-reasoning` / `mistral` / `llama` / `qwen-coder` / `gpt-oss:20b` / `minimax-m2.7`）实测不可用，没有放进列表。
+**有免费额度、但要自己填 key 的源**（key 免费申请，插件不内置任何 key）：
+
+| 源 | 环境变量 | 说明 |
+|---|---|---|
+| OpenRouter | `OPENROUTER_API_KEY` | 只取 `:free` 或定价为 0 的模型；每天免费额度 |
+| Groq | `GROQ_API_KEY` | 免费额度（每日限额） |
+| Google Gemini | `GEMINI_API_KEY` | 免费额度（每日限额） |
+| Cerebras | `CEREBRAS_API_KEY` | 免费额度（每日限额） |
+
+这些源在**没配 key 时会被跳过并明确说明原因**（`discover` 返回 `skipped`）。key 存在 DSH 凭据库里（设置页 → 大肥鱼阿栖 → 模型池 里填），**不写进插件设置、不进日志**。没配 key 的源不会假装有模型。
+
+其余模型名（`openai-reasoning` / `mistral` / `llama` / `qwen-coder` / `gpt-oss:20b` / `minimax-m2.7`）实测不可用，没有放进列表。`api.ollama.com` 列得出 28 个模型但推理返回 401/405；`models.github.ai` 返回的是纯文本 `OK` 不是模型回复 —— 这两个都没有纳入。
 
 - **联网发现**：`discoverFreeModels()` 从这些源的目录/静态表取候选
 - **逐条真探测**：新候选要真发一次请求、拿到文本才标 `ok`（`probeSourceModel`）。不是推断，不是占位

@@ -10,6 +10,31 @@
 - 聊天：桌面端 UIA 桥，才可能有朋友圈与语音通话
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
+## [0.2.3] — 2026-12-16
+
+### 免费模型池：把「有免费额度的源」也纳进来
+
+用户明确：免费模型不只指不需要 key 的，网上能搜集到、每天有免费额度的都算。所以池子从 2 个免 key 源扩到 6 个：
+
+- **免 key**：Pollinations（`openai` / `openai-fast`）、LLM7（`gemma4:31b`）
+- **有免费额度、需自己填 key**：OpenRouter（只取 `:free` 或零价模型）、Groq、Google Gemini、Cerebras
+  - key 由用户在设置页「模型池」里填，存进 **DSH 凭据库**（`ctx.credentials.set`），**不写进插件设置、不进日志**
+  - 没配 key 的源在 `discover` 里明确报 `skipped` 并说明缺哪个环境变量，不假装有模型
+  - key 每次操作前重新解析一次，key 轮换后下一次请求即生效，不用重启
+  - 新增 HTTP 动作 `key-status` / `set-key` / `clear-key`；`/state` 返回 `poolKeys`（只报配没配，绝不回传 key 值）
+  - 客户端模型池页签加 Key 输入框、保存/清除按钮，显示每个源「Key 已配置 / 未配置（跳过）」
+
+### 实测过的、但不纳入的源
+
+- `api.ollama.com/v1/models` 列得出 28 个模型，但推理返回 405 / `/api/chat` 401 —— 需要授权，不算免 key
+- `models.github.ai` 的 catalog 与 inference 都返回纯文本 `OK`，不是模型回复 —— 假接口，不纳入
+- DuckDuckGo AI chat 的 `/duckchat/v1/status` 直连不通
+
+### our-free-model 升到 3.1.2
+
+- GitHub release v3.1.2 的 `dsh-our-free-model-3.1.2.tgz`，SHA-256 与同页 `SHA256SUMS` 核对一致
+- 从 3.1.0 升到 3.1.2，`application: applied`、`fiberPhase: active`、无 warnings
+
 ## [0.2.2] — 2026-12-16
 
 ### 破坏性变更：免费模型池只认公网免费源

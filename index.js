@@ -24,9 +24,12 @@ import { ModelPool } from './src/models.js'
 import {
   FREE_SOURCES,
   discoverFreeModels,
+  envKeyFor,
   isTransientFailure,
   probeSourceModel,
+  setSourceKey,
   sourceById,
+  sourceHasKey,
 } from './src/discover.js'
 import { createPoolAdapter, POOL_PROVIDER } from './src/pool-adapter.js'
 import { BrowserBridge } from './src/browser.js'
@@ -220,6 +223,39 @@ export function apply(ctx, pluginConfig) {
     log,
     isValidSource: (id) => sourceById(String(id ?? '')) !== null,
   })
+
+  /**
+   * 把 DSH 凭据库里存的 key 同步到 discover.js 的运行时表。
+   *
+   * 「有免费额度的源」（OpenRouter :free、Groq、Gemini、Cerebras）需要各自的 key。
+   * key 由用户放在 DSH 凭据库（设置页填、或 `ctx.credentials.set`），**不写进
+   * settings、不进日志**；每次操作前解析一次，key 轮换后下一次请求就生效，不用重启。
+   * 凭据服务不可用时退回 process.env（envKeyFor 已经在 headersFor 里兜了）。
+   */
+  const syncSourceKeys = async () => {
+    let credentials = null
+    try { credentials = ctx.get('credentials') ?? ctx.credentials ?? null } catch { /* 没有凭据服务 */ }
+    for (const source of FREE_SOURCES) {
+      if (source.keyless === true || !source.keyEnv) continue
+      let value = ''
+      if (credentials && typeof credentials.resolve === 'function') {
+        try {
+          const hit = await credentials.resolve(source.keyEnv)
+          if (hit && typeof hit.value === 'string') value = hit.value.trim()
+        } catch (error) {
+          log(`whale: 读取 ${source.keyEnv} 失败（${String(error?.message ?? error)}）`)
+        }
+      }
+      if (value.length === 0) value = envKeyFor(source)
+      setSourceKey(source.id, value)
+    }
+  }
+
+  /** 某个源此刻能不能用（keyless 或有 key）。 */
+  const availableSources = async () => {
+    await syncSourceKeys()
+    return FREE_SOURCES.filter((source) => sourceHasKey(source))
+  }
 
   // 老版本曾把本地已配置 provider 的模型收进池子 —— 那些请求会打到用户自己的
   // 账号与付费额度上，分享出去等于拿别人的账号做公共接口。升级后第一件事就是清干净，
@@ -1132,6 +1168,7 @@ export function apply(ctx, pluginConfig) {
       }
       if (action === 'providers') {
         // 这里返回的是插件内置的公网免费源，不是用户本地已配置的 provider。
+        await syncSourceKeys()
         return {
           ok: true,
           providers: FREE_SOURCES.map((source) => ({
@@ -1139,6 +1176,9 @@ export function apply(ctx, pluginConfig) {
             name: source.name,
             baseURL: source.baseURL,
             keyless: source.keyless,
+            needsKey: source.keyless !== true,
+            keyEnv: source.keyEnv ?? null,
+            keyConfigured: source.keyless === true ? true : sourceHasKey(source),
             note: source.note,
             models: source.staticModels ?? [],
           })),
@@ -1146,6 +1186,7 @@ export function apply(ctx, pluginConfig) {
         }
       }
       if (action === 'discover') {
+        await syncSourceKeys()
         const discovered = await discoverFreeModels()
         const bySource = {}
         for (const item of discovered.models) {
@@ -1159,6 +1200,7 @@ export function apply(ctx, pluginConfig) {
           sources: Object.keys(bySource),
           candidates: discovered.models.length,
           failures: discovered.errors,
+          skipped: discovered.skipped ?? [],
           stats: pool.stats(),
         }
       }
@@ -1442,6 +1484,7 @@ export function apply(ctx, pluginConfig) {
     try {
       lastRefillAt = Date.now()
       // 只从公网免费源发现，不看本地 provider。
+      await syncSourceKeys()
       const discovered = await discoverFreeModels()
       const bySource = {}
       for (const item of discovered.models) {
@@ -1480,7 +1523,13 @@ export function apply(ctx, pluginConfig) {
         }
       }
       log(`whale: 池补货完成 新增 ${added} / 探测 ${probed} / 可用 ${okCount}`)
-      return { ok: true, added, probed, okCount, sources: Object.keys(bySource), failures, stats: pool.stats() }
+      return {
+        ok: true, added, probed, okCount,
+        sources: Object.keys(bySource),
+        failures,
+        skipped: discovered.skipped ?? [],
+        stats: pool.stats(),
+      }
     } finally {
       refillRunning = false
     }
@@ -1686,9 +1735,18 @@ export function apply(ctx, pluginConfig) {
         dominantDrive: dominantDrive(emotion),
         mood: renderMood(emotion),
         memory: memory.stats(),
-        pool: pool.stats(),
-        poolEntries: pool.entries.slice(0, 200),
-        mindTree: { total: stateStore.value.mindTree.nodes.length },
+          pool: pool.stats(),
+          poolEntries: pool.entries.slice(0, 200),
+          // 有免费额度的源需要各自 key；这里只报「配没配」，绝不回传 key 本身。
+          poolKeys: await (async () => {
+            try {
+              await syncSourceKeys()
+              return FREE_SOURCES.filter((s) => s.keyless !== true).map((s) => ({
+                id: s.id, name: s.name, keyEnv: s.keyEnv, configured: sourceHasKey(s), note: s.note,
+              }))
+            } catch { return [] }
+          })(),
+          mindTree: { total: stateStore.value.mindTree.nodes.length },
         learning: {
           enabled: settings().learning?.enabled !== false,
           total: Number(stateStore.value.learning?.total) || 0,
@@ -2070,6 +2128,67 @@ export function apply(ctx, pluginConfig) {
       const action = String(body?.action ?? 'status')
       // 老前端可能还传 provider，这里统一认成 source（网络免费源 id）。
       const sourceId = String(body?.source ?? body?.provider ?? '')
+      if (action === 'key-status') {
+        await syncSourceKeys()
+        let credentials = null
+        try { credentials = ctx.get('credentials') ?? ctx.credentials ?? null } catch {}
+        const out = []
+        for (const source of FREE_SOURCES) {
+          if (source.keyless === true) continue
+          let configured = false
+          let masked = ''
+          if (credentials && typeof credentials.describe === 'function') {
+            try {
+              const info = await credentials.describe(source.keyEnv)
+              configured = Boolean(info && info.configured)
+              if (info && info.masked) masked = info.masked
+            } catch { /* 没配就是没配 */ }
+          }
+          if (!configured && envKeyFor(source).length > 0) configured = true
+          out.push({ id: source.id, name: source.name, keyEnv: source.keyEnv, configured, masked })
+        }
+        sendJson(res, 200, { ok: true, keys: out })
+        return
+      }
+      if (action === 'set-key') {
+        const value = String(body?.key ?? '').trim()
+        const source = sourceById(sourceId)
+        if (!source) { sendJson(res, 400, { ok: false, error: `未知的网络免费源: ${sourceId}` }); return }
+        if (source.keyless === true) { sendJson(res, 400, { ok: false, error: `${source.name} 不需要 key` }); return }
+        if (value.length === 0) { sendJson(res, 400, { ok: false, error: 'key 不能为空；要清除请用 clear-key' }); return }
+        let credentials = null
+        try { credentials = ctx.get('credentials') ?? ctx.credentials ?? null } catch {}
+        if (!credentials || typeof credentials.set !== 'function') {
+          sendJson(res, 503, { ok: false, error: '当前 profile 没有可用的 DSH 凭据服务，没法安全保存 key' })
+          return
+        }
+        try {
+          await credentials.set(source.keyEnv, value)
+          await syncSourceKeys()
+          sendJson(res, 200, { ok: true, source: source.id, keyEnv: source.keyEnv })
+        } catch (error) {
+          sendJson(res, 500, { ok: false, error: String(error?.message ?? error) })
+        }
+        return
+      }
+      if (action === 'clear-key') {
+        const source = sourceById(sourceId)
+        if (!source) { sendJson(res, 400, { ok: false, error: `未知的网络免费源: ${sourceId}` }); return }
+        let credentials = null
+        try { credentials = ctx.get('credentials') ?? ctx.credentials ?? null } catch {}
+        if (!credentials || typeof credentials.unset !== 'function') {
+          sendJson(res, 503, { ok: false, error: '当前 profile 没有可用的 DSH 凭据服务' })
+          return
+        }
+        try {
+          await credentials.unset(source.keyEnv)
+          setSourceKey(source.id, '')
+          sendJson(res, 200, { ok: true, source: source.id })
+        } catch (error) {
+          sendJson(res, 500, { ok: false, error: String(error?.message ?? error) })
+        }
+        return
+      }
       if (action === 'remove') {
         sendJson(res, 200, { ok: true, removed: pool.remove(sourceId, String(body?.model ?? '')), stats: pool.stats() })
         return
@@ -2083,6 +2202,7 @@ export function apply(ctx, pluginConfig) {
         return
       }
       if (action === 'discover') {
+        await syncSourceKeys()
         const discovered = await discoverFreeModels()
         const bySource = {}
         for (const item of discovered.models) {
@@ -2349,7 +2469,10 @@ export function apply(ctx, pluginConfig) {
   // ---------------------------------------------------------------- 启动
   setTimeout(() => {
     backfill().catch((error) => log(`whale: 回填失败（${String(error && error.message)}）`))
-    maybeRefill().catch((error) => log(`whale: 启动补货失败（${String(error && error.message)}）`))
+    // 先把 DSH 凭据里的免费额度源 key 同步进来，再补货 —— 否则有 key 的源会被跳过。
+    syncSourceKeys()
+      .then(() => maybeRefill())
+      .catch((error) => log(`whale: 启动补货失败（${String(error && error.message)}）`))
     try { selfCheck() } catch (error) { log(`whale: 启动体检失败（${String(error && error.message)}）`) }
   }, 4000).unref?.()
 

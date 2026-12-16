@@ -153,6 +153,11 @@ window.__ModuleLoader__.load({
       discoverNet: '联网发现免费模型',
       probeAll: '全部探测',
       setDefault: '设为当前模型',
+      keyHint: '有免费额度的源需要各自的 API Key（免费申请）。Key 存进 DSH 凭据库，不写进设置、不进日志。没填 Key 的源会被跳过。',
+      keyConfigured: 'Key 已配置',
+      keyMissing: '未配置 Key（跳过）',
+      saveKey: '保存 Key',
+      clearKey: '清除 Key',
       prune: '剔除失效',
       remove: '删除',
       autoHint: '自主念头：由内在驱动产生，写入思维树；「主动开口」会在空闲时唤醒 agent。',
@@ -287,6 +292,11 @@ window.__ModuleLoader__.load({
       discoverNet: 'Discover free models online',
       probeAll: 'Probe all',
       setDefault: 'Use as current model',
+      keyHint: 'Sources with a free tier need their own API key (free signup). Keys are stored in the DSH credential store, never in settings or logs. Sources without a key are skipped.',
+      keyConfigured: 'Key configured',
+      keyMissing: 'No key (skipped)',
+      saveKey: 'Save key',
+      clearKey: 'Clear key',
       prune: 'Prune dead',
       remove: 'Remove',
       autoHint: 'Self-driven intents come from inner drives and land in the mind tree.',
@@ -430,6 +440,8 @@ window.__ModuleLoader__.load({
         const [learnText, setLearnText] = React.useState('')
         const [learnResult, setLearnResult] = React.useState('')
         const [health, setHealth] = React.useState(null)
+        // 免费额度源的 key 输入框：source id -> 正在输入的 key
+        const [keyInputs, setKeyInputs] = React.useState({})
 
         const load = React.useCallback(async () => {
           setError('')
@@ -633,8 +645,47 @@ window.__ModuleLoader__.load({
 
         if (tab === 'pool') {
           const entries = []
+          const keyRows = (state.poolKeys || []).map((item) => h('div', {
+            key: item.id,
+            style: { ...C.item, display: 'flex', flexDirection: 'column', gap: 6 },
+          },
+            h('div', {}, `${item.name}（${item.keyEnv}）· ${item.configured ? t('keyConfigured') : t('keyMissing')}`),
+            h('div', { style: C.hint }, item.note || ''),
+            h('div', { style: C.row },
+              h('input', {
+                style: C.input,
+                type: 'password',
+                placeholder: item.keyEnv,
+                value: keyInputs[item.id] || '',
+                onChange: (event) => setKeyInputs({ ...keyInputs, [item.id]: event.target.value }),
+              }),
+              h('button', {
+                type: 'button', style: C.buttonPrimary, disabled: busy,
+                onClick: () => run(
+                  () => call('/pool', {
+                    method: 'POST',
+                    body: JSON.stringify({ action: 'set-key', source: item.id, key: keyInputs[item.id] || '' }),
+                  }),
+                  t('saved'),
+                ),
+              }, t('saveKey')),
+              h('button', {
+                type: 'button', style: C.button, disabled: busy,
+                onClick: () => run(
+                  () => call('/pool', { method: 'POST', body: JSON.stringify({ action: 'clear-key', source: item.id }) }),
+                  t('saved'),
+                ),
+              }, t('clearKey')),
+            ),
+          ))
           body = h(Card, {},
             h('p', { style: C.hint }, t('poolHint')),
+            keyRows.length > 0
+              ? h('div', { style: { marginBottom: 12 } },
+                h('div', { style: C.hint }, t('keyHint')),
+                h('div', { style: C.list }, keyRows),
+              )
+              : null,
             h('div', { style: { marginBottom: 10 } },
               h(Stat, { label: t('poolTotal'), value: state.pool.total }),
               h(Stat, { label: t('poolAvailable'), value: state.pool.available }),
