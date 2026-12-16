@@ -143,13 +143,16 @@ window.__ModuleLoader__.load({
       searchEmpty: '没有命中',
       remember: '记住一条',
       rememberPlaceholder: '要长期记住的事实',
-      poolHint: '免费模型候选池：发现、轮换、增补、剔除。池只负责挑出当前可用的模型，不负责重启进程或重连。',
+      poolHint: '免费模型池：候选只来自插件自己联网搜到的公网免费源，不用你本地已配置的任何 provider（那些走你自己的账号和额度）。池只负责挑出当前能用的模型，不负责重启进程或重连。',
       poolTotal: '总数',
       poolAvailable: '可用',
       poolOk: '已验证',
       poolDead: '已剔除',
       discover: '发现',
       discoverPlaceholder: 'provider，逗号分隔',
+      discoverNet: '联网发现免费模型',
+      probeAll: '全部探测',
+      setDefault: '设为当前模型',
       prune: '剔除失效',
       remove: '删除',
       autoHint: '自主念头：由内在驱动产生，写入思维树；「主动开口」会在空闲时唤醒 agent。',
@@ -274,13 +277,16 @@ window.__ModuleLoader__.load({
       searchEmpty: 'No match',
       remember: 'Remember a note',
       rememberPlaceholder: 'A fact worth keeping',
-      poolHint: 'Free-model candidate pool: discover, rotate, refill, prune. The pool only picks a model that works right now; it does not restart processes or reconnect.',
+      poolHint: 'Free-model pool: candidates come only from public keyless sources this plugin discovers online — never from providers you configured locally, which bill your own account. The pool only picks a model that works right now; it does not restart processes or reconnect.',
       poolTotal: 'Total',
       poolAvailable: 'Available',
       poolOk: 'Verified',
       poolDead: 'Dead',
       discover: 'Discover',
       discoverPlaceholder: 'providers, comma separated',
+      discoverNet: 'Discover free models online',
+      probeAll: 'Probe all',
+      setDefault: 'Use as current model',
       prune: 'Prune dead',
       remove: 'Remove',
       autoHint: 'Self-driven intents come from inner drives and land in the mind tree.',
@@ -410,7 +416,6 @@ window.__ModuleLoader__.load({
         const [memoQuery, setMemoQuery] = React.useState('')
         const [memoHits, setMemoHits] = React.useState(null)
         const [memoText, setMemoText] = React.useState('')
-        const [providers, setProviders] = React.useState('')
         const [mindText, setMindText] = React.useState('')
         const [mindNodes, setMindNodes] = React.useState([])
         const [svText, setSvText] = React.useState('')
@@ -432,13 +437,10 @@ window.__ModuleLoader__.load({
             const data = await call('/state')
             setState(data)
             setPersona(data.settings.persona || '')
-            if (providers === '' && Array.isArray(data.settings.pool.discoverProviders)) {
-              setProviders(data.settings.pool.discoverProviders.join(', '))
-            }
           } catch (caught) {
             setError(String(caught.message || caught))
           }
-        }, [providers])
+        }, [])
 
         React.useEffect(() => { load() }, [])
 
@@ -640,19 +642,20 @@ window.__ModuleLoader__.load({
               h(Stat, { label: t('poolDead'), value: state.pool.dead }),
             ),
             h('div', { style: C.row },
-              h('input', {
-                style: C.input,
-                placeholder: t('discoverPlaceholder'),
-                value: providers,
-                onChange: (event) => setProviders(event.target.value),
-              }),
               h('button', {
                 type: 'button', style: C.buttonPrimary, disabled: busy,
-                onClick: () => run(async () => {
-                  const list = providers.split(',').map((item) => item.trim()).filter(Boolean)
-                  await call('/pool', { method: 'POST', body: JSON.stringify({ action: 'discover', providers: list }) })
-                }, t('saved')),
-              }, t('discover')),
+                onClick: () => run(
+                  () => call('/pool', { method: 'POST', body: JSON.stringify({ action: 'discover' }) }),
+                  t('saved'),
+                ),
+              }, t('discoverNet')),
+              h('button', {
+                type: 'button', style: C.button, disabled: busy,
+                onClick: () => run(
+                  () => call('/pool', { method: 'POST', body: JSON.stringify({ action: 'probe-all' }) }),
+                  t('saved'),
+                ),
+              }, t('probeAll')),
               h('button', {
                 type: 'button', style: C.button, disabled: busy,
                 onClick: () => run(
@@ -668,14 +671,29 @@ window.__ModuleLoader__.load({
                   key: index,
                   style: { ...C.item, display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' },
                 },
-                  h('span', {}, `${entry.provider} / ${entry.model}  ·  ${entry.status}  ·  fails ${entry.fails}`),
-                  h('button', {
-                    type: 'button', style: C.button, disabled: busy,
-                    onClick: () => run(
-                      () => call('/pool', { method: 'POST', body: JSON.stringify({ action: 'remove', provider: entry.provider, model: entry.model }) }),
-                      t('saved'),
-                    ),
-                  }, t('remove')),
+                  h('span', {}, `${entry.source} / ${entry.model}  ·  ${entry.status}  ·  fails ${entry.fails}`),
+                  h('div', { style: { display: 'flex', gap: 6 } },
+                    h('button', {
+                      type: 'button', style: C.buttonPrimary, disabled: busy,
+                      onClick: () => run(
+                        () => call('/pool', {
+                          method: 'POST',
+                          body: JSON.stringify({ action: 'setDefault', source: entry.source, model: entry.model }),
+                        }),
+                        t('saved'),
+                      ),
+                    }, t('setDefault')),
+                    h('button', {
+                      type: 'button', style: C.button, disabled: busy,
+                      onClick: () => run(
+                        () => call('/pool', {
+                          method: 'POST',
+                          body: JSON.stringify({ action: 'remove', source: entry.source, model: entry.model }),
+                        }),
+                        t('saved'),
+                      ),
+                    }, t('remove')),
+                  ),
                 )),
             ),
           )

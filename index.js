@@ -21,13 +21,21 @@ import { randomUUID } from 'node:crypto'
 import { JsonStore, resolveDshHome, DATA_DIR_NAME } from './src/store.js'
 import { MemoryIndex } from './src/memory.js'
 import { ModelPool } from './src/models.js'
+import {
+  FREE_SOURCES,
+  discoverFreeModels,
+  isTransientFailure,
+  probeSourceModel,
+  sourceById,
+} from './src/discover.js'
+import { createPoolAdapter, POOL_PROVIDER } from './src/pool-adapter.js'
 import { BrowserBridge } from './src/browser.js'
 import { PLATFORMS, openPlatform } from './src/shortvideo.js'
 import { CHAT_PLATFORMS, capabilityMatrix as chatCapabilities, openChat } from './src/chat.js'
 import { detectFfmpeg, renderScenes, renderCover, findFont } from './src/render.js'
 import {
   createEmotionState, applyStimulus, decayState, renderMood,
-  dominantEmotion, dominantDrive, DEFAULT_PERSONA,
+  dominantEmotion, dominantDrive, DEFAULT_PERSONA, LEGACY_PERSONAS,
   EMOTIONS, DRIVES, EMOTION_LABELS, DRIVE_LABELS,
 } from './src/persona.js'
 
@@ -43,7 +51,8 @@ const DEFAULT_SETTINGS = {
   memory: { enabled: true, recallLimit: 6, maxChars: 1400, backfill: true, maxSessions: 40 },
   mood: { enabled: true },
   learning: { enabled: true, maxPerTurn: 3 },
-  pool: { enabled: true, discoverProviders: [], maxFails: 3, minAvailable: 2, autoRefill: true, refillCooldownSeconds: 600 },
+  // 池只从插件自己联网发现的公网免费源取候选，没有"从本地 provider 发现"这个选项。
+  pool: { enabled: true, maxFails: 3, minAvailable: 2, autoRefill: true, refillCooldownSeconds: 600 },
   autonomy: { think: true, act: false, intervalSeconds: 900, maxPerHour: 2, minMotivation: 0.62 },
   shortvideo: {
     enabled: true,
@@ -192,108 +201,48 @@ export function apply(ctx, pluginConfig) {
     stateStore.value.autonomy = { lastRunAt: 0, runs: [], intents: [] }
   }
 
+  // 改名迁移：把「从没动过人格」的用户带到新默认名，但绝不覆盖用户自己写的人格。
+  // 判据是逐字比对 —— 只有和某个历史默认一字不差才算"没改过"。
+  {
+    const current = String(stateStore.value.settings.persona ?? '')
+    if (LEGACY_PERSONAS.includes(current)) {
+      stateStore.value.settings.persona = DEFAULT_PERSONA
+      stateStore.schedule()
+      log('whale: 旧版默认人格已更新为大肥鱼阿栖的新默认人格（用户改过的不动）')
+    }
+  }
+
   const settings = () => stateStore.value.settings
   const memory = new MemoryIndex(memoryStore, { log })
   const pool = new ModelPool(stateStore, {
     maxFails: Number(settings().pool.maxFails) || 3,
     minAvailable: Number(settings().pool.minAvailable) || 2,
     log,
+    isValidSource: (id) => sourceById(String(id ?? '')) !== null,
   })
 
-  // ---------------------------------------------------------------- 将池里的模型注册到聊天框选项
-  const POOL_PROVIDER = 'whale-pool'
-
-  const poolAdapter = {
-    providerInfo(_provider) {
-      return { id: POOL_PROVIDER, name: '大肥鱼阿栖 · 免费模型池' }
-    },
-    providerRetryPolicy() {
-      return undefined
-    },
-    async listModels(_provider) {
-      // 只暴露探测确认可用的模型，保证聊天框里出现的都能用。
-      const entries = pool.entries.filter((e) => e.status === 'ok')
-      return entries.map((e) => ({
-        provider: POOL_PROVIDER,
-        id: e.model,
-        name: `${e.model} （来自 ${e.provider}）`,
-        description: `免费模型，来源：${e.provider}`,
-      }))
-    },
-    async resolveModel(_provider, model, _signal) {
-      const entry = pool.entries.find((e) => e.model === model)
-      if (!entry) throw new Error(`模型不在池中: ${model}`)
-      return {
-        provider: POOL_PROVIDER,
-        id: model,
-        name: `${model} （来自 ${entry.provider}）`,
-        description: `免费模型，来源：${entry.provider}`,
-        context: { contextWindow: 4096 },
-      }
-    },
-    async prepareCall(_provider, model, signal) {
-      const first = pool.entries.find((e) => e.model === model)
-      if (!first) throw new Error(`模型不在池中: ${model}`)
-
-      const describe = (entry) => ({
-        provider: POOL_PROVIDER,
-        id: entry.model,
-        name: `${entry.model} （来自 ${entry.provider}）`,
-        description: `免费模型，来源：${entry.provider}`,
-      })
-
-      return {
-        // 注意：把 entry.provider/model 放在 ...options 后面，覆盖外层传来的 POOL_PROVIDER。
-        model: describe(first),
-        stream: async function* (options) {
-          const tried = new Set()
-          let entry = first
-          let lastError = null
-
-          // 硬要求：当前模型不可用时自动轮换到可用的模型上。
-          // 最多换 3 次；已经吐过内容就不换（换掉会让用户看到重复文本）。
-          for (let attempt = 0; attempt < 3; attempt += 1) {
-            tried.add(`${entry.provider}/${entry.model}`)
-            let yielded = 0
-            try {
-              const source = ctx.llm.stream({
-                ...options,
-                provider: entry.provider,
-                model: entry.model,
-              })
-              for await (const chunk of source) {
-                yielded += 1
-                yield chunk
-              }
-              try { pool.markOk(entry.provider, entry.model) } catch { /* 记账失败不影响结果 */ }
-              return
-            } catch (error) {
-              lastError = error
-              if (yielded > 0) throw error
-
-              const note = String(error?.message ?? error)
-              try { pool.markFail(entry.provider, entry.model, note) } catch { /* 同上 */ }
-              log(`whale: 模型不可用 ${entry.provider}/${entry.model}（${note}），尝试轮换`)
-
-              const next = pool.next({ provider: entry.provider, model: entry.model })
-              if (!next) break
-              if (tried.has(`${next.provider}/${next.model}`)) break
-              const candidate = pool.entries.find(
-                (e) => e.provider === next.provider && e.model === next.model,
-              )
-              if (!candidate) break
-
-              entry = candidate
-              log(`whale: 轮换到 ${entry.provider}/${entry.model}`)
-              // 池不参与「功能互相影响」，只记日志。
-            }
-          }
-
-          throw lastError ?? new Error('没有可用模型')
-        },
-      }
-    },
+  // 老版本曾把本地已配置 provider 的模型收进池子 —— 那些请求会打到用户自己的
+  // 账号与付费额度上，分享出去等于拿别人的账号做公共接口。升级后第一件事就是清干净，
+  // 池里只留插件自己联网发现的公网免费源。
+  {
+    const purged = pool.purgeNonNetwork()
+    if (purged.removed > 0) {
+      log(`whale: 已清除 ${purged.removed} 个非网络来源的模型（${purged.providers.join('、')}）`)
+    }
+    // 老版本的 settings.pool.discoverProviders 存的是本地 provider 名单。
+    // 现在池只认公网免费源，这个字段没有任何意义了，留着还会误导人 —— 删掉。
+    if (stateStore.value.settings.pool && 'discoverProviders' in stateStore.value.settings.pool) {
+      const legacy = Array.isArray(stateStore.value.settings.pool.discoverProviders)
+        ? stateStore.value.settings.pool.discoverProviders.length
+        : 0
+      delete stateStore.value.settings.pool.discoverProviders
+      stateStore.schedule()
+      log(`whale: 已移除废弃的 settings.pool.discoverProviders（原 ${legacy} 个本地 provider）`)
+    }
   }
+
+  // ---------------------------------------------------------------- 将池里的模型注册到聊天框选项
+  const poolAdapter = createPoolAdapter({ pool, log })
 
   try {
     ctx.llm.registerAdapter([POOL_PROVIDER], poolAdapter)
@@ -1096,13 +1045,10 @@ export function apply(ctx, pluginConfig) {
           enum: ['status', 'list', 'providers', 'discover', 'refill', 'add', 'remove', 'setDefault', 'probe', 'probe-all', 'prune', 'next'],
           description: '动作',
         },
-        provider: { type: 'string', description: 'add/remove/setDefault 时的 provider' },
-        model: { type: 'string', description: 'add/remove/setDefault 时的模型 id' },
-        providers: {
-          type: 'array',
-          items: { type: 'string' },
-          description: 'discover 时指定要发现哪些 provider；省略则用设置里的列表',
-        },
+        source: { type: 'string', description: '网络免费源 id（pollinations / llm7），add/remove/setDefault/probe 时用' },
+        model: { type: 'string', description: '模型 id' },
+        limit: { type: 'number', description: 'probe-all 时最多探测几条' },
+        force: { type: 'boolean', description: 'refill 时忽略冷却' },
       },
       required: ['action'],
     },
@@ -1112,43 +1058,52 @@ export function apply(ctx, pluginConfig) {
       if (action === 'list') return { ok: true, entries: pool.entries, stats: pool.stats() }
       if (action === 'status') return { ok: true, stats: pool.stats() }
       if (action === 'add') {
-        const added = pool.add(String(args?.provider ?? ''), String(args?.model ?? ''))
+        const added = pool.add(String(args?.source ?? args?.provider ?? ''), String(args?.model ?? ''))
         return { ok: added, stats: pool.stats() }
       }
       if (action === 'remove') {
-        const removed = pool.remove(String(args?.provider ?? ''), String(args?.model ?? ''))
+        const removed = pool.remove(String(args?.source ?? args?.provider ?? ''), String(args?.model ?? ''))
         return { ok: removed > 0, removed, stats: pool.stats() }
       }
       if (action === 'setDefault') {
-        const prov = String(args?.provider ?? '')
+        const sourceId = String(args?.source ?? args?.provider ?? '')
         const model = String(args?.model ?? '')
-        if (!prov || !model) {
-          return { ok: false, error: 'setDefault 需要 provider 和 model' }
-        }
-        const entry = pool.entries.find((e) => e.provider === prov && e.model === model)
+        if (!model) return { ok: false, error: 'setDefault 需要 model' }
+        const entry = pool.entries.find(
+          (e) => e.model === model && (sourceId === '' || e.source === sourceId),
+        )
         if (!entry) {
           return { ok: false, error: '池里没有这条模型记录，先 add 一下再设' }
         }
+        // 关键：默认模型要设成池自己的 provider（POOL_PROVIDER），
+        // 这样请求打到本插件的适配器上，由它去联网、并在失败时自动轮换。
+        // 设成 source id 的话 DSH 会直接去找那个 provider，等于绕开池。
         let current
         try { current = ctx.agentDefaultModel.currentSelection() } catch {}
         try {
           await ctx.agentDefaultModel.saveSelection({
-            provider: prov,
+            provider: POOL_PROVIDER,
             model: model,
             ...(current?.reasoningEffort ? { reasoningEffort: current.reasoningEffort } : {}),
           })
-          return { ok: true, provider: prov, model: model, previous: current }
+          return { ok: true, provider: POOL_PROVIDER, model, source: entry.source, previous: current }
         } catch (error) {
           return { ok: false, error: String(error?.message ?? error) }
         }
       }
       if (action === 'probe') {
-        const prov = String(args?.provider ?? '')
+        const sourceId = String(args?.source ?? args?.provider ?? '')
         const model = String(args?.model ?? '')
-        if (!prov || !model) {
-          return { ok: false, error: 'probe 需要 provider 和 model' }
+        if (!sourceId || !model) {
+          return { ok: false, error: 'probe 需要 source（网络免费源 id）和 model' }
         }
-        const result = await pool.probe(ctx.llm, { provider: prov, model })
+        const source = sourceById(sourceId)
+        if (!source) return { ok: false, error: `未知的网络免费源: ${sourceId}` }
+        const result = await probeSourceModel({ source, model })
+        pool.recordProbe(
+          { source: sourceId, model },
+          { ok: result.ok, error: result.error, transient: result.error ? isTransientFailure(result.error) : false },
+        )
         return { ok: true, probe: result, stats: pool.stats() }
       }
       if (action === 'probe-all') {
@@ -1156,8 +1111,16 @@ export function apply(ctx, pluginConfig) {
         const targets = pool.entries.slice(0, limit)
         const results = []
         for (const entry of targets) {
-          results.push(await pool.probe(ctx.llm, { provider: entry.provider, model: entry.model }))
-          await new Promise((r) => setTimeout(r, 500))
+          const source = sourceById(entry.source)
+          if (!source) continue
+          const result = await probeSourceModel({ source, model: entry.model })
+          pool.recordProbe(
+            { source: entry.source, model: entry.model },
+            { ok: result.ok, error: result.error, transient: result.error ? isTransientFailure(result.error) : false },
+          )
+          results.push({ source: entry.source, model: entry.model, ...result })
+          // 免费源有限流，探测之间留间隔
+          await new Promise((r) => setTimeout(r, 1200))
         }
         return { ok: true, results, stats: pool.stats() }
       }
@@ -1168,29 +1131,36 @@ export function apply(ctx, pluginConfig) {
         return { ok: true, next: pool.next(current) }
       }
       if (action === 'providers') {
-        try {
-          const list = ctx.llm.listProviders()
-          return { ok: true, providers: Array.isArray(list) ? list : [] }
-        } catch (error) {
-          return { ok: false, error: String(error && error.message) }
+        // 这里返回的是插件内置的公网免费源，不是用户本地已配置的 provider。
+        return {
+          ok: true,
+          providers: FREE_SOURCES.map((source) => ({
+            id: source.id,
+            name: source.name,
+            baseURL: source.baseURL,
+            keyless: source.keyless,
+            note: source.note,
+            models: source.staticModels ?? [],
+          })),
+          hidden: '本地已配置的 provider 一律不参与，插件只用自己的联网通道',
         }
       }
       if (action === 'discover') {
-        const requested = Array.isArray(args?.providers) && args.providers.length > 0
-          ? args.providers.map(String)
-          : (settings().pool.discoverProviders ?? [])
-        const found = {}
-        const failures = []
-        for (const provider of requested) {
-          try {
-            const models = await ctx.llm.listModels(provider)
-            if (Array.isArray(models)) found[provider] = models
-          } catch (error) {
-            failures.push({ provider, error: String(error && error.message) })
-          }
+        const discovered = await discoverFreeModels()
+        const bySource = {}
+        for (const item of discovered.models) {
+          if (!bySource[item.source]) bySource[item.source] = []
+          bySource[item.source].push(item.model)
         }
-        const added = pool.mergeDiscovered(found)
-        return { ok: true, added, providers: Object.keys(found), failures, stats: pool.stats() }
+        const added = pool.mergeDiscovered(bySource)
+        return {
+          ok: true,
+          added,
+          sources: Object.keys(bySource),
+          candidates: discovered.models.length,
+          failures: discovered.errors,
+          stats: pool.stats(),
+        }
       }
       if (action === 'refill') return refillPool({ force: Boolean(args?.force), probe: args?.probe !== false })
       return { ok: false, error: `未知动作: ${action}` }
@@ -1448,9 +1418,13 @@ export function apply(ctx, pluginConfig) {
   // ---------------------------------------------------------------- 模型池自动补货
   /**
    * 用户硬性要求：池里必须一直有可用模型。
-   * 策略：可用数低于 minAvailable 时，向 discoverProviders 逐个抓一遍模型列表并合并进池，
-   * 然后对新增的 unknown 条目做一次探测，把能用的标成 ok。
-   * 带冷却，避免每次调用都去打上游。
+   *
+   * 候选只来自插件自己联网搜索到的公网免费源（见 src/discover.js）。
+   * **绝不**读用户本地已配置的 provider —— 那些模型走用户自己的账号与额度。
+   *
+   * 策略：可用数低于 minAvailable 时，联网抓一遍免费源目录并合并进池，
+   * 再对没探测过的条目逐条真发一次请求，能回话的才标 ok。
+   * 带冷却，避免每次调用都去打上游（免费源本来就有限流）。
    */
   let lastRefillAt = 0
   let refillRunning = false
@@ -1467,33 +1441,46 @@ export function apply(ctx, pluginConfig) {
     refillRunning = true
     try {
       lastRefillAt = Date.now()
-      const requested = (cfg.discoverProviders ?? []).map(String).filter((value) => value.length > 0)
-      const found = {}
-      const failures = []
-      for (const provider of requested) {
-        try {
-          const models = await ctx.llm.listModels(provider)
-          if (Array.isArray(models) && models.length > 0) found[provider] = models
-        } catch (error) {
-          failures.push({ provider, error: String(error?.message ?? error) })
-        }
+      // 只从公网免费源发现，不看本地 provider。
+      const discovered = await discoverFreeModels()
+      const bySource = {}
+      for (const item of discovered.models) {
+        if (!bySource[item.source]) bySource[item.source] = []
+        bySource[item.source].push(item.model)
       }
-      const added = pool.mergeDiscovered(found)
+      const added = pool.mergeDiscovered(bySource)
 
-      // 把新进池的、还没探测过的条目先探一遍，能用的立刻变成 ok，聊天框才能马上选到。
+      // 把没探测过的条目真发一次请求：能回话的才标 ok，聊天框才能马上选到。
       let probed = 0
       let okCount = 0
+      const failures = [...discovered.errors]
+      const RECHECK_MS = 5 * 60 * 1000
       if (probe) {
-        const targets = pool.entries.filter((entry) => entry.status === 'unknown').slice(0, 20)
+        const targets = pool.entries
+          .filter((entry) => entry.status === 'unknown')
+          .filter((entry) => Date.now() - (Number(entry.lastProbeAt) || 0) > RECHECK_MS)
+          .slice(0, 8)
         for (const entry of targets) {
-          const result = await pool.probe(ctx.llm, { provider: entry.provider, model: entry.model })
+          const source = sourceById(entry.source)
+          if (!source) continue
+          const result = await probeSourceModel({ source, model: entry.model })
+          pool.recordProbe(
+            { source: entry.source, model: entry.model },
+            {
+              ok: result.ok,
+              error: result.error,
+              transient: result.error ? isTransientFailure(result.error) : false,
+            },
+          )
           probed += 1
           if (result.ok) okCount += 1
-          await new Promise((resolve) => setTimeout(resolve, 400))
+          else failures.push({ source: entry.source, model: entry.model, error: result.error })
+          // 免费源有限流，探测之间留间隔，别把自己打成 429
+          await new Promise((resolve) => setTimeout(resolve, 1200))
         }
       }
       log(`whale: 池补货完成 新增 ${added} / 探测 ${probed} / 可用 ${okCount}`)
-      return { ok: true, added, probed, okCount, providers: Object.keys(found), failures, stats: pool.stats() }
+      return { ok: true, added, probed, okCount, sources: Object.keys(bySource), failures, stats: pool.stats() }
     } finally {
       refillRunning = false
     }
@@ -2081,12 +2068,14 @@ export function apply(ctx, pluginConfig) {
     if (method === 'POST' && route === '/pool') {
       const body = await readBody(req)
       const action = String(body?.action ?? 'status')
+      // 老前端可能还传 provider，这里统一认成 source（网络免费源 id）。
+      const sourceId = String(body?.source ?? body?.provider ?? '')
       if (action === 'remove') {
-        sendJson(res, 200, { ok: true, removed: pool.remove(String(body.provider ?? ''), String(body.model ?? '')), stats: pool.stats() })
+        sendJson(res, 200, { ok: true, removed: pool.remove(sourceId, String(body?.model ?? '')), stats: pool.stats() })
         return
       }
       if (action === 'add') {
-        sendJson(res, 200, { ok: true, added: pool.add(String(body.provider ?? ''), String(body.model ?? ''), body.kind), stats: pool.stats() })
+        sendJson(res, 200, { ok: true, added: pool.add(sourceId, String(body?.model ?? ''), body?.kind), stats: pool.stats() })
         return
       }
       if (action === 'prune') {
@@ -2094,19 +2083,20 @@ export function apply(ctx, pluginConfig) {
         return
       }
       if (action === 'discover') {
-        const providers = Array.isArray(body?.providers) && body.providers.length > 0
-          ? body.providers.map(String)
-          : (settings().pool.discoverProviders ?? [])
-        const found = {}
-        for (const provider of providers) {
-          try {
-            const models = await ctx.llm.listModels(provider)
-            if (Array.isArray(models)) found[provider] = models
-          } catch (error) {
-            log(`whale: 发现 ${provider} 失败（${String(error && error.message)}）`)
-          }
+        const discovered = await discoverFreeModels()
+        const bySource = {}
+        for (const item of discovered.models) {
+          if (!bySource[item.source]) bySource[item.source] = []
+          bySource[item.source].push(item.model)
         }
-        sendJson(res, 200, { ok: true, added: pool.mergeDiscovered(found), found: Object.keys(found), stats: pool.stats() })
+        sendJson(res, 200, {
+          ok: true,
+          added: pool.mergeDiscovered(bySource),
+          sources: Object.keys(bySource),
+          candidates: discovered.models.length,
+          failures: discovered.errors,
+          stats: pool.stats(),
+        })
         return
       }
       if (action === 'prune-dead') {
@@ -2119,13 +2109,21 @@ export function apply(ctx, pluginConfig) {
         return
       }
       if (action === 'probe') {
-        const provider = String(body?.provider ?? '')
         const model = String(body?.model ?? '')
-        if (!provider || !model) {
-          sendJson(res, 400, { ok: false, error: 'probe 需要 provider 和 model' })
+        if (!sourceId || !model) {
+          sendJson(res, 400, { ok: false, error: 'probe 需要 source（网络免费源 id）和 model' })
           return
         }
-        const result = await pool.probe(ctx.llm, { provider, model })
+        const source = sourceById(sourceId)
+        if (!source) {
+          sendJson(res, 400, { ok: false, error: `未知的网络免费源: ${sourceId}` })
+          return
+        }
+        const result = await probeSourceModel({ source, model })
+        pool.recordProbe(
+          { source: sourceId, model },
+          { ok: result.ok, error: result.error, transient: result.error ? isTransientFailure(result.error) : false },
+        )
         sendJson(res, 200, { ok: true, probe: result, stats: pool.stats() })
         return
       }
@@ -2134,8 +2132,19 @@ export function apply(ctx, pluginConfig) {
         const targets = pool.entries.slice(0, limit)
         const results = []
         for (const entry of targets) {
-          results.push(await pool.probe(ctx.llm, { provider: entry.provider, model: entry.model }))
-          await new Promise((r) => setTimeout(r, 500))
+          const source = sourceById(entry.source)
+          if (!source) {
+            results.push({ source: entry.source, model: entry.model, ok: false, error: '未知的网络免费源' })
+            continue
+          }
+          const result = await probeSourceModel({ source, model: entry.model })
+          pool.recordProbe(
+            { source: entry.source, model: entry.model },
+            { ok: result.ok, error: result.error, transient: result.error ? isTransientFailure(result.error) : false },
+          )
+          results.push({ source: entry.source, model: entry.model, ...result })
+          // 免费源有限流，探测之间留间隔
+          await new Promise((r) => setTimeout(r, 1200))
         }
         sendJson(res, 200, { ok: true, results, stats: pool.stats() })
         return

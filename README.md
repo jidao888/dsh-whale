@@ -201,13 +201,32 @@ $env:DSH_FFMPEG = 'D:\tools\ffmpeg.exe'
 
 这是唯一不参与「互相影响」的模块——因为它影响的是**可用性**，不是行为。
 
-- **自动搜集**：从本机已注册的 provider 里发现模型（`listModels`）
-- **只留可用的**：每个条目状态为 `ok` / `dead`，连续失败 3 次标记 `dead` 并剔除
-- **永远保留可用**：低于 `minAvailable`（默认 2）自动补货，补货有冷却，另有 60 秒定时检查
-- **只出现在聊天框**：注册一个独立的 LLM provider，`listModels` 只返回 `ok` 条目
-- **自动轮换**：当前模型不可用时调到下一个可用条目，并记录 `pool:rotated` 事件
+**候选只来自插件自己联网搜到的公网免费源。绝不读你本地已配置的 provider** —— 那些模型走你自己的账号、订阅和额度。插件如果把它们放进池子，分享出去就等于拿你的账号做公共接口。这条边界是硬性的，代码里有两道闸：
 
-状态：**已实测**（当前池 81 条，可用 81，ok 28）
+- 所有新增入口都只接受 `FREE_SOURCES` 里登记过的源 id（`src/discover.js`），别的来源直接拒收；
+- 启动时 `purgeNonNetwork()` 会把老版本收进来的本地条目清掉。
+
+**内置的免 key 源**（2026-12-16 逐条实测）：
+
+| 源 | 模型 | 实测 |
+|---|---|---|
+| Pollinations | `openai`、`openai-fast` | 免 key 可用；约每 IP 45 秒一次 |
+| LLM7 | `gemma4:31b` | 免 key 可用；有免费 token 额度 |
+
+其余模型名（`openai-reasoning` / `mistral` / `llama` / `qwen-coder` / `gpt-oss:20b` / `minimax-m2.7`）实测不可用，没有放进列表。
+
+- **联网发现**：`discoverFreeModels()` 从这些源的目录/静态表取候选
+- **逐条真探测**：新候选要真发一次请求、拿到文本才标 `ok`（`probeSourceModel`）。不是推断，不是占位
+- **只留可用的**：聊天框的下拉只列 `ok` 的条目（适配器 `listModels` 过滤）
+- **自动轮换**：选中的模型失败就换下一个候选（最多 3 个）；**已经吐过字就不换**，否则用户会看到重复文本
+- **限流/超时/断网/400 不判死**：这些是可恢复失败，只把条目摘出候选一会儿；10 分钟后到期自动复活重新探测。只有 404/鉴权失败累计 3 次才判 `dead`
+- **永远保留可用**：低于 `minAvailable`（默认 2）自动补货，补货有冷却，另有 60 秒定时检查
+
+**调用路径**：插件注册自己的 provider `whale-pool`（`src/pool-adapter.js`），请求由它直接发 HTTP 到免费源。它**不经过 `ctx.llm.stream` 的本地 provider**，所以池里的模型跟你的登录账号没有任何关系。选中的模型排在候选最前先试。
+
+**已知限制（如实说明）**：真正免 key 可用的源很少。Pollinations 限 1 次/45 秒，LLM7 的免费额度会用尽（实测曾耗尽，等约 23 小时）。两个源同时限流时，回复会失败并报出每个候选的真实原因 —— 不会假装有模型可用，也不会偷用本地 provider 顶替。
+
+状态：**已实测**（当前池 3 条，来自 2 个公网免费源）
 
 ### 9. 短视频平台运营
 
@@ -428,10 +447,13 @@ $env:DSH_FFMPEG = 'D:\tools\ffmpeg.exe'
 node --check index.js
 node --check client.js
 
-# 自测：全绿才算数
-node scripts/pool-selftest.mjs    # 模型池轮换、失败记账、全挂时抛真错
-node scripts/sv-selftest.mjs      # 短视频缺失场景不许返回假 ok:true
-node scripts/video-selftest.mjs   # 真渲染：分镜透传、时长收敛、无 ffmpeg 不产空文件
+# 自测：全绿才算数（外部限流会显式 SKIP，不伪造通过）
+node scripts/pool-selftest.mjs      # 模块级：只认网络源、本地条目被清、可恢复不判死、到期复活、选中优先
+node scripts/discover-selftest.mjs  # 联网发现：归类/排序/故障转移/消息格式，并真打一次公网免费源
+node scripts/net-e2e.mjs            # 端到端：生产适配器 -> 真实联网 -> BlockAssembler 契约校验
+node scripts/text-selftest.mjs      # 对外文案与中英文字典对齐
+node scripts/sv-selftest.mjs        # 短视频缺失场景不许返回假 ok:true
+node scripts/video-selftest.mjs     # 真渲染：分镜透传、时长收敛、无 ffmpeg 不产空文件
 
 # 动态导入检查
 node --input-type=module -e "import('file:///E:/DSH/whale/index.js').then(m=>console.log(Object.keys(m)))"

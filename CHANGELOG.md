@@ -10,6 +10,37 @@
 - 聊天：桌面端 UIA 桥，才可能有朋友圈与语音通话
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
+## [0.2.2] — 2026-12-16
+
+### 破坏性变更：免费模型池只认公网免费源
+
+**池里绝不再出现用户本地已配置的 provider。** 之前是从本机已注册的 provider 里 `listModels` 收模型 —— 那些走的是用户自己的账号、订阅和付费额度。插件一旦分享出去，等于拿别人的账号做公共接口。现在：
+
+- 新增 `src/discover.js`：内置免 key 免费源清单（Pollinations、LLM7）与真实联网推理客户端，只发 HTTP，不碰本地 provider
+- 新增 `src/pool-adapter.js`：注册 `whale-pool` provider，请求直接由插件发到免费源
+- 池条目字段从 `provider` 改为 `source`（网络源 id）；所有写入入口只接受白名单内的源，手动 `add` 也拒收本地 provider
+- 启动时 `purgeNonNetwork()` 清掉老版本收进来的本地模型；同时删掉废弃的 `settings.pool.discoverProviders`
+
+### 修复
+
+- **自动轮换**：选中的模型失败就在未吐字前换下一个候选（最多 3 个）。按真实 `StreamChunk` 契约输出 `block-start` / `text-delta` / `block-end` / `finish`（带 `index`），不再是猜的 `text-delta` 裸格式
+- **流式被上游拒时退回非流式**：Pollinations 的 `openai` 在 `stream:true` 下会 400，非流式正常。同一模型退回重试，不算它失败
+- **失败分类**：限流/额度/超时/断网/400 都算可恢复，不判死；只有 404 与鉴权失败累计 3 次才 `dead`
+- **dead 不再永久删除**：公网免费源本来就只有 3 个候选，删光就空了。现在 `dead` 只是暂时摘除，10 分钟到期自动复活重探；`prune` 只清理死超 24 小时的僵尸条目
+- **曾经 `markOk` 过的模型失败一次后仍停在 `ok`**，导致聊天框继续列出刚失败的模型。现在任何一次失败都会立刻退出 `ok`
+- 选中的模型排在候选最前先试；`next()` 以 model 认当前项（对外是虚拟 provider）
+
+### 测试
+
+- 新增 `scripts/discover-selftest.mjs`：归类/排序/故障转移/消息格式转换，并真实联网验证至少一个组合能回话；外部限流显式 SKIP，不伪造通过
+- 新增 `scripts/net-e2e.mjs`：直接驱动生产适配器 → 真实联网 → 按 `BlockAssembler` 规则校验 chunk 结构
+- 重写 `scripts/pool-selftest.mjs`：本地 provider 进不来 / purge / 可恢复不判死 / 到期复活 / 选中优先 / 吐字后不换源 / 200 无文本判失败
+- 修 `client.js` 模型池页签：去掉"填 provider"输入框，改为「联网发现免费模型」「全部探测」「设为当前模型」
+
+### 文档
+
+- README 第 8 节、`docs/DETAIL.md`：写清只来自公网免费源、内置哪些源、实测结果、限流限制、两张状态表
+
 ## [0.2.1] — 2026-12-13
 
 ### 改名

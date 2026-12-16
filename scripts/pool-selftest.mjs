@@ -1,12 +1,26 @@
 /**
- * 模型池轮换自测。
+ * 模型池自测 —— 按"只认网络免费源"的新设计重写。
  *
- * 直接 import models.js，用一个假 ctx.llm 模拟"第一个模型必失败、第二个能成功"，
- * 断言 prepareCall 返回的 stream 真的换了 provider，而不是把错误抛给用户。
+ * 不依赖 DSH 进程，也不真的打网络：用假 fetch 复刻
+ * 「第一个候选限流 → 自动换下一个 → 第二个能出字」的轮换。
  *
- * 这个测试单独跑，不依赖 DSH 进程。
+ * 关键断言：
+ *   - 本地 provider 名字（custom-api-… / deepseek-account）一律进不了池
+ *   - 老数据里的本地条目会被 purgeNonNetwork 清掉
+ *   - 429/402 这类可恢复失败不判死；404 才累计判死
+ *   - next() 以 model 认当前项（池对外是虚拟 provider whale-pool）
+ *   - 轮换只在没吐过字时发生；吐过字再断不会重来
  */
 import { ModelPool } from '../src/models.js'
+import { runWithFailover } from '../src/discover.js'
+
+const out = []
+let failed = 0
+const check = (label, condition, detail) => {
+  out.push(`${condition ? 'PASS' : 'FAIL'}  ${label}${detail ? '  ' + detail : ''}`)
+  if (!condition) failed += 1
+  return condition
+}
 
 function fakeStore() {
   return {
@@ -16,136 +30,278 @@ function fakeStore() {
   }
 }
 
-const out = []
-const check = (label, condition, detail) => {
-  out.push(`${condition ? 'PASS' : 'FAIL'}  ${label}${detail ? '  ' + detail : ''}`)
-  return condition
-}
+const NETWORK_SOURCES = ['pollinations', 'llm7']
+const isValidSource = (id) => NETWORK_SOURCES.includes(id)
 
-// ---- 1. 池本身：markFail 累计到上限变 dead，prune 剔除 ----
+// ---- 1. 本地 provider 进不来 ----
 {
   const store = fakeStore()
-  const pool = new ModelPool(store, { maxFails: 2, minAvailable: 1 })
-  pool.mergeDiscovered({ 'fake-a': ['m1', 'm2'] })
-  const ok1 = check('mergeDiscovered 入池', pool.entries.length === 2, `entries=${pool.entries.length}`)
+  const pool = new ModelPool(store, { maxFails: 2, minAvailable: 1, isValidSource })
+  const added = pool.mergeDiscovered({
+    'custom-api-inference-modelscope': ['deepseek-ai/DeepSeek-V4-Pro'],
+    'deepseek-account': ['deepseek-flash'],
+    'pollinations': ['openai'],
+  })
+  check('只收网络源的模型', added === 1, `added=${added}`)
+  check('池里没有本地 provider', pool.entries.every((e) => NETWORK_SOURCES.includes(e.source)),
+    JSON.stringify(pool.entries.map((e) => e.source)))
 
-  pool.markFail('fake-a', 'm1', 'boom')
-  const afterOne = pool.entries.find((e) => e.model === 'm1')
-  const ok2 = check('一次失败还不死', afterOne.status !== 'dead', `status=${afterOne.status}`)
-
-  pool.markFail('fake-a', 'm1', 'boom again')
-  const afterTwo = pool.entries.find((e) => e.model === 'm1')
-  const ok3 = check('两次失败变 dead', afterTwo.status === 'dead', `status=${afterTwo.status}`)
-
-  const removed = pool.prune()
-  const ok4 = check('prune 剔除 dead', removed === 1 && pool.entries.length === 1, `removed=${removed} left=${pool.entries.length}`)
-
-  if (![ok1, ok2, ok3, ok4].every(Boolean)) process.exitCode = 1
+  const rejected = pool.add('deepseek-account', 'deepseek-flash')
+  check('手动 add 本地 provider 被拒', rejected === false)
 }
 
-// ---- 2. next()：排除当前，优先 ok ----
+// ---- 2. 老数据里的本地条目会被清掉 ----
 {
   const store = fakeStore()
-  const pool = new ModelPool(store, { maxFails: 3, minAvailable: 1 })
-  pool.mergeDiscovered({ 'fake-a': ['m1', 'm2'], 'fake-b': ['m3'] })
-  pool.markOk('fake-b', 'm3')
-
-  const next = pool.next({ provider: 'fake-a', model: 'm1' })
-  const ok = check('next 排除当前项', next && !(next.provider === 'fake-a' && next.model === 'm1'), JSON.stringify(next))
-  const ok2 = check('next 优先已确认可用的', next && next.model === 'm3', `picked=${next && next.model}`)
-  if (!ok || !ok2) process.exitCode = 1
+  store.value.pool.entries = [
+    { provider: 'deepseek-account', model: 'deepseek-flash', status: 'ok' },
+    { provider: 'custom-api-inference-modelscope', model: 'x', status: 'ok' },
+    { source: 'pollinations', model: 'openai', status: 'ok' },
+  ]
+  const pool = new ModelPool(store, { maxFails: 2, minAvailable: 1, isValidSource })
+  const purged = pool.purgeNonNetwork()
+  check('purge 清掉本地条目', purged.removed === 2, `removed=${purged.removed}`)
+  check('purge 留下网络条目', pool.entries.length === 1 && pool.entries[0].source === 'pollinations')
+  check('purge 报出被清的来源', purged.providers.includes('deepseek-account'), JSON.stringify(purged.providers))
 }
 
-// ---- 3. 轮换主体：模拟 stream 失败后自动换 provider ----
+// ---- 3. 失败记账：可恢复的限流不判死，404 才判死 ----
 {
+  const store = fakeStore()
+  const pool = new ModelPool(store, { maxFails: 2, minAvailable: 2, isValidSource })
+  pool.mergeDiscovered({ pollinations: ['a', 'b'] })
+
+  pool.markFail('pollinations', 'a', 'HTTP 429 too many requests', true)
+  pool.markFail('pollinations', 'a', 'HTTP 429 too many requests', true)
+  const a1 = pool.entries.find((e) => e.model === 'a')
+  check('限流不判死', a1.status !== 'dead', `status=${a1.status}`)
+
+  pool.markFail('pollinations', 'b', 'HTTP 404 not found')
+  const b1 = pool.entries.find((e) => e.model === 'b')
+  check('一次 404 还不死（阈值 2）', b1.status !== 'dead', `status=${b1.status}`)
+  pool.markFail('pollinations', 'b', 'HTTP 404 not found')
+  const b2 = pool.entries.find((e) => e.model === 'b')
+  check('两次 404 判死', b2.status === 'dead', `status=${b2.status}`)
+
+  // 关键行为：dead 只是"暂时摘除"，不是永久删除 —— 免费源太少，删光就没了
+  const removedNow = pool.prune()
+  check('刚判死的不会被立刻删掉', removedNow === 0 && pool.entries.length === 2, `removed=${removedNow} left=${pool.entries.length}`)
+  check('dead 条目暂时不在候选里', pool.available().every((e) => e.model !== 'b'), JSON.stringify(pool.available().map((e) => e.model)))
+  check('dead 条目仍在池里留痕', pool.entries.some((e) => e.model === 'b' && e.status === 'dead'))
+
+  // 模拟时间过去：把 lastFailAt 往回拨，available() 应让它复活
+  b2.lastFailAt = Date.now() - 11 * 60 * 1000
+  const revived = pool.available().filter((e) => e.model === 'b')
+  check('到期自动复活', revived.length === 1 && revived[0].status === 'unknown', `status=${b2.status}`)
+
+  // 可恢复失败（限流/超时）：模型本身没坏，不该从聊天框下拉里消失，
+  // 否则一次 429 就把列表清空。它只加冷却，状态仍是 ok。
+  const c = new ModelPool(fakeStore(), { maxFails: 3, minAvailable: 1, isValidSource })
+  c.mergeDiscovered({ pollinations: ['x'] })
+  c.markOk('pollinations', 'x')
+  check('成功后是 ok', c.entries[0].status === 'ok')
+  c.markFail('pollinations', 'x', '请求超时', true)
+  check('限流/超时后状态仍是 ok（不从下拉消失）', c.entries[0].status === 'ok', `status=${c.entries[0].status}`)
+  check('限流/超时后进了冷却', Number(c.entries[0].cooldownUntil) > Date.now(), `cooldownUntil=${c.entries[0].cooldownUntil}`)
+  check('冷却中也会被 available() 返回（只是排后面）', c.available().some((e) => e.model === 'x'))
+  check('nextCooldownWaitMs 给出还需等多久', c.nextCooldownWaitMs() > 0, `${c.nextCooldownWaitMs()}ms`)
+
+  // 确定性失败（404/鉴权）：立刻退出 ok，不再被选。
+  const d = new ModelPool(fakeStore(), { maxFails: 3, minAvailable: 1, isValidSource })
+  d.mergeDiscovered({ pollinations: ['y'] })
+  d.markOk('pollinations', 'y')
+  d.markFail('pollinations', 'y', 'HTTP 404 model not found', false)
+  check('404 失败立刻退出 ok', d.entries[0].status === 'unknown', `status=${d.entries[0].status}`)
+
+  // 冷却中的模型在有别的可用时排后面
+  const e = new ModelPool(fakeStore(), { maxFails: 3, minAvailable: 1, isValidSource })
+  e.mergeDiscovered({ pollinations: ['hot', 'cold'] })
+  e.markOk('pollinations', 'hot')
+  e.markOk('pollinations', 'cold')
+  e.markFail('pollinations', 'hot', 'HTTP 429 too many requests', true)
+  check('冷却中的排在后面', e.available()[0].model === 'cold', JSON.stringify(e.available().map((x) => x.model)))
+}
+
+// ---- 4. next()：按 model 认当前项，优先 ok ----
+{
+  const store = fakeStore()
+  const pool = new ModelPool(store, { maxFails: 3, minAvailable: 1, isValidSource })
+  pool.mergeDiscovered({ pollinations: ['m1', 'm2'], llm7: ['m3'] })
+  pool.markOk('llm7', 'm3')
+
+  // 外面的 current 是 whale-pool 这个虚拟 provider，没有真实 source
+  const next = pool.next({ provider: 'whale-pool', model: 'm1' })
+  check('next 排除当前项', next && next.model !== 'm1', JSON.stringify(next))
+  check('next 优先已确认可用的', next && next.model === 'm3', `picked=${next && next.model}`)
+
+  // 全部只有当前一个可用时，next 必须给 null（不能把当前项再选一次）
+  const solo = new ModelPool(fakeStore(), { maxFails: 3, minAvailable: 1, isValidSource })
+  solo.mergeDiscovered({ pollinations: ['only'] })
+  solo.markOk('pollinations', 'only')
+  check('只剩当前项时 next 返回 null', solo.next({ provider: 'whale-pool', model: 'only' }) === null)
+}
+
+// ---- 5. 轮换主体：429 后自动换到能用的源 ----
+{
+  const originalFetch = globalThis.fetch
   const calls = []
-  const fakeLlm = {
-    stream(options) {
-      calls.push(`${options.provider}/${options.model}`)
-      // 第一次调用必定失败，模拟"当前模型不可用"
-      if (calls.length === 1) {
-        return (async function* () { throw new Error('model temporarily unavailable') })()
-      }
-      return (async function* () { yield { type: 'text', text: 'hello' } })()
-    },
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body)
+    calls.push(`${body.model}`)
+    if (body.model === 'bad-model') {
+      return new Response('{"error":{"message":"rate limited"}}', { status: 429 })
+    }
+    // 成功：SSE 流，两块增量
+    const sse = [
+      'data: {"choices":[{"delta":{"content":"hel"}}]}',
+      'data: {"choices":[{"delta":{"content":"lo"}}]}',
+      'data: [DONE]',
+      '',
+    ].join('\n\n')
+    return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } })
   }
 
-  const store = fakeStore()
-  const pool = new ModelPool(store, { maxFails: 3, minAvailable: 1 })
-  pool.mergeDiscovered({ 'bad-provider': ['bad-model'], 'good-provider': ['good-model'] })
-  pool.markOk('bad-provider', 'bad-model')
-  pool.markOk('good-provider', 'good-model')
-
-  const POOL_PROVIDER = 'whale-pool'
-  // 复刻 index.js 里 prepareCall 的轮换逻辑，但把 ctx.llm 换成假的
-  const prepared = {
-    async *stream(options) {
-      const tried = new Set()
-      let entry = pool.entries.find((e) => e.model === 'bad-model')
-      let lastError = null
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        tried.add(`${entry.provider}/${entry.model}`)
-        let yielded = 0
-        try {
-          const source = fakeLlm.stream({ ...options, provider: entry.provider, model: entry.model })
-          for await (const chunk of source) { yielded += 1; yield chunk }
-          pool.markOk(entry.provider, entry.model)
-          return
-        } catch (error) {
-          lastError = error
-          if (yielded > 0) throw error
-          pool.markFail(entry.provider, entry.model, String(error?.message ?? error))
-          const next = pool.next({ provider: entry.provider, model: entry.model })
-          if (!next || tried.has(`${next.provider}/${next.model}`)) break
-          const candidate = pool.entries.find((e) => e.provider === next.provider && e.model === next.model)
-          if (!candidate) break
-          entry = candidate
-        }
-      }
-      throw lastError ?? new Error('没有可用模型')
-    },
-  }
-
-  const chunks = []
   try {
-    for await (const chunk of prepared.stream({ messages: [] })) chunks.push(chunk)
-  } catch (error) {
-    out.push(`FAIL  轮换后仍然抛错: ${error.message}`)
-    process.exitCode = 1
-  }
+    const store = fakeStore()
+    const pool = new ModelPool(store, { maxFails: 3, minAvailable: 1, isValidSource })
+    pool.mergeDiscovered({ pollinations: ['bad-model'], llm7: ['good-model'] })
+    pool.markOk('pollinations', 'bad-model')
+    pool.markOk('llm7', 'good-model')
 
-  const ok1 = check('失败后自动轮换', calls.length === 2, `calls=${calls.join(' -> ')}`)
-  const ok2 = check('换到了另一个 provider', calls[1] && calls[1].startsWith('good-provider/'), `second=${calls[1]}`)
-  const ok3 = check('最终拿到内容', chunks.length === 1 && chunks[0].text === 'hello', `chunks=${chunks.length}`)
-  const badEntry = pool.entries.find((e) => e.model === 'bad-model')
-  const ok4 = check('失败的模型被记了一笔', (badEntry.fails || 0) === 1, `fails=${badEntry.fails}`)
-  if (![ok1, ok2, ok3, ok4].every(Boolean)) process.exitCode = 1
+    const events = []
+    try {
+      for await (const ev of runWithFailover({
+        candidates: pool.available(),
+        messages: [{ role: 'user', content: 'hi' }],
+        maxAttempts: 3,
+      })) {
+        events.push(ev)
+      }
+    } catch (error) {
+      out.push(`FAIL  轮换后仍然抛错: ${error.message}`)
+      failed += 1
+    }
+
+    const texts = events.filter((e) => e.type === 'text').map((e) => e.text).join('')
+    const started = events.find((e) => e.type === 'start')
+    const failEvent = events.find((e) => e.type === 'fail')
+    check('失败后自动轮换（打了 2 个候选）', calls.length === 2, `calls=${calls.join(' -> ')}`)
+    check('第二个候选是能用的那个', calls[1] === 'good-model', `second=${calls[1]}`)
+    check('失败事件标为可恢复', failEvent && failEvent.transient === true, JSON.stringify(failEvent))
+    check('最终拿到完整文本', texts === 'hello', JSON.stringify(texts))
+    check('start 事件指向赢家', started && started.model === 'good-model', JSON.stringify(started))
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 }
 
-// ---- 4. 全部不可用时必须抛真实错误，不能静默返回空 ----
+// ---- 5b. 用户选中的模型必须最先尝试，即使它上次成功时间更早 ----
 {
-  const fakeLlm = {
-    stream() {
-      return (async function* () { throw new Error('all down') })()
-    },
+  const originalFetch = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (_url, init) => {
+    const body = JSON.parse(init.body)
+    calls.push(body.model)
+    const sse = 'data: {"choices":[{"delta":{"content":"from-"' + '}}]}\n\n' +
+      'data: {"choices":[{"delta":{"content":"' + body.model + '"}}]}\n\ndata: [DONE]\n\n'
+    return new Response(sse, { status: 200, headers: { 'content-type': 'text/event-stream' } })
   }
-  const store = fakeStore()
-  const pool = new ModelPool(store, { maxFails: 3, minAvailable: 1 })
-  pool.mergeDiscovered({ 'p1': ['only-model'] })
-  pool.markOk('p1', 'only-model')
-
-  let threw = null
   try {
-    // 只有一个候选：换不动，应抛错
-    const entry = pool.entries[0]
-    const source = fakeLlm.stream({ provider: entry.provider, model: entry.model })
-    for await (const _chunk of source) { /* 不会到这 */ }
-  } catch (error) {
-    threw = error
+    // chosen: lastOkAt 很旧（说明以前失败过），other: 刚刚成功
+    const candidates = [
+      { source: 'llm7', model: 'other', lastOkAt: Date.now(), fails: 0 },
+      { source: 'pollinations', model: 'chosen', lastOkAt: 1000, fails: 2 },
+    ]
+    const events = []
+    for await (const ev of runWithFailover({
+      candidates,
+      messages: [{ role: 'user', content: 'hi' }],
+      maxAttempts: 2,
+      preferred: { source: 'pollinations', model: 'chosen' },
+    })) events.push(ev)
+    const text = events.filter((e) => e.type === 'text').map((e) => e.text).join('')
+    check('用户选中的模型先被尝试', calls[0] === 'chosen', `calls=${calls.join(' -> ')}`)
+    check('只打了用户选中的那个就成功', calls.length === 1, `calls=${calls.length}`)
+    check('回复来自用户选中的模型', text === 'from-chosen', JSON.stringify(text))
+  } finally {
+    globalThis.fetch = originalFetch
   }
-  const ok = check('全部不可用时抛真实错误', threw !== null && /all down/.test(threw.message), threw ? threw.message : 'no throw')
-  if (!ok) process.exitCode = 1
+}
+
+// ---- 6. 全部失败必须抛真实错误 ----
+{
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response('{"error":"down"}', { status: 503 })
+  try {
+    let threw = null
+    try {
+      for await (const _ of runWithFailover({
+        candidates: [{ source: 'pollinations', model: 'a' }, { source: 'llm7', model: 'b' }],
+        messages: [{ role: 'user', content: 'hi' }],
+        maxAttempts: 2,
+      })) { /* 不该有内容 */ }
+    } catch (error) {
+      threw = error
+    }
+    check('全部不可用时抛真实错误', threw !== null, threw ? threw.message.slice(0, 60) : 'no throw')
+    check('错误里带每个候选的原因', Boolean(threw) && threw.message.includes('pollinations') && threw.message.includes('llm7'),
+      threw ? threw.message.slice(0, 100) : '')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+}
+
+// ---- 7. 吐过字之后中断：不能换源重来（否则文本重复） ----
+{
+  const originalFetch = globalThis.fetch
+  let callCount = 0
+  globalThis.fetch = async () => {
+    callCount += 1
+    return new Response('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n', { status: 200 })
+  }
+  try {
+    const events = []
+    let threw = null
+    try {
+      for await (const ev of runWithFailover({
+        candidates: [{ source: 'pollinations', model: 'a' }, { source: 'llm7', model: 'b' }],
+        messages: [{ role: 'user', content: 'hi' }],
+        maxAttempts: 2,
+      })) {
+        events.push(ev)
+      }
+    } catch (error) {
+      threw = error
+    }
+    check('吐过字后不再换源', callCount === 1, `callCount=${callCount}`)
+    check('已有文本被保留', events.some((e) => e.type === 'text' && e.text === 'partial'))
+    check('吐过字后正常结束不抛错', threw === null, threw ? threw.message.slice(0, 60) : '')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+}
+
+// ---- 8. 200 但没有任何文本：必须判失败，不能当成功 ----
+{
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => new Response('data: [DONE]\n\n', { status: 200 })
+  try {
+    let threw = null
+    try {
+      for await (const _ of runWithFailover({
+        candidates: [{ source: 'pollinations', model: 'a' }],
+        messages: [{ role: 'user', content: 'hi' }],
+        maxAttempts: 1,
+      })) { /* 不该有内容 */ }
+    } catch (error) {
+      threw = error
+    }
+    check('200 但无文本时抛错', threw !== null, threw ? threw.message.slice(0, 80) : 'no throw')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
 }
 
 console.log(out.join('\n'))
-console.log(process.exitCode ? '\n有失败项' : '\n全部通过')
+console.log(failed === 0 ? '\n全部通过' : `\n有 ${failed} 个失败项`)
+if (failed > 0) process.exit(1)
