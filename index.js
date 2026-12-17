@@ -434,10 +434,13 @@ export function apply(ctx, pluginConfig) {
     const text = extractMessageText(event.data)
     if (text.length === 0) return
     const sessionId = String(session?.id ?? session?.sessionId ?? session?.header?.id ?? '')
-    memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
     if (role === 'user') {
-      // 系统注入的文本照常进记忆（以后能召回），但不推情绪、不当用户事实学。
+      // 系统注入的文本（system-reminder / goal_round 等）不是用户的话：
+      // 不进记忆、不推情绪、不当用户事实学。
+      // 教训：曾把 memory.add 写在过滤之前，结果 system 文本照进记忆 ——
+      // 启动清理清完，下一轮 goal_round 又进来了。所以过滤必须在最前面。
       if (isSystemInjected(text)) return
+      memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
       lastUserBySession.set(sessionId, text)
       lastActiveSessionId = sessionId
       // 用户的话推动情绪
@@ -447,6 +450,9 @@ export function apply(ctx, pluginConfig) {
       }
       // 自主学习：从用户输入里提炼长期事实
       learnFrom(text, { sessionId, seq: Number(event.seq) || 0, source: 'chat' })
+    } else {
+      // assistant 的消息照常进记忆（用于跨会话回忆）
+      memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
     }
   }
 

@@ -61,6 +61,12 @@ check('indexEvent 调用了 isSystemInjected', /isSystemInjected\(text\)/.test(s
   const iCheck = src.indexOf('if (isSystemInjected(text)) return')
   const iStim = src.indexOf('applyStimulus(stateStore.value.emotion, text)')
   check('拦截发生在 applyStimulus 之前', iCheck > 0 && iStim > 0 && iCheck < iStim, `check@${iCheck} stim@${iStim}`)
+  // 回归：memory.add 必须也在过滤之后 —— 曾经写在过滤之前，system 文本照进记忆，
+  // 启动清理清完，下一轮 goal_round 又进来（上一轮实测残留 1 条）。
+  const iAdd = src.indexOf('memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })')
+  check('拦截发生在 memory.add 之前', iCheck > 0 && iAdd > 0 && iCheck < iAdd, `check@${iCheck} add@${iAdd}`)
+  // 非 user 消息仍要有 memory.add（不能因为改动把 assistant 也漏掉）
+  check('存在 assistant 分支的 memory.add', /} else \{[\s\S]{0,200}memory\.add\(/.test(src))
 }
 
 console.log('')
