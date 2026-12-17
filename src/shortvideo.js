@@ -10,6 +10,7 @@
  */
 
 import { delay } from './browser.js'
+import fs from 'node:fs'
 
 /**
  * 每个平台的选择器与地址。改版后只需要动这里。
@@ -794,6 +795,13 @@ export class PlatformSession {
    */
   async publish({ filePath, title, tags, coverPath } = {}) {
     if (!filePath) return { ok: false, error: '缺少文件路径（filePath）' }
+    // 文件不存在就别去 goto 发布页了 —— 白跑一趟浏览器导航，还可能在登录后
+    // 把不存在的路径塞给 setFileInputFiles 得到奇怪错误。
+    try {
+      if (!fs.existsSync(filePath)) return { ok: false, error: `视频文件不存在：${filePath}` }
+    } catch (error) {
+      return { ok: false, error: `检查视频文件失败：${String(error?.message ?? error)}` }
+    }
     const canSetFiles = typeof this.page.setFileInputFiles === 'function'
     if (!canSetFiles) {
       return {

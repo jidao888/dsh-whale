@@ -254,6 +254,14 @@ for (const key of Object.keys(PLATFORMS)) {
     console.error('\n!!! collect 未验证却 ok:true:', JSON.stringify(collect))
     process.exit(1)
   }
+
+  // K4：publish 传一个不存在的文件 → 直接报错，不去 goto 发布页
+  const pubMissing = await session.publish({ filePath: 'E:\\definitely-not-exists\\no-such-video.mp4', title: '测试' })
+  record('K4 publish(文件不存在)', pubMissing)
+  if (pubMissing.ok !== false || !String(pubMissing.error ?? '').includes('不存在')) {
+    console.error('\n!!! publish 文件不存在时应该直接报「不存在」:', JSON.stringify(pubMissing))
+    process.exit(1)
+  }
 }
 
 console.log(out.join('\n'))
