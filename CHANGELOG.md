@@ -11,6 +11,17 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.4.9] — 2026-12-18
+
+### 界面：模型池列表显示「冷却中」
+
+设置页的模型池列表之前只显示 `status · fails N`，但一条 status 为 ok 的条目可能在冷却中
+（如 llm7 额度耗尽：status=ok 但 cooldownUntil 还有 1 分钟、fails=5）—— 用户看「ok」会以为能用。
+
+- 在状态后面加「（冷却中）」标记（`Number(entry.cooldownUntil) > Date.now()` 时显示）
+- 客户端 `state.poolEntries` 本来就带 `cooldownUntil` 字段，直接用
+
+另：实测 stale-ok 复探持续有效 —— llm7 被自动复探多次（fails 3→4→5，lastProbe 05:55 → 06:01 → 06:07）。
 ## [0.4.8] — 2026-12-18
 
 ### 修复：stale-ok 复探被 refillCooldownSeconds 全局冷却挡住（上轮修复空转）

@@ -846,7 +846,7 @@ window.__ModuleLoader__.load({
                   key: index,
                   style: { ...C.item, display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' },
                 },
-                  h('span', {}, `${entry.source} / ${entry.model}  ·  ${entry.status}  ·  fails ${entry.fails}`),
+                  h('span', {}, `${entry.source} / ${entry.model}  ·  ${entry.status}${Number(entry.cooldownUntil) > Date.now() ? '（冷却中）' : ''}  ·  fails ${entry.fails}`),
                   h('div', { style: { display: 'flex', gap: 6 } },
                     h('button', {
                       type: 'button', style: C.buttonPrimary, disabled: busy,
