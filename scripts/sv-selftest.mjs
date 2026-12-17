@@ -246,6 +246,14 @@ for (const key of Object.keys(PLATFORMS)) {
     console.error('\n!!! follow 缺按钮时应该 ok:false 且带 error:', JSON.stringify(follow))
     process.exit(1)
   }
+
+  // collect：barren 页面拿不到按钮；即使点击执行了也读不到状态变化 → 不能 ok:true
+  const collect = await session.collect()
+  record('K3 collect(缺按钮)', collect)
+  if (collect.ok === true && collect.verified !== true) {
+    console.error('\n!!! collect 未验证却 ok:true:', JSON.stringify(collect))
+    process.exit(1)
+  }
 }
 
 console.log(out.join('\n'))

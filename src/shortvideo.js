@@ -685,7 +685,9 @@ export class PlatformSession {
          })()`,
       ).catch(() => false)
       return {
-        ok: true,
+        // ok 只能跟验证结果走：点完读不到状态变化 → 不能报 ok:true（那是假成功）。
+        // 之前写死 ok:true，于是 ok:true 但 verified:false / collected:false 三个字段打架。
+        ok: Boolean(after),
         collected: Boolean(after),
         verified: Boolean(after),
         state: after ? 'collected' : 'clicked-unverified',

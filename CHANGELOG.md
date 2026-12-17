@@ -11,6 +11,20 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.4.0] — 2026-12-18
+
+### 修复：collect 报 ok:true 但 verified:false / collected:false（字段互相打架）
+
+实测 B站（未登录）调 `collect` 返回：`{"ok":true,"collected":false,"verified":false,
+"state":"clicked-unverified"}` —— `ok` 说成功、`verified` 说没验证、`collected` 说没收藏，
+三个字段互相矛盾。根因：`collect` 的 `ok` 写死成 `true`，不管回读结果 `after`。
+
+`ok` 改成跟着验证结果走：`ok: Boolean(after)`。修后实测返回
+`{"ok":false,"collected":false,"verified":false,"state":"clicked-unverified"}` —— 一致。
+
+- `sv-selftest` 加 K3 断言（collect 未验证不许 ok:true）
+
+全套 14 个自测脚本通过。
 ## [0.3.9] — 2026-12-18
 
 ### 修复：like / follow 点完就当成功（没回读验证）+ like 缺 error 说明
