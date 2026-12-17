@@ -763,9 +763,11 @@ export function apply(ctx, pluginConfig) {
     store.last = record
 
     // 1. 情绪：拿自然语言提示去推，复用同一套关键词。
-    //    只有在真的有内容时才推——空跑一次维护不该让鲸鱼莫名开心起来。
+    //    只有在真的有内容、且 weight>=1 时才推 ——
+    //    weight=0 表示「只计数，不回推情绪」。之前这里只看 summary 不看 weight，
+    //    导致自主念头（情绪驱动的结果）又反过来推情绪，形成自激循环。
     const summary = String(detail || text || '').trim()
-    if (settings().mood.enabled && summary.length > 0) {
+    if (settings().mood.enabled && weight >= 1 && summary.length > 0) {
       const cue = INFLUENCE_EMOTION[key]
       const stimulus = [cue, text, detail].filter(Boolean).join(' ')
       if (stimulus.length > 0) {
