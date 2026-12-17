@@ -402,6 +402,30 @@ export function apply(ctx, pluginConfig) {
     memoryStore.dispose()
   }, 'whale: stores')
 
+  /**
+   * 系统注入给模型的文本（不是用户说的话）。
+   *
+   * 实测：DSH 会把 `<system-reminder>` / `<goal_round>` 这类东西也作为
+   * role=user 的消息送进来。它们不该拿来推情绪 —— goal_round 的正文里全是
+   * 「必须」「不得」这类词，每轮都把「欲」「掌控」推到 1.0（饱和）。
+   * 判据：文本以这些标签开头，或整段被标签包住。
+   */
+  const SYSTEM_INJECTED_PREFIXES = [
+    '<system-reminder>',
+    '<goal_round>',
+    '<goal_round_reply>',
+    '<pending_jobs>',
+    // goal_round 的正文段（不是标签）也会作为 user 消息进来
+    'Continue working toward the objective',
+    'Objective:',
+    '[model changed',
+    '[Time sampled',
+  ]
+  const isSystemInjected = (text) => {
+    const head = String(text ?? '').trimStart().slice(0, 48)
+    return SYSTEM_INJECTED_PREFIXES.some((prefix) => head.startsWith(prefix))
+  }
+
   // ---------------------------------------------------------------- 索引消息
   const indexEvent = (session, event) => {
     if (!settings().memory.enabled) return
@@ -412,6 +436,8 @@ export function apply(ctx, pluginConfig) {
     const sessionId = String(session?.id ?? session?.sessionId ?? session?.header?.id ?? '')
     memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
     if (role === 'user') {
+      // 系统注入的文本照常进记忆（以后能召回），但不推情绪、不当用户事实学。
+      if (isSystemInjected(text)) return
       lastUserBySession.set(sessionId, text)
       lastActiveSessionId = sessionId
       // 用户的话推动情绪

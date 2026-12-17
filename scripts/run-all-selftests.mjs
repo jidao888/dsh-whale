@@ -20,6 +20,7 @@ const order = [
   'settings-selftest.mjs',
   'portability-selftest.mjs',
   'learn-selftest.mjs',
+  'stimulus-selftest.mjs',
   'influence-selftest.mjs',
   'security-selftest.mjs',
   'quota-selftest.mjs',
