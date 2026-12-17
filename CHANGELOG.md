@@ -11,6 +11,24 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.4.8] — 2026-12-18
+
+### 修复：stale-ok 复探被 refillCooldownSeconds 全局冷却挡住（上轮修复空转）
+
+上轮给 `maybeRefill` 加了 `hasStaleOk` 触发复探 —— 但这轮观测发现 **llm7 的 lastProbeAt
+没有再次更新**（05:48:03 → 05:53:55 仍是 05:48:03）。
+
+根因：`refillPool` 开头有 `refillCooldownSeconds`（600s）的全局冷却 ——
+上次复探（05:48:03）把 `lastRefillAt` 设成了那一刻，**10 分钟内 refillPool 直接
+返回 `{skipped:'cooldown'}`**，hasStaleOk 根本走不到 → 上轮修复在冷却窗口内是空转。
+
+- 新增 `probeStaleOkEntries`：只探「status ok + cooldown 已过期 + lastProbeAt 超 5 分钟」的条目，
+  **不受 refillPool 全局冷却影响**（检测到 `skipped === 'cooldown' && hasStaleOk` 时调它）
+- 实测重载后：llm7 `lastProbeAt` 从 05:48:03 → **05:55:51**（被复探，fails 3）——
+  即使在 600s 冷却窗口内也成功复探
+- `pool-selftest` 加 2 条断言
+
+全套 14 个自测脚本通过。
 ## [0.4.7] — 2026-12-18
 
 ### 修复：stale-ok 条目永不复探（llm7 额度耗尽后一直显示 ok）

@@ -365,6 +365,9 @@ const isValidSource = (id) => NETWORK_SOURCES.includes(id)
   // 源码里确实有这一段逻辑
   const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
   check('maybeRefill 有 hasStaleOk 逻辑', /const hasStaleOk = pool\.entries\.some/.test(src))
+  // 回归：refillCooldownSeconds 的全局冷却会挡掉 stale-ok 复探 → 要单独探
+  check('有 probeStaleOkEntries 轻量复探', /const probeStaleOkEntries = async/.test(src))
+  check('refill 被 cooldown 挡住时调 probeStaleOkEntries', /skipped === 'cooldown' && hasStaleOk/.test(src))
 }
 
 console.log(out.join('\n'))

@@ -1636,9 +1636,43 @@ export function apply(ctx, pluginConfig) {
       && now - (Number(entry.lastProbeAt) || 0) > RECHECK_MS)
     if (!pool.needsRefill() && !hasUnknown && !hasStaleOk) return
     try {
-      await refillPool({})
+      const outcome = await refillPool({})
+      // refillPool 的全局冷却（refillCooldownSeconds，默认 600s）会挡住刚复探过的池子。
+      // 这时 stale-ok 的条目（cooldown 已过期的人）还是不会被动到 —— 单独做一次轻量探测。
+      if (outcome?.skipped === 'cooldown' && hasStaleOk) {
+        await probeStaleOkEntries(now)
+      }
     } catch (error) {
       log(`whale: 自动补货失败（${String(error && error.message ? error.message : error)}）`)
+    }
+  }
+
+  /**
+   * 轻量复探：只探测「status 还是 ok、但 cooldown 已过期」的条目。
+   * 不受 refillPool 的全局冷却影响（那会把 stale-ok 永远挡在门外）。
+   */
+  const probeStaleOkEntries = async (now = Date.now()) => {
+    const RECHECK_MS = 5 * 60 * 1000
+    const targets = pool.entries
+      .filter((entry) => entry.status === 'ok'
+        && Number(entry.cooldownUntil) > 0
+        && Number(entry.cooldownUntil) < now
+        && now - (Number(entry.lastProbeAt) || 0) > RECHECK_MS)
+      .slice(0, 4)
+    for (const entry of targets) {
+      const source = sourceById(entry.source)
+      if (!source) continue
+      try {
+        const result = await probeSourceModel({ source, model: entry.model })
+        pool.recordProbe(
+          { source: entry.source, model: entry.model },
+          { ok: result.ok, error: result.error, transient: result.error ? isTransientFailure(result.error) : false },
+        )
+      } catch (error) {
+        log(`whale: stale-ok 复探失败（${String(error && error.message ? error.message : error)}）`)
+      }
+      // 免费源限流，探测之间留点间隔
+      await new Promise((resolve) => setTimeout(resolve, 1200))
     }
   }
 
