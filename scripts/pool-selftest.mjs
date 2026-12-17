@@ -156,6 +156,24 @@ const isValidSource = (id) => NETWORK_SOURCES.includes(id)
   check('只剩当前项时 next 返回 null', solo.next({ provider: 'whale-pool', model: 'only' }) === null)
 }
 
+// ---- 4b. unknown 必须能被复探，不能在「够数」时永远停住 ----
+{
+  // 复刻 index.js 的 maybeRefill 判断：needsRefill() 为 false 但有 unknown 时也要补货。
+  const store = fakeStore()
+  const pool = new ModelPool(store, { maxFails: 3, minAvailable: 2, isValidSource })
+  pool.mergeDiscovered({ pollinations: ['a', 'b'] })
+  pool.markOk('pollinations', 'a')
+  // b 还是 unknown：available() 算 2 条（含 unknown），所以 needsRefill()==false
+  check('available 把 unknown 也算进可用', pool.available().length === 2, `available=${pool.available().length}`)
+  check('够数时 needsRefill=false', pool.needsRefill() === false)
+  const hasUnknown = pool.entries.some((e) => e.status === 'unknown')
+  check('存在 unknown 条目', hasUnknown === true)
+  check('unknown 在够数时仍应触发复探', (pool.needsRefill() || hasUnknown) === true)
+  // 复探成功后 unknown 变 ok
+  pool.recordProbe({ source: 'pollinations', model: 'b' }, { ok: true })
+  check('复探成功会变 ok', pool.entries.find((e) => e.model === 'b').status === 'ok')
+}
+
 // ---- 5. 轮换主体：429 后自动换到能用的源 ----
 {
   const originalFetch = globalThis.fetch

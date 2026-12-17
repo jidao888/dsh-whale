@@ -1531,11 +1531,19 @@ export function apply(ctx, pluginConfig) {
     }
   }
 
-  /** 空闲时检查一次，池子不够就补。 */
+  /**
+   * 空闲时检查一次：池子不够就补，**有未验证的 unknown 也要复探**。
+   *
+   * 为什么不能只看 needsRefill()：available() 把 unknown 也算可用，
+   * 于是「够数」时 needsRefill 为 false，unknown 条目就永远停在 unknown ——
+   * 明明上游恢复可用，聊天框里却永远选不到它。复探交给 refillPool 里的
+   * RECHECK_MS 限流（同一模型 5 分钟内不重复探），不会打爆上游。
+   */
   const maybeRefill = async () => {
     const cfg = settings().pool
     if (!cfg.enabled || cfg.autoRefill === false) return
-    if (!pool.needsRefill()) return
+    const hasUnknown = pool.entries.some((entry) => entry.status === 'unknown')
+    if (!pool.needsRefill() && !hasUnknown) return
     try {
       await refillPool({})
     } catch (error) {
