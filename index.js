@@ -19,6 +19,7 @@ import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 import { JsonStore, resolveDshHome, DATA_DIR_NAME } from './src/store.js'
+import { withDefaults } from './src/settings.js'
 import { MemoryIndex } from './src/memory.js'
 import { ModelPool } from './src/models.js'
 import {
@@ -83,18 +84,6 @@ const DEFAULT_SETTINGS = {
     seekOwner: false,
     ownerOnlineWindowMinutes: 5,
   },
-}
-
-/** 递归合并默认值，避免旧状态文件缺字段。 */
-function withDefaults(base, patch) {
-  if (patch === null || patch === undefined) return base
-  if (typeof base !== 'object' || base === null || Array.isArray(base)) return patch
-  if (typeof patch !== 'object' || Array.isArray(patch)) return patch
-  const out = { ...base }
-  for (const [key, value] of Object.entries(patch)) {
-    out[key] = key in base ? withDefaults(base[key], value) : value
-  }
-  return out
 }
 
 /** 从消息类事件的 data 里尽量稳地抽出正文。 */

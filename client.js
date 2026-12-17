@@ -135,6 +135,22 @@ window.__ModuleLoader__.load({
       stimulusPlaceholder: '例如：太好了，终于搞定了',
       apply: '施加',
       memoryHint: '跨会话记忆：历史消息被切成块并建倒排索引，每轮只召回少量相关片段。',
+      on: '开',
+      off: '关',
+      memoryEnabled: '启用记忆',
+      recallLimit: '每轮召回几条',
+      maxChars: '召回最大字符数',
+      backfill: '回填历史会话',
+      maxSessions: '回填会话上限',
+      minAvailable: '可用数量下限',
+      maxFails: '判死前允许失败次数',
+      autoRefill: '自动补货',
+      refillCooldown: '补货冷却（秒）',
+      maxPerHour: '每小时最多几次',
+      svAllowMake: '允许做视频',
+      svChromePath: 'Chrome/Edge 路径',
+      svPort: 'CDP 端口',
+      ownerOnlineWindow: '主人在线窗口（分钟）',
       memoryStats: '块数',
       memoryTokens: '词元',
       memoryChars: '字符',
@@ -274,6 +290,22 @@ window.__ModuleLoader__.load({
       stimulusPlaceholder: 'e.g. that worked, thank you',
       apply: 'Apply',
       memoryHint: 'Cross-session memory: messages are chunked and indexed; only a few relevant pieces are recalled.',
+      on: 'On',
+      off: 'Off',
+      memoryEnabled: 'Enable memory',
+      recallLimit: 'Recalled per turn',
+      maxChars: 'Max recalled characters',
+      backfill: 'Backfill past sessions',
+      maxSessions: 'Backfill session cap',
+      minAvailable: 'Minimum available models',
+      maxFails: 'Failures before dead',
+      autoRefill: 'Auto refill',
+      refillCooldown: 'Refill cooldown (s)',
+      maxPerHour: 'Max intents per hour',
+      svAllowMake: 'Allow video rendering',
+      svChromePath: 'Chrome/Edge path',
+      svPort: 'CDP port',
+      ownerOnlineWindow: 'Owner online window (min)',
       memoryStats: 'Chunks',
       memoryTokens: 'Tokens',
       memoryChars: 'Characters',
@@ -409,6 +441,37 @@ window.__ModuleLoader__.load({
           color: props.checked ? 'var(--dsw-alias-brand-primary)' : 'var(--dsw-alias-label-secondary)',
         },
       }, props.checked ? '● ' : '○ ', props.label)
+    }
+
+    /**
+     * 一行设置：左边标签，右边控件。
+     * 用于把所有可配置项都摆进设置页 —— 目标要求「所有功能可设置」，
+     * 所以凡是 DEFAULT_SETTINGS 里有的字段，面板上都得有入口。
+     */
+    function Field(props) {
+      return h('div', {
+        style: { display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', marginBottom: 8, flexWrap: 'wrap' },
+      },
+        h('span', { style: { ...C.label, marginBottom: 0, flex: '1 1 160px' } }, props.label),
+        props.children,
+      )
+    }
+
+    /** 数字设置行：失焦或回车才写，避免边打字边存。 */
+    function NumberField(props) {
+      return h('input', {
+        style: { ...C.input, flex: '0 0 120px', minWidth: 90 },
+        type: 'number',
+        min: props.min,
+        max: props.max,
+        step: props.step,
+        value: props.value,
+        disabled: props.disabled,
+        onChange: (event) => {
+          const raw = event.target.value
+          if (props.onChange && raw !== '') props.onChange(Number(raw))
+        },
+      })
     }
 
     function makePage(rt) {
@@ -602,6 +665,39 @@ window.__ModuleLoader__.load({
               h(Stat, { label: t('memoryTokens'), value: state.memory.tokens }),
               h(Stat, { label: t('memoryChars'), value: state.memory.chars }),
             ),
+            // 记忆的四个可配置项（之前只有统计、没有设置入口）
+            h(Field, { label: t('memoryEnabled') },
+              h(Toggle, {
+                checked: settings.memory?.enabled !== false,
+                label: settings.memory?.enabled !== false ? t('on') : t('off'),
+                onChange: (value) => saveSettings({ memory: { enabled: value } }),
+              }),
+            ),
+            h(Field, { label: t('recallLimit') },
+              h(NumberField, {
+                min: 1, max: 30, value: settings.memory?.recallLimit ?? 6,
+                onChange: (value) => saveSettings({ memory: { recallLimit: value } }),
+              }),
+            ),
+            h(Field, { label: t('maxChars') },
+              h(NumberField, {
+                min: 200, max: 20000, step: 100, value: settings.memory?.maxChars ?? 1400,
+                onChange: (value) => saveSettings({ memory: { maxChars: value } }),
+              }),
+            ),
+            h(Field, { label: t('backfill') },
+              h(Toggle, {
+                checked: settings.memory?.backfill !== false,
+                label: settings.memory?.backfill !== false ? t('on') : t('off'),
+                onChange: (value) => saveSettings({ memory: { backfill: value } }),
+              }),
+            ),
+            h(Field, { label: t('maxSessions') },
+              h(NumberField, {
+                min: 1, max: 500, value: settings.memory?.maxSessions ?? 40,
+                onChange: (value) => saveSettings({ memory: { maxSessions: value } }),
+              }),
+            ),
             h('div', { style: C.row },
               h('input', {
                 style: C.input,
@@ -680,6 +776,32 @@ window.__ModuleLoader__.load({
           ))
           body = h(Card, {},
             h('p', { style: C.hint }, t('poolHint')),
+            // 池的四个可配置项（之前只有按钮、没有参数入口）
+            h(Field, { label: t('minAvailable') },
+              h(NumberField, {
+                min: 1, max: 10, value: settings.pool?.minAvailable ?? 2,
+                onChange: (value) => saveSettings({ pool: { minAvailable: value } }),
+              }),
+            ),
+            h(Field, { label: t('maxFails') },
+              h(NumberField, {
+                min: 1, max: 20, value: settings.pool?.maxFails ?? 3,
+                onChange: (value) => saveSettings({ pool: { maxFails: value } }),
+              }),
+            ),
+            h(Field, { label: t('autoRefill') },
+              h(Toggle, {
+                checked: settings.pool?.autoRefill !== false,
+                label: settings.pool?.autoRefill !== false ? t('on') : t('off'),
+                onChange: (value) => saveSettings({ pool: { autoRefill: value } }),
+              }),
+            ),
+            h(Field, { label: t('refillCooldown') },
+              h(NumberField, {
+                min: 30, max: 86400, step: 30, value: settings.pool?.refillCooldownSeconds ?? 600,
+                onChange: (value) => saveSettings({ pool: { refillCooldownSeconds: value } }),
+              }),
+            ),
             keyRows.length > 0
               ? h('div', { style: { marginBottom: 12 } },
                 h('div', { style: C.hint }, t('keyHint')),
@@ -779,6 +901,13 @@ window.__ModuleLoader__.load({
                 style: { ...C.input, flex: '0 0 100px' },
                 type: 'number', min: 0, max: 1, step: 0.05, value: settings.autonomy.minMotivation,
                 onChange: (event) => saveSettings({ autonomy: { minMotivation: Number(event.target.value) } }),
+              }),
+              h('label', { style: C.label }, t('maxPerHour')),
+              h('input', {
+                style: { ...C.input, flex: '0 0 100px' },
+                type: 'number', min: 0, max: 60, step: 1,
+                value: settings.autonomy.maxPerHour ?? 2,
+                onChange: (event) => saveSettings({ autonomy: { maxPerHour: Number(event.target.value) } }),
               }),
             ),
             h('div', { style: { ...C.row, marginTop: 10 } },
@@ -909,6 +1038,11 @@ window.__ModuleLoader__.load({
                 label: t('svAllowPublish'),
                 onChange: (value) => saveSettings({ shortvideo: { publishEnabled: value } }),
               }),
+              h(Toggle, {
+                checked: sv.makeEnabled !== false,
+                label: t('svAllowMake'),
+                onChange: (value) => saveSettings({ shortvideo: { makeEnabled: value } }),
+              }),
             ),
             h('div', { style: { ...C.row, marginTop: 10 } },
               h('label', { style: C.label }, t('svOwner')),
@@ -917,6 +1051,22 @@ window.__ModuleLoader__.load({
                 placeholder: t('svOwnerPlaceholder'),
                 value: sv.ownerName || '',
                 onChange: (event) => saveSettings({ shortvideo: { ownerName: event.target.value } }),
+              }),
+            ),
+            // 浏览器路径与 CDP 端口：自动刷平台靠它连本机 Chrome/Edge
+            h('div', { style: { ...C.row, marginTop: 10 } },
+              h('label', { style: C.label }, t('svChromePath')),
+              h('input', {
+                style: C.input,
+                placeholder: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+                value: sv.chromePath || '',
+                onChange: (event) => saveSettings({ shortvideo: { chromePath: event.target.value } }),
+              }),
+              h('label', { style: C.label }, t('svPort')),
+              h('input', {
+                style: { ...C.input, flex: '0 0 100px' },
+                type: 'number', min: 1024, max: 65535, value: sv.port || 9223,
+                onChange: (event) => saveSettings({ shortvideo: { port: Number(event.target.value) } }),
               }),
             ),
             h('div', { style: { ...C.row, marginTop: 12 } },
@@ -1150,6 +1300,13 @@ window.__ModuleLoader__.load({
               h(Toggle, {
                 checked: chat.seekOwner === true, label: t('chatSeekOwner'),
                 onChange: (value) => saveSettings({ chat: { seekOwner: value } }),
+              }),
+            ),
+            // 「主人在线」判定窗口：超过这么多分钟没互动就算不在线，不主动打扰
+            h(Field, { label: t('ownerOnlineWindow') },
+              h(NumberField, {
+                min: 1, max: 720, value: chat.ownerOnlineWindowMinutes ?? 5,
+                onChange: (value) => saveSettings({ chat: { ownerOnlineWindowMinutes: value } }),
               }),
             ),
             h('div', { style: { ...C.row, marginTop: 12 } },
