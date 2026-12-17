@@ -117,6 +117,9 @@ export const PLATFORMS = {
     card: '.bili-video-card',
     nextScroll: 700,
     title: 'h1.video-title, .video-title',
+    // 列表页的卡片标题（首页有 54 个可读）—— scroll 在列表页也能采样到标题。
+    // 实测 2026-12-18：B站首页 .bili-video-card__info--tit 有 54 个，能读出标题。
+    listTitle: '.bili-video-card__info--tit',
     author: '.up-name, .username',
     likeButton: '.video-like, .like',
     commentList: '.reply-item, .sub-reply-item',
@@ -325,14 +328,26 @@ export class PlatformSession {
     const seen = []
     for (let index = 0; index < count; index++) {
       await this.page.scroll(this.spec.nextScroll, { settleMs: jitter(1200, 0.5) })
+      // 先试详情页标题（current），读不到再试列表页的卡片标题（listTitle）。
+      // 实测 2026-12-18：B站首页是卡片列表，h1 根本不存在 —— 不试 listTitle
+      // 的话 scroll 在首页永远 seen:[]（之前就是这样）。
       const sample = await this.current()
-      if (sample.title) seen.push(sample.title)
+      if (sample.title) {
+        seen.push(sample.title)
+      } else if (this.spec.listTitle) {
+        // 取还没见过的新标题（每次滚动新卡片会露出来）—— 取第一个没见过的
+        const list = await this.page.texts(this.spec.listTitle, 50).catch(() => [])
+        const titles = list.map((t) => String(t ?? '').replace(/\s+/g, ' ').trim()).filter(Boolean)
+        const fresh = titles.find((t) => !seen.includes(t))
+        if (fresh !== undefined) seen.push(fresh)
+        else if (titles.length > 0) seen.push(titles[0])
+      }
       await delay(jitter(800, 0.6))
     }
     const result = { ok: true, scrolled: count, seen }
     if (seen.length === 0) {
       result.warning = '滚动已执行，但一条标题都没读到：可能没登录、还在登录墙，或平台改版让选择器失效'
-      result.selector = this.spec.title
+      result.selector = this.spec.listTitle ? `${this.spec.title} / ${this.spec.listTitle}` : this.spec.title
     }
     return result
   }
