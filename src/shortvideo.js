@@ -222,25 +222,41 @@ export class PlatformSession {
     return { ok: true, url: await this.page.url(), platform: this.key }
   }
 
-  /** 看当前这条内容：标题、作者、页面地址。 */
+  /**
+   * 看当前这条内容：标题、作者、页面地址。
+   *
+   * 注意 ok 的判据只能是「真读到标题」。以前写成 `Boolean(title || url)`，
+   * 而 url 几乎永远非空 —— 结果页面上什么都没读到时也报 ok:true，
+   * 正是本项目明令禁止的假成功。读不到就如实说读不到。
+   */
   async current() {
     const [title, author, url] = await Promise.all([
       this.page.text(this.spec.title),
       this.page.text(this.spec.author),
       this.page.url(),
     ])
-    return {
-      ok: Boolean(title || url),
+    const cleanTitle = (title || '').replace(/\s+/g, ' ').trim()
+    const cleanAuthor = (author || '').replace(/\s+/g, ' ').trim()
+    const result = {
+      ok: cleanTitle.length > 0,
       platform: this.key,
-      title: (title || '').trim().slice(0, 200),
-      author: (author || '').trim().slice(0, 80),
+      title: cleanTitle.slice(0, 200),
+      author: cleanAuthor.slice(0, 80),
       url: url ?? null,
     }
+    if (!result.ok) {
+      result.error = '读不到当前内容的标题：页面可能还没进到视频详情、需要登录，或平台改版让选择器失效'
+      result.selector = this.spec.title
+      result.hint = '可以先 open 打开推荐流、手动登录后重试；仍为空说明选择器需要按平台当前 DOM 校准'
+    }
+    return result
   }
 
   /**
    * 刷：滚过 count 条，每条之间停一会儿。
-   * 返回途中看到的标题样本，用来让上层知道刷到了什么。
+   *
+   * 返回途中看到的标题样本，让上层知道刷到了什么。滚动本身成功就算 ok，
+   * 但如果一条标题都没读到，要额外标出来 —— 否则用户以为刷到了内容、其实一个字没读。
    */
   async scroll(count = 5) {
     const seen = []
@@ -250,7 +266,12 @@ export class PlatformSession {
       if (sample.title) seen.push(sample.title)
       await delay(jitter(800, 0.6))
     }
-    return { ok: true, scrolled: count, seen }
+    const result = { ok: true, scrolled: count, seen }
+    if (seen.length === 0) {
+      result.warning = '滚动已执行，但一条标题都没读到：可能没登录、还在登录墙，或平台改版让选择器失效'
+      result.selector = this.spec.title
+    }
+    return result
   }
 
   /** 读当前页面的评论。 */

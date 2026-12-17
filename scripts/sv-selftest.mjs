@@ -104,6 +104,41 @@ for (const key of Object.keys(PLATFORMS)) {
   record(`F ${key}`, missing.length === 0 ? 'fields ok' : `MISSING ${missing.join(',')}`)
 }
 
+// --- 7. current()/scroll()：页面读不到内容时不许报 ok:true ---
+// 曾经的 bug：ok 判据写成 Boolean(title || url)，而 url 永远非空，
+// 于是页面上一个字都没读到时照样 ok:true —— 典型的假成功。
+{
+  const session = new PlatformSession(barrenPage(), 'douyin', {})
+  const snap = await session.current()
+  record('G1 current(空页面)', snap)
+  if (snap.ok !== false) {
+    console.error('\n!!! current() 在空页面上返回了 ok:true:', JSON.stringify(snap))
+    process.exit(1)
+  }
+  if (typeof snap.error !== 'string' || snap.error.length === 0) {
+    console.error('\n!!! current() 失败但没给 error:', JSON.stringify(snap))
+    process.exit(1)
+  }
+
+  const scrolled = await session.scroll(2)
+  record('G2 scroll(空页面)', scrolled)
+  if (!scrolled.warning) {
+    console.error('\n!!! scroll() 一条没读到却没有 warning:', JSON.stringify(scrolled))
+    process.exit(1)
+  }
+}
+
+// --- 8. 正例：真读到标题时 current() 必须 ok:true ---
+{
+  const session = new PlatformSession(richPage(), 'douyin', {})
+  const snap = await session.current()
+  record('H1 current(有内容)', snap)
+  if (snap.ok !== true || snap.title !== '测试标题') {
+    console.error('\n!!! current() 在有内容时没读到标题:', JSON.stringify(snap))
+    process.exit(1)
+  }
+}
+
 console.log(out.join('\n'))
 
 // 断言：任何一项都不应该出现 ok:true 的假成功

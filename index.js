@@ -1282,7 +1282,14 @@ export function apply(ctx, pluginConfig) {
       if (action === 'open') {
         try {
           await session.openFeed()
-          return { ok: true, platform: session.key, current: await session.current() }
+          const snapshot = await session.current()
+          const result = { ok: true, platform: session.key, current: snapshot }
+          // 导航成功不代表读到了内容 —— 读不到必须让上层一眼看见，而不是埋在 current.ok 里。
+          if (!snapshot.ok) {
+            result.warning = snapshot.error
+            result.hint = snapshot.hint
+          }
+          return result
         } catch (error) {
           return { ok: false, error: String(error?.message ?? error) }
         }
@@ -1900,7 +1907,14 @@ export function apply(ctx, pluginConfig) {
       try {
         if (action === 'open') {
           await session.openFeed()
-          sendJson(res, 200, { ok: true, platform: session.key, current: await session.current() })
+          const snapshot = await session.current()
+          const payload = { ok: true, platform: session.key, current: snapshot }
+          // 导航成功不等于读到了内容：读不到要在顶层就看见。
+          if (!snapshot.ok) {
+            payload.warning = snapshot.error
+            payload.hint = snapshot.hint
+          }
+          sendJson(res, 200, payload)
           return
         }
         if (action === 'scroll') {
