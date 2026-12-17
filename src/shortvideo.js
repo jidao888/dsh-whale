@@ -340,13 +340,39 @@ export class PlatformSession {
   /** 读当前页面的评论。 */
   async readComments(limit = 10) {
     // 先把评论区滚进视野，否则懒加载不触发。
+    // 实测 2026-12-18：评论未加载时 .reply-item 根本不存在 —— 这时
+    // querySelector(commentList) 拿不到元素，scrollIntoView 无从下手。
+    // 所以：找不到评论元素就滚页面本身（window.scrollTo 到底部）触发加载。
+    const sel = JSON.stringify(this.spec.commentList)
     await this.page.eval(
-      `(() => { const el = document.querySelector(${JSON.stringify(this.spec.commentList)}); if (el) el.scrollIntoView({block:'center'}); return true })()`,
+      `(() => {
+         const el = document.querySelector(${sel});
+         if (el) { el.scrollIntoView({ block: 'center' }); return true; }
+         window.scrollTo(0, document.body.scrollHeight || document.documentElement.scrollHeight);
+         return false;
+       })()`,
     ).catch(() => {})
-    await delay(jitter(900, 0.4))
-    const raw = await this.page.texts(this.spec.commentList, limit)
+    await delay(jitter(1500, 0.4))
+    let raw = await this.page.texts(this.spec.commentList, limit)
+    // 滚了一次还没出来 → 再滚一次并等久一点（懒加载慢）
+    if (raw.length === 0) {
+      await this.page.eval(
+        `(() => { window.scrollTo(0, document.body.scrollHeight || document.documentElement.scrollHeight); return true })()`,
+      ).catch(() => {})
+      await delay(jitter(1500, 0.4))
+      raw = await this.page.texts(this.spec.commentList, limit)
+    }
     const comments = raw.map((text) => text.replace(/\s+/g, ' ').trim()).filter((text) => text && text.length > 1)
-    return { ok: comments.length > 0, count: comments.length, comments }
+    const result = { ok: comments.length > 0, count: comments.length, comments }
+    if (comments.length === 0) {
+      result.selector = this.spec.commentList
+      // 实测 2026-12-18：B站未登录时详情页正文里完全没有「评论」二字，
+      // 类名里也找不到 comment/reply 相关节点，没有 shadow root，
+      // 两个 iframe 也不是评论（leader-election / cols）。→ 未登录不渲染评论区。
+      result.hint = '评论区没有加载出内容：可能还没滚到评论区、平台要求登录、或选择器失效（平台改版）。'
+        + '实测 B站未登录时详情页根本不渲染评论区（正文无「评论」二字、无 reply/comment 类名节点）'
+    }
+    return result
   }
 
   /** 发一条评论。 */

@@ -11,6 +11,23 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.3.7] — 2026-12-18
+
+### 修复：readComments 的懒加载滚动找不到元素
+
+实测（B站详情页）：`readComments` 返回 0 条。查 DOM 发现 `.reply-item` 一个都不存在 ——
+原实现的 `querySelector(commentList)` 拿不到元素，`scrollIntoView` 无从下手。
+
+改成：**找不到评论元素就滚页面本身**（`window.scrollTo` 到底部）触发懒加载，
+等 1.5 秒，不够再滚一次。
+
+### 实测：B站未登录不渲染评论区
+
+滚到底部后 `scrollY=1966 / scrollHeight=3616`，但页面上仍然没有 `.reply-item`、
+没有 `[class*="reply"]`、没有 shadow root、两个 iframe 是 leader-election/cols 不是评论、
+正文里连「评论」二字都没有 → **未登录时平台不渲染评论区**。
+
+所以 `comments` 返回 0 条是真实结果（不是代码 bug）。提示里补上了这个实测结论。
 ## [0.3.6] — 2026-12-18
 
 ### 新增 enter 动作：进入第一个视频（B站读链路终于通到内容了）
