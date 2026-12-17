@@ -2534,6 +2534,12 @@ export function apply(ctx, pluginConfig) {
       const removedNoise = memory.prune(isLearnedNoise)
       if (removedNoise > 0) log(`whale: 已清理 ${removedNoise} 条学习噪音（助手思考碎片/递归回环）`)
     } catch (error) { log(`whale: 学习噪音清理失败（${String(error && error.message)}）`) }
+    try {
+      // 系统注入文本（system-reminder / goal_round 等）曾被当作 user 消息索引过 ——
+      // 它们不是用户的话，留在记忆里只会占空间、召回时还可能命中。清掉。
+      const removedInjected = memory.prune((chunk) => chunk.r === 'user' && isSystemInjected(chunk.x))
+      if (removedInjected > 0) log(`whale: 已清理 ${removedInjected} 条系统注入文本（system-reminder/goal_round 等）`)
+    } catch (error) { log(`whale: 系统注入清理失败（${String(error && error.message)}）`) }
     backfill().catch((error) => log(`whale: 回填失败（${String(error && error.message)}）`))
     // 先把 DSH 凭据里的免费额度源 key 同步进来，再补货 —— 否则有 key 的源会被跳过。
     syncSourceKeys()

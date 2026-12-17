@@ -229,8 +229,12 @@ try {
     if (ev.type === 'text') collected += ev.text
   }
 } catch (error) {
-  failoverKind = classifyFailure(error.message)
-  console.log(`  故障转移整体失败（归类=${failoverKind}）：${error.message.slice(0, 140)}`)
+  // 这里的错误是多候选的合并消息（「候选1: 404 ...；候选2: 402 限流」）。
+  // classifyFailure 只看第一处命中 —— 会误判成 404。改成：只要消息里提到
+  // 任一限流/额度的字样，就说明至少有一个候选是「可恢复失败」，不是代码缺陷。
+  const msg = String(error.message ?? '')
+  failoverKind = /429|402|rate.?limit|free limit|allowance|quota/i.test(msg) ? 'rate-limit' : classifyFailure(msg)
+  console.log(`  故障转移整体失败（归类=${failoverKind}）：${msg.slice(0, 140)}`)
 }
 if (collected.length > 0) {
   check('故障转移后拿到文本', true)

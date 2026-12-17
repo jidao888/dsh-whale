@@ -64,6 +64,26 @@ check('indexEvent 调用了 isSystemInjected', /isSystemInjected\(text\)/.test(s
 }
 
 console.log('')
+console.log('=== 4. 启动清理：已入库的系统注入块要被清掉 ===')
+{
+  check('启动清理调用了 isSystemInjected', /memory\.prune\(\(chunk\) => chunk\.r === 'user' && isSystemInjected\(chunk\.x\)\)/.test(src))
+  // 用真实 MemoryIndex 验证：带 system-reminder 的 user 块能被 prune 掉，普通 user 块保留
+  const { MemoryIndex } = await import('../src/memory.js')
+  const store = { value: { memory: { chunks: [], nextId: 1 } }, schedule() {}, dispose() {} }
+  const idx = new MemoryIndex(store)
+  const sys = '<system-reminder>\nThe following information describes your current session'
+  const real = '大肥鱼插件禁止用本地已有的模型'
+  idx.add({ sessionId: 's1', seq: 1, time: 1, role: 'user', text: sys })
+  idx.add({ sessionId: 's1', seq: 2, time: 2, role: 'user', text: real })
+  // 用与第 1 条不同的文本，避免记忆指纹去重把它们并成一条
+  idx.add({ sessionId: 's1', seq: 3, time: 3, role: 'assistant', text: sys + '（assistant 版）' })
+  const removed = idx.prune((c) => c.r === 'user' && isSystemInjected(c.x))
+  check('删掉了 user 角色的系统注入块', removed === 1, `removed=${removed}`)
+  check('用户真话仍在记忆里', idx.search('大肥鱼').length > 0)
+  check('assistant 角色没被误删', idx.size === 2, `size=${idx.size}`)
+}
+
+console.log('')
 if (fail > 0) {
   console.log(`失败 ${fail} 项：`)
   for (const f of failures) console.log('  - ' + f)
