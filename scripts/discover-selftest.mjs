@@ -42,9 +42,19 @@ check('sourceById 未知 id 返回 null', sourceById('no-such-source') === null)
 console.log('')
 console.log('=== 2. 列模型（走静态列表，不联网）===')
 for (const source of FREE_SOURCES) {
-  const got = await listSourceModels(source)
-  const ok = Array.isArray(got.models) && got.models.length > 0
-  check(`${source.id} 列出模型 ${got.models?.length ?? 0} 个`, ok, got.error)
+  if (source.keyless === true) {
+    // 免 key 的源必须能列出模型（静态列表）
+    const got = await listSourceModels(source)
+    const ok = Array.isArray(got.models) && got.models.length > 0
+    check(`${source.id}（免key）列出模型 ${got.models?.length ?? 0} 个`, ok, got.error)
+  } else {
+    // 需要 key 的源：没配 key 时必须如实说「未配置」，而不是编出模型
+    if (process.env[source.keyEnv ?? ''] === undefined) {
+      const got = await listSourceModels(source)
+      check(`${source.id} 没配 key 时给出原因`, typeof got.error === 'string' && got.error.length > 0, JSON.stringify(got))
+      check(`${source.id} 没配 key 时不编造模型`, Array.isArray(got.models) && got.models.length === 0)
+    }
+  }
 }
 
 console.log('')

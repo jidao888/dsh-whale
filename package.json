@@ -1,6 +1,6 @@
 {
   "name": "dsh-whale",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "大肥鱼阿栖：跨会话记忆、思维树、七情六欲与人格、免费模型池轮换、自主意识与自主学习。会自己记事、自己琢磨、自己找事做。",
   "type": "module",
   "main": "index.js",
