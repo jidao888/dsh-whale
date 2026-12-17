@@ -10,6 +10,22 @@
 - 聊天：桌面端 UIA 桥，才可能有朋友圈与语音通话
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
+
+## [0.2.6] — 2026-12-18
+
+### 修复：登录态探测的假成功与空提示
+
+- `shortvideo.checkLogin()` 之前有两个毛病：
+  - 没头像、也没登录提示时返回 `loggedIn:false` 但 **hint 是空字符串**，用户不知道是没加载完、在登录墙、还是平台改版。现在分三种情况说清楚（页面要求登录 / 未检测到登录态 / 探测脚本没返回结果），并回传 `pageUrl`
+  - 探测脚本没返回对象时（`eval` 返回 `false`），`ok: !probe.needLogin` 会变成 `true` —— 什么都没探到却报成功。现在一律 `ok:false` + `probeFailed` + 原因；`ok` 的语义明确为「探测本身成功」，登不登录看 `loggedIn`
+- `chat.checkLogin()` 同类收紧：探测返回非对象时 `ok`/`loggedIn` 明确为 `false` 并带 `probeFailed`，之前会是 `undefined`
+- 新增 `scripts/chat-selftest.mjs`（21 项）：能力矩阵如实标注（网页版 voiceCall/videoCall/moments 必须 false）、未配置能力如实报错、登录态探测失败不假成功、未登录时写操作不许假装发出
+- `sv-selftest.mjs` 新增登录态 4 条断言：未登录 / 探测失败 / 登录墙 / 已登录
+
+### 实测
+
+本机抖音未登录：`login` 现在返回 `loggedIn:false` + 「未检测到登录态（页面上没找到用户头像或用户信息）…」+ `pageUrl`，不再是一句空 hint。
+
 ## [0.2.5] — 2026-12-17
 
 ### 修复：短视频「看当前内容」的假成功
