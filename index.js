@@ -672,6 +672,8 @@ export function apply(ctx, pluginConfig) {
   const isLearnedNoise = (chunk) => {
     if (!chunk || chunk.r !== 'learned') return false
     const body = String(chunk.x ?? '').replace(/^（(阿栖|鲸鱼)学到）/, '').trim()
+    // 带反引号代码块的字句是助手操作笔记（不是用户事实）—— 与 looksLikeFact 同一判据
+    if ((body.match(/`/g) ?? []).length >= 2) return true
     return LEARN_SKIP.some((pattern) => pattern.test(body))
   }
   /** 事实的信号：有明确主语 + 判断词，或包含这类结构。 */
@@ -686,6 +688,9 @@ export function apply(ctx, pluginConfig) {
     if (value.length < LEARN_MIN_CHARS || value.length > 500) return false
     // 多个换行通常是粘贴的代码/日志，不是一句事实
     if ((value.match(/\n/g) ?? []).length > 2) return false
+    // 带反引号代码块（`plugin_manager set_plugin ...` 这种）的句子是助手的操作笔记，
+    // 不是用户陈述的事实 —— 实测学到过「用 `plugin_manager ...` 触发重载」这种噪音。
+    if ((value.match(/`/g) ?? []).length >= 2) return false
     if (value.startsWith('```')) return false
     for (const pattern of LEARN_SKIP) if (pattern.test(value)) return false
     let hits = 0

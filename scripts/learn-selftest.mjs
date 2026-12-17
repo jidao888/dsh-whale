@@ -60,6 +60,11 @@ for (const text of [
   check(`保留用户事实：${text.slice(0, 22)}`, looksLikeFact(text) === true)
 }
 
+// 带反引号代码块的字句是助手操作笔记，不是用户事实 —— 实测学到过
+// 「用 `plugin_manager set_plugin ...` 触发重载」这种噪音。
+check('带反引号代码的字句不算事实', looksLikeFact('用 `plugin_manager set_plugin include:dsh-whale enabled:false→true` 触发重载，还有必须重载才生效') === false)
+check('isLearnedNoise 也清掉这类已入库噪音', isLearnedNoise({ r: 'learned', x: '（阿栖学到）用 `plugin_manager set_plugin include:dsh-whale enabled:false→true` 触发重载，还有必须重载才生效' }) === true)
+
 console.log('')
 console.log('=== 3. 已入库噪音的判定（带「学到」前缀）===')
 check('「（阿栖学到）让我看看…」判为噪音', isLearnedNoise({ r: 'learned', x: '（阿栖学到）让我看看 settings 是怎么读的' }) === true)
