@@ -247,7 +247,9 @@ export class PlatformSession {
     if (!result.ok) {
       result.error = '读不到当前内容的标题：页面可能还没进到视频详情、需要登录，或平台改版让选择器失效'
       result.selector = this.spec.title
-      result.hint = '可以先 open 打开推荐流、手动登录后重试；仍为空说明选择器需要按平台当前 DOM 校准'
+      result.hint = '先 open 打开推荐流，在浏览器窗口里手动登录后再试。'
+        + '实测未登录时抖音页面有 <video> 但 src 为空、也没有视频描述节点 —— 平台不给内容，不是选择器写错；'
+        + '登录后仍为空才说明选择器需要按平台当前 DOM 校准'
     }
     return result
   }
@@ -777,6 +779,12 @@ export class PlatformSession {
    *   - 页面明说需要登录 → 去浏览器窗口手动登录一次
    *   - 没看到头像也没看到登录提示 → 页面可能还没加载完 / 停在登录墙 / 平台改版
    *     → 如实说「未检测到登录态」，并告诉用户怎么确认
+   *
+   * 2026-12-18 实测（CDP 直查抖音未登录页面）：
+   *   页面有 <video> 元素但 src 为空、readyState=0、paused=true；
+   *   [data-e2e="video-desc"] 与 h1 都是 0 个；正文只有导航/版权约 10k 字。
+   *   说明未登录时抖音根本不提供视频内容 —— 读不到标题不是选择器错，
+   *   而是平台行为。所以这些动作在未登录时会如实报错，不假装刷到了内容。
    */
   async checkLogin() {
     const raw = await this.page.eval(
