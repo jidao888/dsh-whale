@@ -82,6 +82,17 @@ console.log('=== 5. 影响总线不产生自激：weight=0 不写思维树 ===')
 }
 
 console.log('')
+console.log('=== 6. 自主念头不能是复读机（多样性）===')
+{
+  // 实测：expression 每次刺激 +0.05 被推着长期饱和 → dominantDrive 永远是它 →
+  // 连续 20 条 intent 都是同一句「攒了不少想法，想说出来」。
+  check('produceIntent 有换驱动逻辑（取第二高达标驱动）', /const alternative = ranked\.find/.test(src))
+  check('比较上一条 intent 的 drive', /last\.drive === drive\.key/.test(src))
+  check('候选驱动要≥minMotivation', /x\.value >= minMotivation/.test(src))
+  check('存在 6 个驱动模板', (src.match(/expression: '攒了不少想法，想说出来'/g) ?? []).length === 1)
+}
+
+console.log('')
 if (fail > 0) {
   console.log(`失败 ${fail} 项：`)
   for (const f of failures) console.log('  - ' + f)

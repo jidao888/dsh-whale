@@ -1010,9 +1010,22 @@ export function apply(ctx, pluginConfig) {
     const s = settings()
     if (!s.enabled || !s.autonomy.think) return null
     const emotion = decayState(stateStore.value.emotion)
-    const drive = dominantDrive(emotion)
+    let drive = dominantDrive(emotion)
     const mood = dominantEmotion(emotion)
-    if (drive.value < (Number(s.autonomy.minMotivation) || 0.62)) return null
+    const minMotivation = Number(s.autonomy.minMotivation) || 0.62
+    if (drive.value < minMotivation) return null
+    // 多样性：expression 被每次刺激 +0.05 推着长期饱和，dominantDrive 永远是它 →
+    // 连续 20 条 intent 都是同一句「攒了不少想法，想说出来」（实测复读机）。
+    // 若主驱动跟上一句一样，就改取「第二高、且值仍达标」的驱动，让念头换换口味。
+    const previous = stateStore.value.autonomy.intents
+    const last = previous[previous.length - 1]
+    if (last && last.drive === drive.key) {
+      const ranked = Object.keys(emotion.drives)
+        .map((key) => ({ key, value: Number(emotion.drives[key]) || 0 }))
+        .sort((a, b) => b.value - a.value)
+      const alternative = ranked.find((x) => x.key !== drive.key && x.value >= minMotivation)
+      if (alternative) drive = { key: alternative.key, label: DRIVE_LABELS[alternative.key] ?? alternative.key, value: alternative.value }
+    }
     const templates = {
       curiosity: '有个问题一直没弄明白，想去查一查',
       expression: '攒了不少想法，想说出来',
