@@ -52,6 +52,7 @@ window.__ModuleLoader__.load({
       personaHint: '这段文字每轮注入系统提示词，决定阿栖是谁、怎么说话。',
       svHint: '短视频平台操作：需要本机能启动 Chrome/Edge，首次会弹出浏览器窗口，请手动登录一次。节奏带随机抖动，但平台仍可能识别自动化——风险自担。',
       svOpen: '打开推荐流',
+      svEnter: '进入第一个视频',
       svScroll: '刷一轮',
       svCurrent: '看当前这条',
       svComments: '读评论',
@@ -207,6 +208,7 @@ window.__ModuleLoader__.load({
       personaHint: 'This text is injected into the system prompt every turn.',
       svHint: 'Short-video operations need a local Chrome/Edge. A browser window opens on first use — log in manually once. Pacing is jittered but platforms may still detect automation; use at your own risk.',
       svOpen: 'Open feed',
+      svEnter: 'Enter first video',
       svScroll: 'Scroll',
       svCurrent: 'Current item',
       svComments: 'Read comments',
@@ -973,6 +975,7 @@ window.__ModuleLoader__.load({
           const platforms = svState.platforms || ['douyin', 'toutiao', 'bilibili']
           const actions = [
             ['open', t('svOpen')],
+            ['enter', t('svEnter')],
             ['scroll', t('svScroll')],
             ['current', t('svCurrent')],
             ['comments', t('svComments')],

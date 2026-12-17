@@ -1283,8 +1283,8 @@ export function apply(ctx, pluginConfig) {
       properties: {
         action: {
           type: 'string',
-          enum: ['platforms', 'open', 'scroll', 'current', 'comments', 'comment', 'reply-comment', 'like', 'follow', 'collect', 'dm', 'reply-dm', 'share', 'publish', 'recipe', 'make', 'cover', 'ffmpeg', 'login'],
-          description: '动作：platforms 列出平台；open 打开推荐流；scroll 刷；current 看当前；comments 读评论；comment 发评论；reply-comment 回复第 N 条评论；like 点赞；follow 关注；collect 收藏；dm 发私信；reply-dm 回复最新私信；share 给主人分享当前视频；publish 发视频；recipe 生成做视频配方；make 真的渲染出 mp4；cover 渲染封面图；ffmpeg 检查渲染环境；login 检查登录态',
+          enum: ['platforms', 'open', 'enter', 'scroll', 'current', 'comments', 'comment', 'reply-comment', 'like', 'follow', 'collect', 'dm', 'reply-dm', 'share', 'publish', 'recipe', 'make', 'cover', 'ffmpeg', 'login'],
+          description: '动作：platforms 列出平台；open 打开推荐流；enter 进入第一个视频（B站首页是卡片列表，点进详情页才能读标题）；scroll 刷；current 看当前；comments 读评论；comment 发评论；reply-comment 回复第 N 条评论；like 点赞；follow 关注；collect 收藏；dm 发私信；reply-dm 回复最新私信；share 给主人分享当前视频；publish 发视频；recipe 生成做视频配方；make 真的渲染出 mp4；cover 渲染封面图；ffmpeg 检查渲染环境；login 检查登录态',
         },
         platform: { type: 'string', description: 'douyin / toutiao / bilibili，省略用设置里的默认平台' },
         text: { type: 'string', description: 'comment / reply-comment / dm / reply-dm 的正文；share 的附言' },
@@ -1348,6 +1348,10 @@ export function apply(ctx, pluginConfig) {
         } catch (error) {
           return { ok: false, error: String(error?.message ?? error) }
         }
+      }
+      if (action === 'enter') {
+        // 进入第一个视频（点卡片）—— B站首页是卡片列表，不进详情页读不到标题
+        return session.enter()
       }
       if (action === 'scroll') {
         const count = Math.min(maxScroll, tunedScrollCount(Math.max(1, Number(args?.count) || 5)))
@@ -1978,6 +1982,10 @@ export function apply(ctx, pluginConfig) {
             payload.hint = snapshot.hint
           }
           sendJson(res, 200, payload)
+          return
+        }
+        if (action === 'enter') {
+          sendJson(res, 200, await session.enter())
           return
         }
         if (action === 'scroll') {

@@ -226,6 +226,56 @@ export class PlatformSession {
   }
 
   /**
+   * 进入第一个视频内容（点第一个卡片）。
+   *
+   * 为什么需要：B站 首页是卡片列表（`.bili-video-card`），标题在**详情页**的 h1 上。
+   * 只 open 推荐流的话，`current()` 在首页读不到标题 —— 之前没有任何动作能把
+   * 页面送进详情页，这条链路是断的。enter 补上这一步：点第一个有链接的卡片 →
+   * 等详情页加载 → 返回 current() 的读取结果。
+   *
+   * 实测 2026-12-18：B站首页 21 个 .bili-video-card 里只有 8 个是真卡片
+   * （含 a[href*="/video/"]），其余 13 个是 skeleton 骨架（没链接、点了不动）。
+   * 所以必须先筛出有链接的卡片 —— 不能直接点第一个。
+   *
+   * 抖音的 feed 就是单条播放流（没有卡片），所以对它来说 enter 等同于读当前。
+   */
+  async enter() {
+    const cardSelector = this.spec.card
+    let clicked = false
+    let via = null
+    if (cardSelector) {
+      // 筛出「有链接的真卡片」再点；没有链接卡片的试第一个并 click
+      clicked = await this.page.eval(
+        `(() => {
+           const cards = [...document.querySelectorAll(${JSON.stringify(cardSelector)})];
+           if (cards.length === 0) return false;
+           const real = cards.find((c) => c.querySelector('a[href*="/video/"]')) || cards[0];
+           real.scrollIntoView({ block: 'center' });
+           const link = real.querySelector('a[href*="/video/"]') || real.querySelector('a[href]');
+           if (link && link.href) { location.assign(link.href); return true; }
+           real.click();
+           return true;
+         })()`,
+      ).catch(() => false)
+      via = 'card'
+    }
+    if (!clicked) {
+      // 没有卡片选择器（如抖音）或卡片没点到 → 直接读当前
+      return { ...(await this.current()), entered: false, via: null, note: '没有可点的视频卡片：这个平台的 feed 本身就是单条播放流' }
+    }
+    // 等详情页加载
+    await delay(jitter(2800, 0.4))
+    const snapshot = await this.current()
+    const entered = snapshot.ok === true
+    const result = { ...snapshot, entered, via, cardSelector }
+    if (!entered) {
+      // 点了卡片但没读到标题 —— 如实说明（可能是 skeleton、没跳转、或加载慢）
+      result.note = '点了卡片但没读到标题：可能点到的是 skeleton 骨架、页面没跳转、或详情页还没加载完'
+    }
+    return result
+  }
+
+  /**
    * 看当前这条内容：标题、作者、页面地址。
    *
    * 注意 ok 的判据只能是「真读到标题」。以前写成 `Boolean(title || url)`，

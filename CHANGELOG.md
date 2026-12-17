@@ -11,6 +11,24 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.3.6] — 2026-12-18
+
+### 新增 enter 动作：进入第一个视频（B站读链路终于通到内容了）
+
+上轮发现 B站 `open` 到首页后 `current()` 读不到标题 —— 首页是卡片列表、标题在详情页 h1 上。
+但**没有任何动作能进详情页**（`spec.card` 一直没人用）。这轮补上 `enter`：
+
+- 点第一个**有链接的真卡片**（实测 B站首页 21 个 `.bili-video-card` 里只有 8 个是真卡片，
+  其余 13 个是 skeleton 骨架、点了不动 —— 所以必须先筛出含 `a[href*="/video/"]` 的）
+- 跳转后等加载再调 `current()`；`entered` 只在**真读到标题**时才 true（不是点了就算）
+- 接了工具 `whale_sv` 的 enter 动作、HTTP `/sv/enter`、设置页「进入第一个视频」按钮
+- `sv-selftest` 加 2 条断言（bilibili 有卡片 / douyin 无内容不假成功）
+
+**实测成功**（B站，未登录）：
+`open` → `enter` → 返回 `{ok:true, title:"我这一辈子，什么机会也没赶上！", author:"导演小策",
+url:"https://www.bilibili.com/video/BV1j9CLzeEDy/", entered:true, via:"card"}`
+
+这是整条短视频读链路（open → enter → 读标题/作者/链接）的**第一个真实成功路径**。
 ## [0.3.5] — 2026-12-18
 
 ### 修复：B站「打开推荐流」的 feed URL 已失效

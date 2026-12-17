@@ -195,6 +195,37 @@ for (const key of Object.keys(PLATFORMS)) {
   }
 }
 
+// --- 10. enter()：进入第一个视频 ---
+{
+  // B站：有卡片 → eval 返回 true（点了）→ 之后 current 读详情页
+  // 模拟：第一次 eval(true) 之后 text 返回标题
+  let clicked = false
+  const biliPage = {
+    ...richPage(),
+    async eval() { clicked = true; return true },
+    async text() { return '做了把会飞的锤子...' },
+    async url() { return 'https://www.bilibili.com/video/BV1oKmmz8EVi/' },
+  }
+  const bili = await new PlatformSession(biliPage, 'bilibili', {}).enter()
+  record('J1 enter(bilibili 有卡片)', bili)
+  if (bili.entered !== true) {
+    console.error('\n!!! enter 没报告 entered:true:', JSON.stringify(bili))
+    process.exit(1)
+  }
+  if (bili.ok !== true || !bili.title) {
+    console.error('\n!!! enter 后没读到标题:', JSON.stringify(bili))
+    process.exit(1)
+  }
+
+  // 抖音：feed 就是单条播放流，没有卡片 → enter 应当如实说没有卡片（不是假成功）
+  const dy = await new PlatformSession(barrenPage(), 'douyin', {}).enter()
+  record('J2 enter(douyin 无卡片)', dy)
+  if (dy.entered === false && dy.ok === true) {
+    console.error('\n!!! douyin 没卡片却报 ok:true:', JSON.stringify(dy))
+    process.exit(1)
+  }
+}
+
 console.log(out.join('\n'))
 
 // 断言：任何一项都不应该出现 ok:true 的假成功
