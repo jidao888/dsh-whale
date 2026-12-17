@@ -291,4 +291,31 @@ export class MemoryIndex {
     this.nextId = 1
     this.store.schedule()
   }
+
+  /**
+   * 删掉满足条件的块，并**重建索引**。
+   *
+   * 为什么需要它：学习模块曾经把助手思考碎片当用户事实学进来（噪音污染召回），
+   * 老条目得清掉。直接 splice 数组会让 postings 里留着悬空 id、召回崩溃，
+   * 所以这里清空内存索引后按剩下的块重建。
+   *
+   * @param {(chunk: {i:number,s:string,q:number,t:number,r:string,x:string,f:string}) => boolean} predicate
+   * @returns {number} 删掉的块数
+   */
+  prune(predicate) {
+    const saved = this.store.value.memory
+    if (!saved || !Array.isArray(saved.chunks)) return 0
+    const before = saved.chunks.length
+    const kept = saved.chunks.filter((chunk) => !predicate(chunk))
+    const removed = before - kept.length
+    if (removed === 0) return 0
+    saved.chunks = kept
+    // 重建索引：先清空内存结构，再按剩下的块重新编号数组
+    this.postings.clear()
+    this.chunkLength.clear()
+    this.fingerprints.clear()
+    for (const chunk of kept) this.#index(chunk, { rebuild: true })
+    this.store.schedule()
+    return removed
+  }
 }

@@ -620,7 +620,28 @@ export function apply(ctx, pluginConfig) {
   const LEARN_SKIP = [
     /^(好|行|嗯|哦|啊|OK|ok|谢谢|再见|在吗|你好|hi|hello)[\s!！。.~]*$/,
     /^(你|帮我|给我|请|麻烦)?\s*(做|写|改|删|查|看|跑|执行|安装|部署)/,
+    // 这些是助手/分析过程的内心独白样式，不是用户陈述的事实。
+    // 实测记忆里混进过「让我看看 settings 是怎么读的」这类 25 条噪音 —— 全是
+    // 助手思考碎片被当成用户事实学了。噪音会污染召回，比少记更糟。
+    // 注意：只匹配「句首」的思考腔，不能误杀用户真的陈述（如「大肥鱼插件禁止用本地模型」）。
+    /^(让我看看|让我们|我看看|我先|我再|我想想|我想|我猜|Hmm|Wait|Let me)/i,
+    /^(等等|啊哈|有意思[，,。]|好问题)/,
+    // 曾经把带「学到/learn:learned」的旧条目又学了一遍 —— 递归回环，挡掉。
+    /^(（?(阿栖|鲸鱼)学到）|（?(阿栖|鲸鱼)learn:learned）)/,
+    // 系统注入文本（目标/计划原文）不是用户陈述
+    /^-?\s*(Objective（逐字意图）|\[20\d\d-\d\d-\d\d\s+(user|act|assistant)\])/,
   ]
+
+  /**
+   * 判断一条已入库的「学习」块是不是噪音。
+   * 学到的块带 `（阿栖学到）/（鲸鱼学到）` 前缀，这里剥掉前缀再看正文。
+   * 与 LEARN_SKIP 保持同一套判据，避免「新学不进、旧垃圾清不掉」。
+   */
+  const isLearnedNoise = (chunk) => {
+    if (!chunk || chunk.r !== 'learned') return false
+    const body = String(chunk.x ?? '').replace(/^（(阿栖|鲸鱼)学到）/, '').trim()
+    return LEARN_SKIP.some((pattern) => pattern.test(body))
+  }
   /** 事实的信号：有明确主语 + 判断词，或包含这类结构。 */
   const LEARN_SIGNALS = [
     '是', '叫', '位于', '属于', '用', '基于', '版本', '路径', '地址', '端口',
@@ -2481,6 +2502,12 @@ export function apply(ctx, pluginConfig) {
 
   // ---------------------------------------------------------------- 启动
   setTimeout(() => {
+    // 清掉历史上学进来的噪音条目（助手思考碎片、递归回环）。
+    // 幂等：没噪音就什么都不做。记忆索引会随 prune 重建。
+    try {
+      const removedNoise = memory.prune(isLearnedNoise)
+      if (removedNoise > 0) log(`whale: 已清理 ${removedNoise} 条学习噪音（助手思考碎片/递归回环）`)
+    } catch (error) { log(`whale: 学习噪音清理失败（${String(error && error.message)}）`) }
     backfill().catch((error) => log(`whale: 回填失败（${String(error && error.message)}）`))
     // 先把 DSH 凭据里的免费额度源 key 同步进来，再补货 —— 否则有 key 的源会被跳过。
     syncSourceKeys()
