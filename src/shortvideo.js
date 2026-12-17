@@ -435,7 +435,25 @@ export class PlatformSession {
          })()`,
       )
       await delay(jitter(900, 0.5))
-      return { ok: state === 'clicked' || state === 'already', state }
+      if (state === 'missing') {
+        return { ok: false, state, error: '找不到点赞按钮，可能未登录、当前页面不是视频详情、或平台改版' }
+      }
+      if (state === 'already') {
+        return { ok: true, state, verified: true }
+      }
+      // 回读：点完之后 aria-pressed/class 真的变了才算点赞成功（与 collect 同样做法）
+      const verified = await this.page.eval(
+        `(() => {
+           const el = document.querySelector(${JSON.stringify(this.spec.likeButton)});
+           if (!el) return false;
+           return el.getAttribute('aria-pressed') === 'true'
+             || el.classList.contains('active') || el.classList.contains('liked');
+         })()`,
+      ).catch(() => false)
+      if (!verified) {
+        return { ok: false, state, error: '点了点赞按钮但状态没变（未生效）—— 可能未登录，或时间太短还没刷新' }
+      }
+      return { ok: true, state, verified: true }
     } catch (error) {
       return { ok: false, error: String(error?.message ?? error) }
     }
@@ -461,7 +479,18 @@ export class PlatformSession {
       }
       await delay(jitter(1100, 0.4))
       if (state === 'missing') return { ok: false, error: '找不到关注按钮，可能已关注或页面结构变了', state }
-      return { ok: true, state }
+      // 回读：点完后按钮是否变成「已关注」/ 带上了 active 类 —— 才算真关注上
+      const verified = await this.page.eval(
+        `(() => {
+           const el = document.querySelector(${JSON.stringify(this.spec.followButton || '__none__')});
+           if (!el) return false;
+           const label = (el.innerText || '').trim();
+           return label.includes('已关注') || el.classList.contains('active') || el.getAttribute('aria-pressed') === 'true';
+         })()`,
+      ).catch(() => false)
+      if (state === 'already' || verified) return { ok: true, state, verified: true }
+      if (!verified) return { ok: false, state, verified: false, error: '点了关注按钮但状态没变（未生效）—— 可能未登录，或时间太短还没刷新' }
+      return { ok: false, state, verified: false, error: '关注未验证生效' }
     } catch (error) {
       return { ok: false, error: String(error?.message ?? error) }
     }

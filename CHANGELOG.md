@@ -11,6 +11,20 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.3.9] — 2026-12-18
+
+### 修复：like / follow 点完就当成功（没回读验证）+ like 缺 error 说明
+
+实测 B站（未登录）调 `like` 返回 `{ok:false, state:"missing"}` —— 没有 error 说明，
+用户不知道为什么失败。而 `collect` 有回读验证、`follow` 有 error 说明，唯独 `like` 漏了。
+
+- `like`：缺按钮时给可读 error；点完**回读** aria-pressed / class 是否真变 → 变了才 ok:true
+- `follow`：点完回读按钮是否变「已关注」/ active → 变了才 ok:true
+- 实测：B站 未登录 like → `{ok:false, state:"clicked", error:"点了点赞按钮但状态没变（未生效）…"}`
+  ；follow → `{ok:false, state:"clicked", verified:false, error:"…"}` —— 不再假成功
+- `sv-selftest` 加 2 条断言（K1/K2）
+
+全套 14 个自测脚本通过。
 ## [0.3.8] — 2026-12-18
 
 ### 修复：scroll 在列表页读不到标题（B站「刷」现在能看到内容）

@@ -226,6 +226,28 @@ for (const key of Object.keys(PLATFORMS)) {
   }
 }
 
+// --- 11. like/follow：缺元素时必须给可读的 error 说明（不是裸 state:missing）---
+{
+  const session = new PlatformSession(barrenPage(), 'bilibili', {})
+  const like = await session.like()
+  record('K1 like(缺按钮)', like)
+  if (like.ok !== false) {
+    console.error('\n!!! like 在缺按钮时不该 ok:', JSON.stringify(like))
+    process.exit(1)
+  }
+  if (!like.error || String(like.error).length === 0) {
+    console.error('\n!!! like 缺按钮时没有 error 说明:', JSON.stringify(like))
+    process.exit(1)
+  }
+
+  const follow = await session.follow()
+  record('K2 follow(缺按钮)', follow)
+  if (follow.ok !== false || !follow.error) {
+    console.error('\n!!! follow 缺按钮时应该 ok:false 且带 error:', JSON.stringify(follow))
+    process.exit(1)
+  }
+}
+
 console.log(out.join('\n'))
 
 // 断言：任何一项都不应该出现 ok:true 的假成功
