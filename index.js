@@ -1637,8 +1637,11 @@ export function apply(ctx, pluginConfig) {
           ok: true,
           enabled: Boolean(settings().chat.enabled),
           defaultPlatform: settings().chat.defaultPlatform,
-          platforms: Object.values(CHAT_PLATFORMS).map((spec) => ({
-            key: spec.key, label: spec.label, kind: spec.kind, webUrl: spec.webUrl,
+          // 用 Object.entries 的键做 key —— CHAT_PLATFORMS 的 spec 里没有 key 字段，
+          // 之前用 spec.key 得到 undefined，工具输出因此不是 lossless JSON（调用直接报
+          // invalid output: value is not lossless JSON）。
+          platforms: Object.entries(CHAT_PLATFORMS).map(([key, spec]) => ({
+            key, label: spec.label, kind: spec.kind, webUrl: spec.webUrl,
           })),
         }
       }

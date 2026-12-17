@@ -11,6 +11,20 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.4.3] — 2026-12-18
+
+### 修复：whale_chat platforms 返回 invalid output（key 是 undefined）
+
+实测调用 `whale_chat platforms`：**工具报错** `tool "whale_chat" returned invalid
+output: value is not lossless JSON` —— 查看平台列表这个基本动作直接不可用。
+
+根因：`CHAT_PLATFORMS` 的 spec 里**没有 `key` 字段**，而 platforms 分支写的是
+`key: spec.key` → 每个对象带 `key: undefined` → 输出不是 lossless JSON。
+
+改成 `Object.entries(CHAT_PLATFORMS).map(([key, spec]) => ({ key, ... }))`，
+用属性名做 key。实测修后返回 `{"key":"wechat","label":"微信",...}` / `{"key":"qq",...}`。
+
+- `chat-selftest` 加 3 条断言（用 Object.entries、不再用 spec.key、key 都是字符串）
 ## [0.4.2] — 2026-12-18
 
 ### 修复：publish 不检查文件是否存在就 goto 发布页

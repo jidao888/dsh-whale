@@ -8,6 +8,7 @@
  *   - 能力矩阵必须如实反映当前适配器配了什么
  */
 import { createAdapter, capabilityMatrix, CHAT_PLATFORMS } from '../src/chat.js'
+import fs from 'node:fs'
 
 let pass = 0
 let fail = 0
@@ -98,6 +99,17 @@ check('CHAT_PLATFORMS 有 wechat 和 qq', Boolean(CHAT_PLATFORMS.wechat) && Bool
 for (const key of ['wechat', 'qq']) {
   const spec = CHAT_PLATFORMS[key]
   check(`${key} 标明 selectorStatus`, typeof spec.selectorStatus === 'string')
+}
+
+// 回归：whale_chat platforms 分支曾用 spec.key（spec 里没有这个字段 → undefined），
+// 导致工具输出含 undefined、不是 lossless JSON（调用直接报 invalid output）。
+// 断言：platforms 的 key 必须来自 Object.entries 的键，且值都是字符串。
+{
+  const src = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  check('platforms 用 Object.entries 取 key', /Object\.entries\(CHAT_PLATFORMS\)\.map\(\(\[key, spec\]\)/.test(src))
+  check('不再使用 spec.key', !/key:\s*spec\.key/.test(src))
+  const built = Object.entries(CHAT_PLATFORMS).map(([key, spec]) => ({ key, label: spec.label, kind: spec.kind, webUrl: spec.webUrl }))
+  check('platforms 每条的 key 都是字符串', built.every((p) => typeof p.key === 'string' && p.key.length > 0), JSON.stringify(built))
 }
 
 console.log('')
