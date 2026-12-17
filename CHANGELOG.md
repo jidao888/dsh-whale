@@ -11,6 +11,21 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.4.7] — 2026-12-18
+
+### 修复：stale-ok 条目永不复探（llm7 额度耗尽后一直显示 ok）
+
+实测 `llm7/gemma4:31b` 额度耗尽（429）→ `recordProbe` 判 transient → status 保持 `ok`、
+`cooldownUntil` 设了但**过期 2.5 小时后没人复探**（`lastProbeAt` 还是 02:15）。
+`maybeRefill` 只看 `needsRefill()` 和 `status === 'unknown'` —— 这条 status 是 ok，就永远跳过。
+结果：聊天框里把它当「可用」显示，实际调用 429。
+
+- `maybeRefill` 加 `hasStaleOk`：ok + cooldown 已过期 + lastProbeAt 超过 RECHECK_MS → 触发复探
+- `refillPool` 的探测 target 也包含这类 stale-ok 条目
+- 实测重载后：llm7 的 lastProbeAt 从 02:15 → **05:48:03**（被复探了），fails 2
+- `pool-selftest` 加 3 条断言
+
+全套 14 个自测脚本通过。
 ## [0.4.6] — 2026-12-18
 
 ### 文档：README 短视频状态标注与实测对齐

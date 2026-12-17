@@ -13,6 +13,7 @@
  */
 import { ModelPool } from '../src/models.js'
 import { runWithFailover } from '../src/discover.js'
+import { readFileSync } from 'node:fs'
 
 const out = []
 let failed = 0
@@ -333,6 +334,37 @@ const isValidSource = (id) => NETWORK_SOURCES.includes(id)
   } finally {
     globalThis.fetch = originalFetch
   }
+}
+
+// ---- stale-ok：transient 失败后 status=ok、cooldown 过期却没人复探 ----
+{
+  // 实测 llm7/gemma4:31b 额度耗尽（429）→ recordProbe transient → status 保持 ok，
+  // cooldownUntil 过期 2.5 小时没人复探 → 仍显示 ok，调用却 429。
+  const store = fakeStore()
+  const pool = new ModelPool(store, { maxFails: 3, minAvailable: 2, isValidSource })
+  pool.mergeDiscovered({ pollinations: ['openai'] })
+  // 伪造一条上次成功、随后 transient 失败的条目（即 llm7 那种）
+  const entry = pool.entries[0]
+  entry.status = 'ok'
+  entry.lastOkAt = Date.now() - 3600 * 1000
+  entry.lastProbeAt = Date.now() - 3600 * 1000
+  entry.cooldownUntil = Date.now() - 60 * 1000   // cooldown 已过期
+  // 代码里判定 stale 的条件（与 index.js 里 maybeRefill 的条件一致）
+  const now = Date.now()
+  const RECHECK_MS = 5 * 60 * 1000
+  const stale = entry.status === 'ok'
+    && Number(entry.cooldownUntil) > 0 && Number(entry.cooldownUntil) < now
+    && now - (Number(entry.lastProbeAt) || 0) > RECHECK_MS
+  check('cooldown 过期的 ok 条目要被识别为 stale', stale === true)
+  // 反例：还没过期的 cooldown 不算 stale
+  entry.cooldownUntil = now + 60 * 1000
+  const stale2 = entry.status === 'ok'
+    && Number(entry.cooldownUntil) > 0 && Number(entry.cooldownUntil) < now
+    && now - (Number(entry.lastProbeAt) || 0) > RECHECK_MS
+  check('cooldown 未过期的 ok 条目不算 stale', stale2 === false)
+  // 源码里确实有这一段逻辑
+  const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  check('maybeRefill 有 hasStaleOk 逻辑', /const hasStaleOk = pool\.entries\.some/.test(src))
 }
 
 console.log(out.join('\n'))

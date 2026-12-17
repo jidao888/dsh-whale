@@ -1573,7 +1573,10 @@ export function apply(ctx, pluginConfig) {
       const RECHECK_MS = 5 * 60 * 1000
       if (probe) {
         const targets = pool.entries
-          .filter((entry) => entry.status === 'unknown')
+          // unknown 的条目要复探；status 还是 ok 但 cooldown 已过期的也要复探
+          // （transient 失败后 status 保持 ok，cooldown 过期了却没人管 → 一直显示 ok 实际 429）
+          .filter((entry) => entry.status === 'unknown'
+            || (entry.status === 'ok' && Number(entry.cooldownUntil) > 0 && Number(entry.cooldownUntil) < Date.now()))
           .filter((entry) => Date.now() - (Number(entry.lastProbeAt) || 0) > RECHECK_MS)
           .slice(0, 8)
         for (const entry of targets) {
@@ -1620,7 +1623,18 @@ export function apply(ctx, pluginConfig) {
     const cfg = settings().pool
     if (!cfg.enabled || cfg.autoRefill === false) return
     const hasUnknown = pool.entries.some((entry) => entry.status === 'unknown')
-    if (!pool.needsRefill() && !hasUnknown) return
+    // 还有一类「看起来 ok、其实打不通」的条目：transient 失败（限流/额度）后
+    // status 保持 ok，但 cooldownUntil 过期后没人管它 → 一直显示 ok、实际 429。
+    // 实测 llm7/gemma4:31b 额度耗尽后 status=ok、cooldown 过期 2.5 小时没人复探。
+    // 复探条件：cooldown 已过 + 上次探测已超过 RECHECK_MS。
+    const now = Date.now()
+    const RECHECK_MS = 5 * 60 * 1000
+    const hasStaleOk = pool.entries.some((entry) =>
+      entry.status === 'ok'
+      && Number(entry.cooldownUntil) > 0
+      && Number(entry.cooldownUntil) < now
+      && now - (Number(entry.lastProbeAt) || 0) > RECHECK_MS)
+    if (!pool.needsRefill() && !hasUnknown && !hasStaleOk) return
     try {
       await refillPool({})
     } catch (error) {
