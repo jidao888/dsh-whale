@@ -110,7 +110,10 @@ export const PLATFORMS = {
   bilibili: {
     label: 'B站',
     home: 'https://www.bilibili.com/',
-    feed: 'https://www.bilibili.com/video/online.html',
+    // 实测 2026-12-18：video/online.html 会重定向回首页；首页本身就有
+    // 21 个 .bili-video-card 卡片和 20 个视频链接，未登录也能看。
+    // feed 直接用首页（点进去的视频详情页能读到 h1 标题）。
+    feed: 'https://www.bilibili.com/',
     card: '.bili-video-card',
     nextScroll: 700,
     title: 'h1.video-title, .video-title',
@@ -247,9 +250,17 @@ export class PlatformSession {
     if (!result.ok) {
       result.error = '读不到当前内容的标题：页面可能还没进到视频详情、需要登录，或平台改版让选择器失效'
       result.selector = this.spec.title
-      result.hint = '先 open 打开推荐流，在浏览器窗口里手动登录后再试。'
-        + '实测未登录时抖音页面有 <video> 但 src 为空、也没有视频描述节点 —— 平台不给内容，不是选择器写错；'
-        + '登录后仍为空才说明选择器需要按平台当前 DOM 校准'
+      result.hint = this.key === 'douyin'
+        // 抖音：未登录时推荐页有 <video> 但 src 为空、没有视频描述节点 —— 平台不给内容
+        ? '先 open 打开推荐流，在浏览器窗口里手动登录后再试。'
+          + '实测未登录时抖音页面有 <video> 但 src 为空、也没有视频描述节点 —— 平台不给内容，不是选择器写错；'
+          + '登录后仍为空才说明选择器需要按平台当前 DOM 校准'
+        : this.key === 'bilibili'
+          // B站：首页是卡片列表（.bili-video-card），标题在详情页的 h1 上 ——
+          // 所以从首页读不到标题是正常的；点进任意一个视频详情页就能读到
+          ? 'B站首页是视频卡片列表，标题在视频详情页的 h1 上 —— 需要先打开一个视频详情页。'
+            + '实测：点进任意 /video/BV... 详情页，h1 能读到标题（未登录也能读）'
+          : '先 open 打开推荐流，在浏览器窗口里手动登录后再试；仍为空说明选择器需要按平台当前 DOM 校准'
     }
     return result
   }
