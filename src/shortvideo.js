@@ -768,20 +768,51 @@ export class PlatformSession {
     }
   }
 
-  /** 当前页面是不是登录态——没登录什么都做不了，要早点说清楚。 */
+  /**
+   * 当前页面是不是登录态——没登录什么都做不了，要早点说清楚。
+   *
+   * 判据：只有「看到用户头像/用户信息」并且页面没有登录提示，才算已登录。
+   * 两者都不成立时不要给空 hint —— 用户会以为只是"未知状态"。
+   * 分两种未登录说清楚：
+   *   - 页面明说需要登录 → 去浏览器窗口手动登录一次
+   *   - 没看到头像也没看到登录提示 → 页面可能还没加载完 / 停在登录墙 / 平台改版
+   *     → 如实说「未检测到登录态」，并告诉用户怎么确认
+   */
   async checkLogin() {
-    const probe = await this.page.eval(
+    const raw = await this.page.eval(
       `(() => {
          const html = document.documentElement.innerHTML.slice(0, 200000);
          const hasAvatar = Boolean(document.querySelector('img[class*="avatar"], .avatar, [class*="user-info"]'));
          const needLogin = /登录后|请登录|扫码登录/.test(html);
-         return { hasAvatar, needLogin };
+         const url = String(location.href);
+         return { hasAvatar, needLogin, url };
        })()`,
-    ).catch(() => ({ hasAvatar: false, needLogin: true }))
+    ).catch(() => ({ hasAvatar: false, needLogin: true, url: null }))
+
+    // 探测脚本必须返回对象。拿不到对象（页面崩了 / eval 被拒）时不能当「已登录」——
+    // 之前写成 ok: !probe.needLogin，probe 是 undefined 时 !undefined = true，
+    // 于是什么都没探到却报 ok:true，又是一次假成功。
+    const probe = (raw && typeof raw === 'object')
+      ? raw
+      : { hasAvatar: false, needLogin: true, url: null, probeFailed: true }
+
+    const loggedIn = probe.hasAvatar === true && probe.needLogin !== true
+    let hint = ''
+    if (probe.probeFailed) {
+      hint = '读不到页面状态（探测脚本没返回结果）。可能是浏览器页面没加载好或被关闭，稍后重试'
+    } else if (probe.needLogin === true) {
+      hint = '页面提示需要登录，请在弹出的浏览器窗口里手动登录一次'
+    } else if (probe.hasAvatar !== true) {
+      hint = '未检测到登录态（页面上没找到用户头像或用户信息）。可能还没加载完，也可能停在登录墙；'
+        + '请在浏览器的短视频窗口里确认是否已登录，然后重试'
+    }
     return {
-      ok: !probe.needLogin,
-      loggedIn: probe.hasAvatar && !probe.needLogin,
-      hint: probe.needLogin ? '页面提示需要登录，请在弹出的浏览器窗口里手动登录一次' : '',
+      // ok 只表示「探测本身成功」；登录与否看 loggedIn，别再让 ok:true 被误读成已登录
+      ok: probe.probeFailed !== true,
+      loggedIn,
+      hint,
+      pageUrl: probe.url ?? null,
+      ...(loggedIn ? {} : { note: '未登录状态下写操作（点赞/评论/私信/发布/分享）会失败并如实报错' }),
     }
   }
 }

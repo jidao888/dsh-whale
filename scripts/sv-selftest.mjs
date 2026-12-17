@@ -139,6 +139,62 @@ for (const key of Object.keys(PLATFORMS)) {
   }
 }
 
+// --- 9. 登录态检查：未登录时不许给空 hint；探测失败不许报 ok:true ---
+{
+  // 正常页面但没登录（探测返回对象、无头像、无登录提示）
+  const blankPage = {
+    ...barrenPage(),
+    async eval() { return { hasAvatar: false, needLogin: false, url: 'https://www.douyin.com/' } },
+  }
+  const bare = await new PlatformSession(blankPage, 'douyin', {}).checkLogin()
+  record('I1 checkLogin(未登录)', bare)
+  if (bare.loggedIn !== false) {
+    console.error('\n!!! 未登录却报了 loggedIn:true:', JSON.stringify(bare))
+    process.exit(1)
+  }
+  if (!/未检测到登录态/.test(bare.hint || '')) {
+    console.error('\n!!! 未登录时的 hint 没说明原因:', JSON.stringify(bare))
+    process.exit(1)
+  }
+
+  // 探测脚本没返回对象（页面崩了 / eval 被拒）→ ok 必须是 false，不能假装探到了
+  const brokenPage = { ...barrenPage(), async eval() { return false } }
+  const broken = await new PlatformSession(brokenPage, 'douyin', {}).checkLogin()
+  record('I2 checkLogin(探测失败)', broken)
+  if (broken.ok !== false || broken.loggedIn !== false) {
+    console.error('\n!!! 探测失败却报了 ok:true:', JSON.stringify(broken))
+    process.exit(1)
+  }
+  if (typeof broken.hint !== 'string' || broken.hint.length === 0) {
+    console.error('\n!!! 探测失败时 hint 为空:', JSON.stringify(broken))
+    process.exit(1)
+  }
+
+  // 页面明说需要登录 → hint 要指向「去浏览器窗口手动登录」
+  const loginWall = {
+    ...barrenPage(),
+    async eval() { return { hasAvatar: false, needLogin: true, url: 'https://www.douyin.com/' } },
+  }
+  const wall = await new PlatformSession(loginWall, 'douyin', {}).checkLogin()
+  record('I3 checkLogin(登录墙)', wall)
+  if (wall.loggedIn !== false || !/手动登录/.test(wall.hint || '')) {
+    console.error('\n!!! 登录墙提示不对:', JSON.stringify(wall))
+    process.exit(1)
+  }
+
+  // 有头像且无登录提示 → 必须 loggedIn:true
+  const authed = {
+    ...barrenPage(),
+    async eval() { return { hasAvatar: true, needLogin: false, url: 'https://www.douyin.com/' } },
+  }
+  const yes = await new PlatformSession(authed, 'douyin', {}).checkLogin()
+  record('I4 checkLogin(已登录)', yes)
+  if (yes.loggedIn !== true || (yes.hint || '') !== '') {
+    console.error('\n!!! 已登录时 checkLogin 不对:', JSON.stringify(yes))
+    process.exit(1)
+  }
+}
+
 console.log(out.join('\n'))
 
 // 断言：任何一项都不应该出现 ok:true 的假成功

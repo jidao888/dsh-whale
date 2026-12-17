@@ -784,15 +784,22 @@ export class ChatAdapter {
           return { needLogin, ready, input, href: location.href };
         })()`,
       ).catch(() => ({ needLogin: true, ready: false, input: false, href: null }))
-      const loggedIn = !probe.needLogin && (probe.input || probe.ready)
+      // 探测脚本必须返回对象。拿到 false/undefined 之类时不能当「探测成功」，
+      // 否则 ok/loggedIn 会变成 undefined —— 契约不干净，调用方没法判断。
+      const probeOk = probe !== null && typeof probe === 'object'
+      const p = probeOk ? probe : { needLogin: true, ready: false, input: false, href: null }
+      const loggedIn = probeOk && !p.needLogin && Boolean(p.input || p.ready)
       return {
-        ok: loggedIn,
+        ok: probeOk,                      // ok 表示「探测本身成功」；登不登录看 loggedIn
         platform: this.key,
         loggedIn,
-        href: probe.href,
+        href: p.href,
         hint: loggedIn
           ? ''
-          : '未检测到登录态：请在弹出的浏览器窗口里手动扫码/登录一次，再用 probeSelectors() 校准选择器',
+          : (probeOk
+            ? '未检测到登录态：请在弹出的浏览器窗口里手动扫码/登录一次，再用 probeSelectors() 校准选择器'
+            : '读不到页面状态（探测脚本没返回结果）。可能是页面没加载好或被关闭，稍后重试'),
+        ...(probeOk ? {} : { probeFailed: true }),
       }
     } catch (error) {
       return { ok: false, platform: this.key, loggedIn: false, error: String(error?.message ?? error) }
