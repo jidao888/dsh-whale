@@ -44,7 +44,20 @@ const BODY_LIMIT = 256 * 1024
 const DEFAULT_SETTINGS = {
   enabled: true,
   persona: DEFAULT_PERSONA,
-  memory: { enabled: true, recallLimit: 6, maxChars: 1400, backfill: true, maxSessions: 40 },
+  memory: {
+    enabled: true, recallLimit: 6, maxChars: 1400, backfill: true, maxSessions: 40,
+    // 类人脑记忆：衰减、巩固、遗忘、联想（详见 src/brain.js）
+    brain: {
+      enabled: true,
+      halfLifeDays: 12,
+      semanticHalfLifeDays: 60,
+      consolidateAt: 3,
+      reinforceBoost: 0.18,
+      minActivation: 0.06,
+      forgetAfterDays: 40,
+      linkLimit: 6,
+    },
+  },
   mood: { enabled: true },
   learning: { enabled: true, maxPerTurn: 3 },
   // 免费模型 API 额度：填在「模型」里（DSH 的模型设置），不在本插件里另设模型池。
@@ -213,7 +226,11 @@ export function apply(ctx, pluginConfig) {
   }
 
   const settings = () => stateStore.value.settings
-  const memory = new MemoryIndex(memoryStore, { log })
+  const memory = new MemoryIndex(memoryStore, {
+    log,
+    // 设置页里改了类人脑参数，下一条记忆/下一次检索就生效（不用重启）
+    brain: () => settings().memory?.brain,
+  })
   // ---------------------------------------------------------------- 短视频平台
   /**
    * 浏览器桥只在第一次真正要用时才启动，避免插件一加载就拉起 Chrome。
@@ -557,7 +574,11 @@ export function apply(ctx, pluginConfig) {
     let used = lines[0].length
     for (const hit of hits) {
       const when = new Date(hit.time).toISOString().slice(0, 10)
-      const line = `- [${when} ${hit.role}] ${hit.text.replace(/\s+/g, ' ').slice(0, 240)}`
+      // 类人脑标注：被反复想起、已巩固的记忆标「熟」，线联想带出来的标「联想」
+      const mark = hit.kind === 'semantic' ? '熟' : ''
+      const via = hit.via !== undefined ? '联想' : ''
+      const tags = [mark, via].filter(Boolean).join('·')
+      const line = `- [${when} ${hit.role}${tags ? ' ' + tags : ''}] ${hit.text.replace(/\s+/g, ' ').slice(0, 240)}`
       if (used + line.length > budget) break
       lines.push(line)
       used += line.length
@@ -855,7 +876,7 @@ export function apply(ctx, pluginConfig) {
       report.actions.push('settings-repaired')
     }
 
-    // 3. 记忆：超量就裁掉最老的块
+    // 3. 记忆：超量就裁掉最老的块；类人脑巩固/遗忘扫描
     try {
       const chunks = memoryStore.value.memory?.chunks ?? []
       if (chunks.length > MAX_MEMORY_CHUNKS) {
@@ -863,6 +884,12 @@ export function apply(ctx, pluginConfig) {
         chunks.splice(0, drop)
         memoryStore.schedule()
         report.actions.push(`memory-trimmed:${drop}`)
+      }
+      // 类人脑：很淡很久没想起的 → 标记遗忘（不删除，还能被重新唤起）
+      if (settings().memory?.brain?.enabled !== false) {
+        const swept = memory.consolidate(Date.now())
+        if (swept.forgotten > 0) report.actions.push(`memory-forgotten:${swept.forgotten}`)
+        report.stats.memoryBrain = swept
       }
       report.stats.memoryChunks = chunks.length
     } catch (error) {
@@ -1029,6 +1056,8 @@ export function apply(ctx, pluginConfig) {
       return {
         ok: true,
         count: hits.length,
+        // 这次想起会让命中的记忆更牢（唤起即巩固），半衰期也会变长
+        brain: memory.brainStats(),
         hits: hits.map((hit) => ({
           when: new Date(hit.time).toISOString(),
           sessionId: hit.sessionId,
@@ -1036,6 +1065,10 @@ export function apply(ctx, pluginConfig) {
           role: hit.role,
           text: hit.text,
           score: Number(hit.score.toFixed(4)),
+          activation: Number((hit.activation ?? 0).toFixed(3)),
+          kind: hit.kind ?? 'episode',
+          recalled: hit.recalled ?? 0,
+          ...(hit.via !== undefined ? { via: hit.via } : {}),
         })),
       }
     },

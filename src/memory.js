@@ -10,6 +10,11 @@
  * @module src/memory.js
  */
 
+import {
+  BRAIN_DEFAULTS, ensureBrainFields, activationOf, reinforce, sweep, revive,
+  linkChunks, brainStats, initialStrength,
+} from './brain.js'
+
 /** 单块最大字符数：更长的消息切成多块，避免一条长回复吃掉整个配额。 */
 const MAX_CHUNK_CHARS = 1200
 
@@ -75,6 +80,12 @@ export function tokenize(text) {
       if (!STOPWORDS.has(segment)) out.push(segment)
       continue
     }
+    // 单字也要进索引：只存二元组时，查「猫」永远搜不到「我的猫叫团子」——
+    // 用户/模型拿一个词来找旧事是最常见的场景。二元组 + 单字一起用，召回更全。
+    for (let index = 0; index < segment.length; index += 1) {
+      const unigram = segment[index]
+      if (!STOPWORDS.has(unigram)) out.push(unigram)
+    }
     for (let index = 0; index + 1 < segment.length; index += 1) {
       const bigram = segment.slice(index, index + 2)
       if (!STOPWORDS.has(bigram)) out.push(bigram)
@@ -120,19 +131,34 @@ export class MemoryIndex {
    * @param {import('./store.js').JsonStore} store
    * @param {{maxChunks?: number, log?: (message: string) => void}} [options]
    */
-  constructor(store, { maxChunks = DEFAULT_MAX_CHUNKS, log } = {}) {
+  constructor(store, { maxChunks = DEFAULT_MAX_CHUNKS, log, brain } = {}) {
     this.store = store
     this.maxChunks = maxChunks
     this.log = log ?? (() => {})
     this.postings = new Map()
     this.chunkLength = new Map()
+    /** 类人脑参数（衰减/巩固/遗忘/联想）。可以是对象，也可以是返回对象的小函数
+     *  （宿主传 settings().memory.brain —— 设置页改了立刻生效，不用重启）。 */
+    this._brainSource = brain
+    /** 当前生效的类人脑参数。 */
+    Object.defineProperty(this, 'brainOptions', {
+      get: () => {
+        const src = this._brainSource
+        const resolved = typeof src === 'function' ? (src() || {}) : (src || {})
+        return { ...BRAIN_DEFAULTS, ...resolved }
+      },
+      configurable: true,
+    })
     /** 指纹 -> 块号。同一段文本只留第一次，样板文本因此不会堆积。 */
     this.fingerprints = new Map()
     this.nextId = 1
 
     const saved = store.value.memory
     if (saved && Array.isArray(saved.chunks)) {
-      for (const chunk of saved.chunks) this.#index(chunk, { rebuild: true })
+      for (const chunk of saved.chunks) {
+        ensureBrainFields(chunk)
+        this.#index(chunk, { rebuild: true })
+      }
       const savedNext = Number(saved.nextId)
       if (Number.isFinite(savedNext) && savedNext > 0) this.nextId = savedNext
     }
@@ -196,6 +222,13 @@ export class MemoryIndex {
         r: String(role ?? 'unknown'),
         x: piece,
         f: fingerprint,
+        // 类人脑：a 强度 / n 被想起次数 / u 最近想起 / k episode|semantic / z 遗忘时间 / l 联想邻居
+        a: initialStrength(String(role ?? 'unknown')),
+        n: 0,
+        u: Number.isFinite(time) ? time : Date.now(),
+        k: 'episode',
+        z: 0,
+        l: [],
       }
       chunks.push(chunk)
       this.#index(chunk)
@@ -229,7 +262,7 @@ export class MemoryIndex {
    * 召回：按 idf * tf 打分，返回最相关的若干块。
    * @returns {Array<{score:number, sessionId:string, seq:number, time:number, role:string, text:string}>}
    */
-  search(query, { limit = 6, excludeSessionId } = {}) {
+  search(query, { limit = 6, excludeSessionId, now = Date.now(), reinforceHits = true, includeForgotten = false, spreadAssociations = true } = {}) {
     const tokens = tokenize(query)
     if (tokens.length === 0 || this.size === 0) return []
 
@@ -257,22 +290,109 @@ export class MemoryIndex {
       const chunk = byId.get(id)
       if (chunk === undefined) continue
       if (excludeSessionId !== undefined && chunk.s === excludeSessionId) continue
+      ensureBrainFields(chunk)
+      // 已遗忘的块：不主动召回，除非调用方显式要求（高度相关时才会被 revive）
+      if (chunk.z && !includeForgotten) continue
       const lengthNorm = Math.sqrt(this.chunkLength.get(id) ?? 1)
-      // 轻微的时间衰减：老记忆仍然可召回，但同等相关时新的靠前。
-      const ageDays = Math.max(0, (Date.now() - chunk.t) / 86400000)
-      const recency = 1 / (1 + ageDays / 30)
+      // 激活值：刚学/常被想起的强，放久没用的弱。已遗忘的 a 视为 0（只有 includeForgotten 才会看到）。
+      const act = chunk.z ? 0 : activationOf(chunk, now, this.brainOptions)
+      // 衰减只影响排序：再淡也留一点分数（除非被标为遗忘 z）
+      // 类人脑：相关度 × 激活强度；激活越小越难被想起，但不会完全归零（除非真的遗忘）
       ranked.push({
-        score: (raw / lengthNorm) * (0.85 + 0.15 * recency),
+        score: (raw / lengthNorm) * act,
+        id: chunk.i,
         sessionId: chunk.s,
         seq: chunk.q,
         time: chunk.t,
         role: chunk.r,
         text: chunk.x,
+        activation: act,
+        kind: chunk.k,
+        recalled: Number(chunk.n) || 0,
       })
     }
 
     ranked.sort((a, b) => b.score - a.score)
-    return ranked.slice(0, limit)
+    const top = ranked.slice(0, limit)
+
+    // 联想扩散：命中的块会带出它联想过的邻居（低权重，不会压过直接命中）
+    if (spreadAssociations && top.length > 0) {
+      const listed = new Set(top.map((hit) => hit.id))
+      const extras = []
+      for (const hit of top) {
+        const chunk = byId.get(hit.id)
+        if (!chunk || !Array.isArray(chunk.l) || chunk.l.length === 0) continue
+        for (const nid of chunk.l) {
+          if (listed.has(nid)) continue
+          const n = byId.get(nid)
+          if (!n || n.z) continue
+          if (excludeSessionId !== undefined && n.s === excludeSessionId) continue
+          ensureBrainFields(n)
+          const act = activationOf(n, now, this.brainOptions)
+          listed.add(nid)
+          extras.push({
+            score: hit.score * 0.25 * act,
+            id: n.i,
+            sessionId: n.s,
+            seq: n.q,
+            time: n.t,
+            role: n.r,
+            text: n.x,
+            activation: act,
+            kind: n.k,
+            recalled: Number(n.n) || 0,
+            via: hit.id,
+          })
+        }
+      }
+      // 联想出来的只占小尾巴，不挤掉直接命中
+      top.push(...extras.sort((a, b) => b.score - a.score).slice(0, Math.max(0, limit - top.length)))
+    }
+
+    // 唤起即巩固：真正被返回的块被「想起」了一次
+    if (reinforceHits && top.length > 0) {
+      let dirty = false
+      for (const hit of top) {
+        const chunk = byId.get(hit.id)
+        if (!chunk) continue
+        if (chunk.z) { revive(chunk, now); dirty = true }
+        reinforce(chunk, now, this.brainOptions)
+        dirty = true
+      }
+      // 联想：同一次被想起的块连在一起
+      if (top.length >= 2) {
+        for (let a = 0; a < top.length; a += 1) {
+          for (let b = a + 1; b < Math.min(top.length, 3); b += 1) {
+            if (byId.get(top[a].id) && byId.get(top[b].id)) linkChunks(byId.get(top[a].id), byId.get(top[b].id), this.brainOptions)
+          }
+        }
+      }
+      if (dirty) this.store.schedule()
+    }
+
+    return top
+  }
+
+  /** 巩固/遗忘扫描：很淡很久没想起的标为遗忘（不删，还能被 revive）。 */
+  consolidate(now = Date.now()) {
+    const chunks = this.chunks
+    const result = sweep(chunks, now, this.brainOptions)
+    if (result.forgotten > 0) this.store.schedule()
+    return result
+  }
+
+  /** 主动忘掉某条（用户说「忘掉这个」时用）：标记 z，不物理删除。 */
+  forget(id, now = Date.now()) {
+    const chunk = this.chunks.find((c) => c.i === id)
+    if (!chunk || chunk.z) return false
+    chunk.z = now
+    this.store.schedule()
+    return true
+  }
+
+  /** 大脑状态摘要（给设置页/工具/统计用）。 */
+  brainStats(now = Date.now()) {
+    return brainStats(this.chunks, now, this.brainOptions)
   }
 
   stats() {
@@ -280,6 +400,7 @@ export class MemoryIndex {
       chunks: this.size,
       tokens: this.postings.size,
       chars: this.chunks.reduce((sum, chunk) => sum + chunk.x.length, 0),
+      brain: this.brainStats(),
     }
   }
 

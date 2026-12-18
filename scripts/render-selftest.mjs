@@ -75,7 +75,7 @@ const fakeState = {
   mood: '此刻的情绪：欲 有一点、喜 有一点\n当下的念头：表达 很强，新鲜 很强，求知 很强',
   life: '此刻：困倦 2/10 · 醒着 · 21:50',
   lifeState: { sleepiness: 2.1, asleep: false, sleepSince: 0, wokeAt: 0, hunger: 2.2, lastAt: Date.now(), lastSleepAt: 0 },
-  memory: { chunks: 123, sessions: 5 },
+  memory: { chunks: 123, sessions: 5, brain: { total: 123, alive: 100, semantic: 12, forgotten: 3, links: 7, avgActivation: 0.421 } },
   mindTree: { total: 42 }, learning: { enabled: true, total: 7, lastAt: Date.now() },
   influence: { total: 99, byKey: { mood: 12, memory: 4 }, last: null },
   shortvideo: { enabled: true, defaultPlatform: 'douyin', platforms: ['douyin', 'bilibili'], openSessions: [] },
@@ -197,6 +197,17 @@ try {
   check('邀请链接在 href 里（带邀请码）', flat.includes('developer.amd.com.cn/register?invite=pp3kt4wwhk2s'))
   check('页面上不单独显示邀请码（不出现裸的 invite 码文本节点）', !flat.includes('"pp3kt4wwhk2s"'))
   check('有配置步骤（① 注册）', flat.includes('配置步骤'))
+
+  // 记忆页签：类人脑统计（已巩固 / 已遗忘 / 联想 / 平均激活）
+  hooks.cursor = 0
+  hooks.values[0] = fakeState
+  hooks.values[1] = 'memory'
+  const memFlat = JSON.stringify(Page(), (k, v) => (typeof v === 'function' ? undefined : v))
+  check('记忆页显示「已巩固」统计', memFlat.includes('已巩固') && memFlat.includes('12'))
+  check('记忆页显示「已遗忘」统计', memFlat.includes('已遗忘') && memFlat.includes('3'))
+  check('记忆页显示「联想」统计', memFlat.includes('联想'))
+  check('记忆页显示「类人脑记忆」开关', memFlat.includes('类人脑记忆'))
+  check('记忆页显示「情节记忆半衰期」设置', memFlat.includes('情节记忆半衰期'))
 } catch (error) {
   check('HUD 读数渲染', false, String(error && error.message))
 }
