@@ -11,6 +11,38 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.6.0] — 2026-12-18
+
+### 新目标：把大肥鱼做成「鲜活的生命」（v2）
+
+用户重新定了方向：不是功能清单，而是自我进化/成长、自我维护、模型池真的可用、
+受其他因素影响的人格卡、类人脑记忆。调研记录在 `docs/research-鲜活生命.md`，
+人物卡参考在 `docs/reference-persona-card.md`（Windows OCR 读图）。
+
+### 修复：模型池「几个模型用不了」—— 额度类失败的冷却没跟着 retry 走
+
+实测：`llm7/gemma4:31b` 额度耗尽（`HTTP 429 … retry in 18501 seconds`），但池里
+`status` 还是 `ok`、冷却只有 90 秒 ——「选模型」处一直挂着它，选了就 429。
+
+- `retryAfterMsFromError`：从错误文本读「retry in/after N seconds/minutes/hours」
+- `recordProbe` / `markFail` 的 transient 冷却改为**取 max(短退避, retry 时限)**，上限 24h
+- `pool-adapter.listModels` 不再列出**冷却中**的模型（之前只判 status==='ok'）
+  全部在冷却时退回列出 ok 模型，保证列表不空
+- 实测：`listModels` 现在只返回 `openai, openai-fast`（llm7 冷却 15323s 中）
+
+### 新增：免费额度源申请入口（AMD AI 开发者计划邀请链接）
+
+用户给的邀请链接 `https://developer.amd.com.cn/register?invite=pp3kt4wwhk2s`：
+
+- 设置页 → 模型池页签：加了一张卡「免费额度 · AMD AI 开发者计划」+ 可点链接
+  （新窗口打开），说明「只给需要 Key 的源用」以及**这条链接带邀请码**
+- `whale_pool providers` 输出里也带 `freeKeyInvite`（工具与界面两处都能看到）
+
+### 测试
+
+- `pool-selftest` 加 8 条断言：额度冷却跟 retry 走 / 短限流仍短 / 冷却中的模型不出现在列表 /
+  AMD 邀请链接在设置页与工具输出里 / 标明 affiliate
+- 全套 14 个自测脚本通过
 ## [0.5.1] — 2026-12-18
 
 ### 实测：抖音分享面板是「分享给朋友」好友列表，没有「私信」按钮

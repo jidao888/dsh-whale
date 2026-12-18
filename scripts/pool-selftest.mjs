@@ -370,6 +370,46 @@ const isValidSource = (id) => NETWORK_SOURCES.includes(id)
   check('refill 被 cooldown 挡住时调 probeStaleOkEntries', /skipped === 'cooldown' && hasStaleOk/.test(src))
 }
 
+// ---- 额度类失败：冷却要跟着 retry 时间走（别再 90 秒后撞 429）----
+{
+  const store = fakeStore()
+  const pool = new ModelPool(store, { maxFails: 3, minAvailable: 2, isValidSource })
+  pool.mergeDiscovered({ llm7: ['gemma4:31b'] })
+  const entry = pool.entries[0]
+  entry.lastOkAt = Date.now() - 3600 * 1000     // 以前成功过 → transient 后 status 仍 ok
+  const before = Date.now()
+  pool.recordProbe({ source: 'llm7', model: 'gemma4:31b' }, {
+    ok: false,
+    error: 'HTTP 429：{"error":{"message":"Your free token allowance has been reached. Please retry in 18501 seconds."}}',
+    transient: true,
+  })
+  const cdMs = Number(entry.cooldownUntil) - before
+  check('llm7 额度失败：冷却跟着 retry in 18501 seconds（≈18501s）', cdMs >= 18000 * 1000 && cdMs <= 18600 * 1000, `cd=${Math.round(cdMs/1000)}s`)
+  check('额度失败后 status 仍是 ok（曾成功过）', entry.status === 'ok')
+  // 短限流仍走短退避（别把 45 秒窗口也拉到 5 小时）
+  const store2 = fakeStore()
+  const pool2 = new ModelPool(store2, { maxFails: 3, minAvailable: 2, isValidSource })
+  pool2.mergeDiscovered({ pollinations: ['openai'] })
+  const e2 = pool2.entries[0]
+  e2.lastOkAt = Date.now() - 3600 * 1000
+  const b2 = Date.now()
+  pool2.recordProbe({ source: 'pollinations', model: 'openai' }, {
+    ok: false, error: 'HTTP 402：{"error":{"code":"FREE_LIMIT","message":"Free limit reached: 1 reply every 45 seconds. Retry after 44s"}}', transient: true,
+  })
+  check('pollinations 402 短限流仍用短冷却（≤90s）', Number(e2.cooldownUntil) - b2 <= 90000)
+}
+
+// ---- 免费额度源的 Key 从哪来：AMD AI 开发者计划邀请链接 ----
+{
+  const clientSrc = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  const indexSrc = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const invite = 'https://developer.amd.com.cn/register?invite=pp3kt4wwhk2s'
+  check('设置页含 AMD 邀请链接', clientSrc.includes(invite))
+  check('whale_pool providers 输出含 AMD 邀请链接', indexSrc.includes(invite))
+  check('链接标了带邀请码（affiliate）', /affiliate:\s*true/.test(indexSrc))
+  check('页面上明确说这是用户给的邀请链接', /amdInviteNoAffiliate/.test(clientSrc))
+}
+
 console.log(out.join('\n'))
 console.log(failed === 0 ? '\n全部通过' : `\n有 ${failed} 个失败项`)
 if (failed > 0) process.exit(1)

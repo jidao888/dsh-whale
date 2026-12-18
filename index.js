@@ -1245,6 +1245,13 @@ export function apply(ctx, pluginConfig) {
             models: source.staticModels ?? [],
           })),
           hidden: '本地已配置的 provider 一律不参与，插件只用自己的联网通道',
+          // 免费额度从哪拿 Key：用户给的 AMD AI 开发者计划邀请链接（带邀请码）
+          freeKeyInvite: {
+            title: 'AMD AI 开发者计划（可申请免费模型 API 额度）',
+            url: 'https://developer.amd.com.cn/register?invite=pp3kt4wwhk2s',
+            note: '设置页模型池页签也有这个入口。注册后按积分兑换额度，把拿到的 Key 填给上面任一需要 Key 的源。',
+            affiliate: true,
+          },
         }
       }
       if (action === 'discover') {

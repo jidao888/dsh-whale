@@ -43,7 +43,14 @@ export function createPoolAdapter({ pool, log = () => {} }) {
     },
 
     async listModels(_provider) {
-      // 只暴露探测确认可用的模型，保证聊天框里出现的都能用。
+      // 只暴露**现在真能用**的模型，保证聊天框里出现的都能用。
+      // 之前只判 status==='ok' —— 但成功过的模型 transient 失败（限流/额度）后
+      // status 仍保持 ok（为了不让一次 429 把下拉清空），于是它一直挂在列表里、
+      // 实际调用必 429（用户反馈「模型池里的几个模型用不了」）。
+      // 现在把「还在冷却里」的也排除掉；都冷却时退回全部 ok，别让列表空掉。
+      const now = Date.now()
+      const usable = pool.entries.filter((e) => e.status === 'ok' && !(Number(e.cooldownUntil) > now))
+      if (usable.length > 0) return usable.map(describe)
       return pool.entries.filter((e) => e.status === 'ok').map(describe)
     },
 

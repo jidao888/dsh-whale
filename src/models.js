@@ -45,6 +45,34 @@ function cooldownMsFor(fails) {
   return Math.min(90 * 1000, 15 * 1000 * 2 ** step)
 }
 
+/**
+ * 从错误文本里读「多久之后才能再用」。
+ *
+ * 真实例子（llm7 2026-12-18）：`HTTP 429 … Your free token allowance has been
+ * reached. Please retry in 18501 seconds.` —— 额度要 5 小时才回来。
+ * 旧逻辑只给 90 秒冷却 → 冷却一过又去探 → 又 429 → 池里 status 还是 ok →
+ * 「选模型」处一直挂着一个永远打不通的模型（用户反馈「几个模型用不了」）。
+ *
+ * 返回毫秒数；读不出来返回 0（照旧走短退避）。
+ */
+function retryAfterMsFromError(text) {
+  const s = String(text ?? '')
+  // 「retry in 18501 seconds」 / 「retry after 44s」 / 「retry in 5 minutes」
+  const seconds = s.match(/retry\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(?:seconds?|secs?|s\b)/i)
+  if (seconds) return Math.round(Number(seconds[1]) * 1000)
+  const minutes = s.match(/retry\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(?:minutes?|mins?)/i)
+  if (minutes) return Math.round(Number(minutes[1]) * 60 * 1000)
+  const hours = s.match(/retry\s+(?:in|after)\s+(\d+(?:\.\d+)?)\s*(?:hours?|hrs?)/i)
+  if (hours) return Math.round(Number(hours[1]) * 3600 * 1000)
+  // 「X 秒后重试」中文
+  const zh = s.match(/(\d+(?:\.\d+)?)\s*秒后/)
+  if (zh) return Math.round(Number(zh[1]) * 1000)
+  return 0
+}
+
+/** 额度类失败给的冷却上限（避免坏数据把模型永久锁死）。 */
+const QUOTA_COOLDOWN_CAP_MS = 24 * 3600 * 1000
+
 /** 一条池记录。`source` 是网络免费源 id，不再是任意 provider。 */
 function makeEntry(source, model, kind) {
   return {
@@ -195,7 +223,12 @@ export class ModelPool {
       // 的下拉清空，和"永远有可用模型可选"直接冲突。只加冷却，让候选排序先跳开它。
       // 没成功过的保持 unknown，别谎称它可用。
       if ((Number(entry.lastOkAt) || 0) > 0) entry.status = 'ok'
-      entry.cooldownUntil = Date.now() + cooldownMsFor(entry.fails)
+      // 额度恢复要等很久（实测 llm7 retry in 18501 seconds ≈ 5 小时）——
+      // 冷却跟着它走，别 90 秒后就去再撞一次 429。
+      const retryMs = retryAfterMsFromError(msg)
+      entry.cooldownUntil = Date.now() + (retryMs > 0
+        ? Math.min(QUOTA_COOLDOWN_CAP_MS, Math.max(cooldownMsFor(entry.fails), retryMs))
+        : cooldownMsFor(entry.fails))
     } else {
       // 确定性失败（模型不存在、鉴权失败）：立刻退出 ok，累计到阈值判死。
       entry.status = 'unknown'
@@ -239,7 +272,11 @@ export class ModelPool {
     if (transient) {
       // 同上：成功过的模型限流只加冷却，状态仍算可用。
       if ((Number(entry.lastOkAt) || 0) > 0) entry.status = 'ok'
-      entry.cooldownUntil = now + cooldownMsFor(entry.fails)
+      // 额度类失败：照错误里说的恢复时间冷却（别 90 秒后再撞出同样的 429）
+      const retryMs = retryAfterMsFromError(entry.note)
+      entry.cooldownUntil = now + (retryMs > 0
+        ? Math.min(QUOTA_COOLDOWN_CAP_MS, Math.max(cooldownMsFor(entry.fails), retryMs))
+        : cooldownMsFor(entry.fails))
     } else if (entry.fails >= this.maxFails) {
       entry.status = 'dead'
       entry.cooldownUntil = 0
