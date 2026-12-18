@@ -811,6 +811,10 @@ export class PlatformSession {
           .catch(() => false)
       }
       if (!toDm) toDm = await clickByText(this.page, 'button, [role="button"], span, div', this.spec.shareDmEntryText)
+      // 实测 2026-12-18（抖音，已登录）：抖音的分享面板一打开就是「分享给朋友」好友列表
+      // （有搜索框 input[placeholder*="搜索"] + 好友条目），**没有「私信」按钮**。
+      // 所以抖音跳过这步直接去搜主人；不是失败。
+      if (!toDm && this.key === 'douyin') toDm = true
       if (!toDm) {
         return {
           ok: false,
