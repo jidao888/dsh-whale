@@ -40,12 +40,14 @@ window.__ModuleLoader__.load({
     const ZH = {
       nav: '大肥鱼阿栖',
       title: '大肥鱼阿栖',
-      subtitle: '记忆、思维树、七情六欲、人格、免费模型池、自主念头',
+      subtitle: '记忆 · 思维树 · 七情六欲 · 人格 · 自主念头',
       enabled: '启用插件',
       tabPersona: '人格',
       tabMood: '情绪',
       tabMemory: '记忆',
-      tabPool: '模型池',
+      amdInviteShort: '免费模型 API 额度',
+      amdInviteBody: '配置步骤：① 点上面的链接注册，申请到 API Key；② 打开 DSH 的「模型」设置页；③ 点「添加提供商」，填该 API 的地址（Base URL），粘贴 API Key，保存；④ 在聊天框的模型选择里选它。',
+      amdInviteLink: '去申请 →',
       tabAuto: '自主',
       tabMind: '思维树',
       tabSv: '短视频',
@@ -124,7 +126,7 @@ window.__ModuleLoader__.load({
       maintWarnings: '警告',
       maintStats: '当前规模',
       influenceTitle: '功能互相影响',
-      influenceHint: '除免费模型池外，各模块的动作都会推动情绪、写思维树、进长期记忆。这里是累计计数。',
+      influenceHint: '各模块的动作都会推动情绪、写思维树、进长期记忆。这里是累计计数。',
       influenceTotal: '累计影响次数',
       influenceLast: '最近一次',
       save: '保存',
@@ -160,27 +162,6 @@ window.__ModuleLoader__.load({
       searchEmpty: '没有命中',
       remember: '记住一条',
       rememberPlaceholder: '要长期记住的事实',
-      poolHint: '免费模型池：候选只来自插件自己联网搜到的公网免费源，不用你本地已配置的任何 provider（那些走你自己的账号和额度）。池只负责挑出当前能用的模型，不负责重启进程或重连。',
-      poolTotal: '总数',
-      poolAvailable: '可用',
-      poolOk: '已验证',
-      poolDead: '已剔除',
-      discover: '发现',
-      discoverPlaceholder: 'provider，逗号分隔',
-      discoverNet: '联网发现免费模型',
-      probeAll: '全部探测',
-      setDefault: '设为当前模型',
-      keyHint: '有免费额度的源需要各自的 API Key（免费申请）。Key 存进 DSH 凭据库，不写进设置、不进日志。没填 Key 的源会被跳过。',
-      keyConfigured: 'Key 已配置',
-      keyMissing: '未配置 Key（跳过）',
-      saveKey: '保存 Key',
-      clearKey: '清除 Key',
-      amdInviteTitle: '免费额度 · AMD AI 开发者计划',
-      amdInviteBody: 'AMD AI 开发者计划可以申请免费的模型 API 额度（注册后用积分兑换）。没配 Key 的源（openrouter / groq / gemini / cerebras）才需要 Key——从这条邀请链接注册后拿到 Key，填到上面任一源里即可。',
-      amdInviteNoAffiliate: '（这是用户提供的邀请链接，带邀请码；注册后你和邀请人都可能获得积分）',
-      amdInviteLink: '去 AMD AI 开发者计划注册 →',
-      prune: '剔除失效',
-      remove: '删除',
       autoHint: '自主念头：由内在驱动产生，写入思维树；「主动开口」会在空闲时唤醒 agent。',
       autoThink: '产生念头',
       autoAct: '主动开口',
@@ -200,12 +181,14 @@ window.__ModuleLoader__.load({
     const EN = {
       nav: 'Aqi',
       title: 'Big Fat Fish Aqi',
-      subtitle: 'Memory, mind tree, emotions, persona, free-model pool, self-driven intents',
+      subtitle: 'Memory · Mind tree · Emotions · Persona · Self-driven intents',
       enabled: 'Enable plugin',
       tabPersona: 'Persona',
       tabMood: 'Emotions',
       tabMemory: 'Memory',
-      tabPool: 'Model pool',
+      amdInviteShort: 'Free model API quota',
+      amdInviteBody: 'Steps: 1) open the link above, sign up, and get your API Key. 2) Open DSH \"Models\" settings. 3) Click \"Add provider\", fill in the Base URL, paste the API Key, and save. 4) Pick it in the chat model selector.',
+      amdInviteLink: 'Apply →',
       tabAuto: 'Autonomy',
       tabMind: 'Mind tree',
       tabSv: 'Short video',
@@ -284,7 +267,7 @@ window.__ModuleLoader__.load({
       maintWarnings: 'Warnings',
       maintStats: 'Current size',
       influenceTitle: 'Cross-feature influence',
-      influenceHint: 'Apart from the free model pool, every module action pushes emotion, writes the mind tree, and enters long-term memory. Counts are cumulative.',
+      influenceHint: 'Every module action pushes emotion, writes the mind tree, and enters long-term memory. Counts are cumulative.',
       influenceTotal: 'Total influences',
       influenceLast: 'Most recent',
       save: 'Save',
@@ -320,27 +303,6 @@ window.__ModuleLoader__.load({
       searchEmpty: 'No match',
       remember: 'Remember a note',
       rememberPlaceholder: 'A fact worth keeping',
-      poolHint: 'Free-model pool: candidates come only from public keyless sources this plugin discovers online — never from providers you configured locally, which bill your own account. The pool only picks a model that works right now; it does not restart processes or reconnect.',
-      poolTotal: 'Total',
-      poolAvailable: 'Available',
-      poolOk: 'Verified',
-      poolDead: 'Dead',
-      discover: 'Discover',
-      discoverPlaceholder: 'providers, comma separated',
-      discoverNet: 'Discover free models online',
-      probeAll: 'Probe all',
-      setDefault: 'Use as current model',
-      keyHint: 'Sources with a free tier need their own API key (free signup). Keys are stored in the DSH credential store, never in settings or logs. Sources without a key are skipped.',
-      keyConfigured: 'Key configured',
-      keyMissing: 'No key (skipped)',
-      saveKey: 'Save key',
-      clearKey: 'Clear key',
-      amdInviteTitle: 'Free quota · AMD AI Developer Program',
-      amdInviteBody: 'The AMD AI Developer Program offers free model API quota (register, then redeem with points). Only the keyed sources (openrouter / groq / gemini / cerebras) need a key — register through this invite link, get your key, and paste it into any source above.',
-      amdInviteNoAffiliate: '(This invite link was provided by the user and carries an invite code; both of you may earn points after signup.)',
-      amdInviteLink: 'Register for the AMD AI Developer Program →',
-      prune: 'Prune dead',
-      remove: 'Remove',
       autoHint: 'Self-driven intents come from inner drives and land in the mind tree.',
       autoThink: 'Generate intents',
       autoAct: 'Speak up',
@@ -513,8 +475,6 @@ window.__ModuleLoader__.load({
         const [learnText, setLearnText] = React.useState('')
         const [learnResult, setLearnResult] = React.useState('')
         const [health, setHealth] = React.useState(null)
-        // 免费额度源的 key 输入框：source id -> 正在输入的 key
-        const [keyInputs, setKeyInputs] = React.useState({})
 
         const load = React.useCallback(async () => {
           setError('')
@@ -559,7 +519,6 @@ window.__ModuleLoader__.load({
           ['persona', t('tabPersona')],
           ['mood', t('tabMood')],
           ['memory', t('tabMemory')],
-          ['pool', t('tabPool')],
           ['auto', t('tabAuto')],
           ['mind', t('tabMind')],
           ['sv', t('tabSv')],
@@ -747,152 +706,6 @@ window.__ModuleLoader__.load({
               }, t('remember')),
             ),
           )
-        }
-
-        if (tab === 'pool') {
-          const entries = []
-          const keyRows = (state.poolKeys || []).map((item) => h('div', {
-            key: item.id,
-            style: { ...C.item, display: 'flex', flexDirection: 'column', gap: 6 },
-          },
-            h('div', {}, `${item.name}（${item.keyEnv}）· ${item.configured ? t('keyConfigured') : t('keyMissing')}`),
-            h('div', { style: C.hint }, item.note || ''),
-            h('div', { style: C.row },
-              h('input', {
-                style: C.input,
-                type: 'password',
-                placeholder: item.keyEnv,
-                value: keyInputs[item.id] || '',
-                onChange: (event) => setKeyInputs({ ...keyInputs, [item.id]: event.target.value }),
-              }),
-              h('button', {
-                type: 'button', style: C.buttonPrimary, disabled: busy,
-                onClick: () => run(
-                  () => call('/pool', {
-                    method: 'POST',
-                    body: JSON.stringify({ action: 'set-key', source: item.id, key: keyInputs[item.id] || '' }),
-                  }),
-                  t('saved'),
-                ),
-              }, t('saveKey')),
-              h('button', {
-                type: 'button', style: C.button, disabled: busy,
-                onClick: () => run(
-                  () => call('/pool', { method: 'POST', body: JSON.stringify({ action: 'clear-key', source: item.id }) }),
-                  t('saved'),
-                ),
-              }, t('clearKey')),
-            ),
-          ))
-          body = h(Card, {},
-            h('p', { style: C.hint }, t('poolHint')),
-            // 池的四个可配置项（之前只有按钮、没有参数入口）
-            h(Field, { label: t('minAvailable') },
-              h(NumberField, {
-                min: 1, max: 10, value: settings.pool?.minAvailable ?? 2,
-                onChange: (value) => saveSettings({ pool: { minAvailable: value } }),
-              }),
-            ),
-            h(Field, { label: t('maxFails') },
-              h(NumberField, {
-                min: 1, max: 20, value: settings.pool?.maxFails ?? 3,
-                onChange: (value) => saveSettings({ pool: { maxFails: value } }),
-              }),
-            ),
-            h(Field, { label: t('autoRefill') },
-              h(Toggle, {
-                checked: settings.pool?.autoRefill !== false,
-                label: settings.pool?.autoRefill !== false ? t('on') : t('off'),
-                onChange: (value) => saveSettings({ pool: { autoRefill: value } }),
-              }),
-            ),
-            h(Field, { label: t('refillCooldown') },
-              h(NumberField, {
-                min: 30, max: 86400, step: 30, value: settings.pool?.refillCooldownSeconds ?? 600,
-                onChange: (value) => saveSettings({ pool: { refillCooldownSeconds: value } }),
-              }),
-            ),
-            keyRows.length > 0
-              ? h('div', { style: { marginBottom: 12 } },
-                h('div', { style: C.hint }, t('keyHint')),
-                h('div', { style: C.list }, keyRows),
-              )
-              : null,
-            // 免费额度源怎么拿 Key：AMD AI 开发者计划的邀请注册链接（用户提供，带邀请码）
-            h('div', { style: { ...C.item, marginBottom: 12 } },
-              h('div', { style: C.label }, t('amdInviteTitle')),
-              h('div', { style: C.hint }, t('amdInviteBody')),
-              h('div', { style: C.hint }, t('amdInviteNoAffiliate')),
-              h('a', {
-                href: 'https://developer.amd.com.cn/register?invite=pp3kt4wwhk2s',
-                target: '_blank',
-                rel: 'noopener noreferrer',
-                style: { ...C.button, display: 'inline-block', textDecoration: 'none' },
-              }, t('amdInviteLink')),
-            ),
-            h('div', { style: { marginBottom: 10 } },
-              h(Stat, { label: t('poolTotal'), value: state.pool.total }),
-              h(Stat, { label: t('poolAvailable'), value: state.pool.available }),
-              h(Stat, { label: t('poolOk'), value: state.pool.ok }),
-              h(Stat, { label: t('poolDead'), value: state.pool.dead }),
-            ),
-            h('div', { style: C.row },
-              h('button', {
-                type: 'button', style: C.buttonPrimary, disabled: busy,
-                onClick: () => run(
-                  () => call('/pool', { method: 'POST', body: JSON.stringify({ action: 'discover' }) }),
-                  t('saved'),
-                ),
-              }, t('discoverNet')),
-              h('button', {
-                type: 'button', style: C.button, disabled: busy,
-                onClick: () => run(
-                  () => call('/pool', { method: 'POST', body: JSON.stringify({ action: 'probe-all' }) }),
-                  t('saved'),
-                ),
-              }, t('probeAll')),
-              h('button', {
-                type: 'button', style: C.button, disabled: busy,
-                onClick: () => run(
-                  () => call('/pool', { method: 'POST', body: JSON.stringify({ action: 'prune' }) }),
-                  t('saved'),
-                ),
-              }, t('prune')),
-            ),
-            h('div', { style: C.list },
-              (state.poolEntries || []).length === 0
-                ? h('div', { style: C.item }, t('empty'))
-                : (state.poolEntries || []).map((entry, index) => h('div', {
-                  key: index,
-                  style: { ...C.item, display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' },
-                },
-                  h('span', {}, `${entry.source} / ${entry.model}  ·  ${entry.status}${Number(entry.cooldownUntil) > Date.now() ? '（冷却中）' : ''}  ·  fails ${entry.fails}`),
-                  h('div', { style: { display: 'flex', gap: 6 } },
-                    h('button', {
-                      type: 'button', style: C.buttonPrimary, disabled: busy,
-                      onClick: () => run(
-                        () => call('/pool', {
-                          method: 'POST',
-                          body: JSON.stringify({ action: 'setDefault', source: entry.source, model: entry.model }),
-                        }),
-                        t('saved'),
-                      ),
-                    }, t('setDefault')),
-                    h('button', {
-                      type: 'button', style: C.button, disabled: busy,
-                      onClick: () => run(
-                        () => call('/pool', {
-                          method: 'POST',
-                          body: JSON.stringify({ action: 'remove', source: entry.source, model: entry.model }),
-                        }),
-                        t('saved'),
-                      ),
-                    }, t('remove')),
-                  ),
-                )),
-            ),
-          )
-          body = h('div', {}, body, entries)
         }
 
         if (tab === 'auto') {
@@ -1513,7 +1326,7 @@ window.__ModuleLoader__.load({
               (maintenance && (maintenance.warnings || []).join('; ')) || t('none')),
             h('p', { style: { ...C.label, marginTop: 10 } }, t('maintStats')),
             h('div', { style: { ...C.item, whiteSpace: 'pre-wrap' } },
-              JSON.stringify(stats && Object.keys(stats).length ? stats : (state.pool || {}), null, 2)),
+              JSON.stringify(stats && Object.keys(stats).length ? stats : {}, null, 2)),
             h('p', { style: { ...C.label, marginTop: 14 } }, t('influenceTitle')),
             h('p', { style: C.hint }, t('influenceHint')),
             h('div', { style: { marginTop: 8 } },
@@ -1538,7 +1351,31 @@ window.__ModuleLoader__.load({
           )
         }
 
-        return h('div', { style: { padding: '4px 2px' } }, header, tabBar, body)
+        // 最显眼处：免费模型 API 额度（AMD AI 开发者计划）—— 邀请码只在链接里，不单独显示。
+        const inviteUrl = (settings.freeApi && settings.freeApi.inviteUrl)
+          || 'https://developer.amd.com.cn/register?invite=pp3kt4wwhk2s'
+        const inviteBanner = h('div', {
+          style: {
+            margin: '12px 0', padding: '16px 18px', borderRadius: 12,
+            border: '2px solid var(--dsw-alias-brand-primary)',
+            background: 'var(--dsw-alias-bg-layer-2)',
+          },
+        },
+          h('div', { style: { fontSize: 16, fontWeight: 700, marginBottom: 8 } }, t('amdInviteShort')),
+          h('div', { style: { marginBottom: 10 } },
+            h('a', {
+              href: inviteUrl, target: '_blank', rel: 'noopener noreferrer',
+              style: {
+                display: 'inline-block', fontSize: 15, fontWeight: 600, padding: '9px 18px',
+                borderRadius: 8, background: 'var(--dsw-alias-brand-primary)', color: '#fff',
+                textDecoration: 'none',
+              },
+            }, t('amdInviteLink')),
+          ),
+          h('div', { style: { fontSize: 13, lineHeight: 1.75 } }, t('amdInviteBody')),
+        )
+
+        return h('div', { style: { padding: '4px 2px' } }, header, inviteBanner, tabBar, body)
       }
     }
 

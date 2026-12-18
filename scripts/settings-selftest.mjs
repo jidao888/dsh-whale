@@ -42,7 +42,6 @@ console.log('=== 1. 只改一个子字段，同层其他字段不许丢 ===')
   check('memory.maxChars 还在', merged.memory.maxChars === DEFAULTS.memory.maxChars)
   check('memory.backfill 还在', merged.memory.backfill === DEFAULTS.memory.backfill)
   check('memory.maxSessions 还在', merged.memory.maxSessions === DEFAULTS.memory.maxSessions)
-  check('其他模块没被动（pool）', merged.pool.minAvailable === DEFAULTS.pool.minAvailable)
   check('其他模块没被动（chat）', merged.chat.ownerOnlineWindowMinutes === DEFAULTS.chat.ownerOnlineWindowMinutes)
 }
 
@@ -68,13 +67,9 @@ console.log('')
 console.log('=== 4. 布尔与数字混改 ===')
 {
   const merged = withDefaults(DEFAULTS, {
-    pool: { autoRefill: false, maxFails: 5 },
     autonomy: { maxPerHour: 7 },
     chat: { ownerOnlineWindowMinutes: 30 },
   })
-  check('pool.autoRefill=false', merged.pool.autoRefill === false)
-  check('pool.maxFails=5', merged.pool.maxFails === 5)
-  check('pool.minAvailable 未丢', merged.pool.minAvailable === DEFAULTS.pool.minAvailable)
   check('autonomy.maxPerHour=7', merged.autonomy.maxPerHour === 7)
   check('autonomy.intervalSeconds 未丢', merged.autonomy.intervalSeconds === DEFAULTS.autonomy.intervalSeconds)
   check('chat.ownerOnlineWindowMinutes=30', merged.chat.ownerOnlineWindowMinutes === 30)
@@ -86,10 +81,9 @@ console.log('=== 5. 连续多次保存要能累积，不互相覆盖 ===')
 {
   let cur = DEFAULTS
   cur = withDefaults(cur, { memory: { recallLimit: 8 } })
-  cur = withDefaults(cur, { pool: { minAvailable: 4 } })
   cur = withDefaults(cur, { chat: { ownerOnlineWindowMinutes: 15 } })
   check('第一次改动还在', cur.memory.recallLimit === 8)
-  check('第二次改动还在', cur.pool.minAvailable === 4)
+  check('第二次改动还在（memory 保留）', cur.memory.recallLimit === 8)
   check('第三次改动还在', cur.chat.ownerOnlineWindowMinutes === 15)
   check('默认值没被抹掉', cur.memory.maxChars === DEFAULTS.memory.maxChars)
 }
@@ -135,11 +129,10 @@ console.log('=== 7. 异常输入不许把设置搞坏 ===')
   check('patch=null 时原样返回', a === DEFAULTS)
   const b = withDefaults(DEFAULTS, undefined)
   check('patch=undefined 时原样返回', b === DEFAULTS)
-  // 子对象传 null 时保留默认值而不是置空 —— 置空会让后续 settings().pool.enabled 直接崩。
   // 这是防御性行为，不是吞掉错误：恶意/损坏的写入不能把插件搞挂。
-  const c = withDefaults(DEFAULTS, { pool: null })
-  check('子对象传 null 时保留默认值（不置空、不崩）', c.pool !== null && c.pool.minAvailable === DEFAULTS.pool.minAvailable,
-    JSON.stringify(c.pool))
+  const c = withDefaults(DEFAULTS, { memory: null })
+  check('子对象传 null 时保留默认值（不置空、不崩）', c.memory !== null && c.memory.enabled === DEFAULTS.memory.enabled,
+    JSON.stringify(c.memory))
   const d = withDefaults(DEFAULTS, { memory: {} })
   check('空对象 patch 保留默认值', d.memory.recallLimit === DEFAULTS.memory.recallLimit)
   const e = withDefaults(DEFAULTS, { unknownField: 1 })

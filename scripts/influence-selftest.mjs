@@ -38,7 +38,7 @@ for (const key of ['sv:like', 'sv:comment-sent', 'chat:send', 'chat:reply', 'cha
   check(`映射表包含 ${key}`, src.includes(`'${key}'`))
 }
 // 免费模型池不应参与互相影响
-check('免费模型池不参与影响总线', !/source:\s*'pool'/.test(src.split('const influence')[1]?.slice(0, 6000) ?? ''))
+check('影响总线里没有免费的模型池来源（池已移除）', !/source:\s*'pool'/.test(src))
 
 console.log('')
 console.log('=== 2. weight=0 不许回推情绪（回归 bug）===')

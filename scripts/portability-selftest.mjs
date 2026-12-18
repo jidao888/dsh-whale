@@ -27,15 +27,13 @@ const check = (label, cond, detail) => {
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 
 console.log('=== 1. 宿主主逻辑不许有平台分支 ===')
-// 这些模块是纯逻辑：记忆、情绪、池、设置、存储、发现、适配器
+// 这些模块是纯逻辑：记忆、情绪、生活状态、设置、存储、聊天、短视频
 const portableModules = [
   'index.js',
   'src/memory.js',
-  'src/models.js',
   'src/persona.js',
+  'src/life.js',
   'src/store.js',
-  'src/discover.js',
-  'src/pool-adapter.js',
   'src/chat.js',
   'src/shortvideo.js',
 ]

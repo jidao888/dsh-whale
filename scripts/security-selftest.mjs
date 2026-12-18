@@ -40,11 +40,10 @@ console.log('=== 1. 路由注册不许降低鉴权 ===')
 console.log('')
 console.log('=== 2. 端点不返回敏感密钥 ===')
 {
-  // /state 里的 poolKeys 只报配没配，不回传 key；检查返回结构里没有 raw key 字段
-  check('poolKeys 只有 configured 字段（不回传 key）', /configured:\s*sourceHasKey/.test(src))
+  // 模型池已整个移除（不再往 DSH 注册 whale-pool，也没有 /pool 接口 / poolKeys）。
+  check('没有残留的 /pool 路由', !/route === '\/pool'/.test(src))
   check('没有把 apiKey 原文塞进返回值', !/apiKey:\s*source\./.test(src))
-  // 凭据解析只放内存 Map，不落盘
-  check('运行时 key 表是内存 Map（不落盘）', /const runtimeKeys = new Map\(\)/.test(fs.readFileSync(new URL('../src/discover.js', import.meta.url), 'utf8')))
+  check('没有注册任何 llm provider（whale-pool 已删）', !/registerAdapter\(/.test(src))
 }
 
 console.log('')
