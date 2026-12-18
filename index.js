@@ -191,6 +191,15 @@ export function apply(ctx, pluginConfig) {
   if (!stateStore.value.life || typeof stateStore.value.life !== 'object') {
     stateStore.value.life = createLifeState()
   }
+  // 模型池已整个移除（用户要求），把旧 state 里残留的 pool 数据清掉，别留一个死字段。
+  if (stateStore.value.pool !== undefined) {
+    delete stateStore.value.pool
+    if (stateStore.value.settings && stateStore.value.settings.pool !== undefined) {
+      delete stateStore.value.settings.pool
+    }
+    stateStore.schedule()
+    log('whale: 已移除废弃的 pool 状态（模型池功能已取消）')
+  }
 
   // 改名迁移：把「从没动过人格」的用户带到新默认名，但绝不覆盖用户自己写的人格。
   // 判据是逐字比对 —— 只有和某个历史默认一字不差才算"没改过"。
@@ -1519,6 +1528,8 @@ export function apply(ctx, pluginConfig) {
         dominantDrive: dominantDrive(emotion),
         mood: renderMood(emotion),
         life: renderLife(stateStore.value.life),
+        // 数字版生命状态，给设置页的 HUD 仪表盘用（困倦/饿/睡没睡）
+        lifeState: stateStore.value.life ?? null,
         memory: memory.stats(),
         mindTree: { total: stateStore.value.mindTree.nodes.length },
         learning: {

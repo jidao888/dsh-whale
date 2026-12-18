@@ -1,0 +1,210 @@
+/**
+ * 客户端渲染冒烟测试。
+ *
+ * 为什么要它：上一轮把 HUD 组件写在 makePage 外面、里面直接用了 t()，语法检查过了、
+ * 字典也对齐了，但真渲染时会 ReferenceError（t is not defined）——整页白屏。
+ * 所以这里用极简的假 React 把 client.js 真正「种」到一个假 window 里，调用
+ * 组件函数把每个页签都渲染一遍，任何抛错都算失败。
+ *
+ * 不需要浏览器、不联网。
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+const source = fs.readFileSync(path.join(ROOT, 'client.js'), 'utf8')
+
+let pass = 0
+let fail = 0
+const failures = []
+const check = (label, cond, detail) => {
+  if (cond) { pass += 1; console.log(`  PASS  ${label}`) }
+  else { fail += 1; failures.push(label); console.log(`  FAIL  ${label}${detail ? '  — ' + detail : ''}`) }
+}
+
+// ── 极简假 React：useState 给初值，useEffect 不跑，useCallback 原样返回 ──
+const hooks = { cursor: 0, values: [] }
+const FakeReact = {
+  createElement(type, props, ...children) {
+    return { type, props: props || {}, children: children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false) }
+  },
+  useState(initial) {
+    const i = hooks.cursor++
+    if (hooks.values.length <= i) hooks.values.push(typeof initial === 'function' ? initial() : initial)
+    return [hooks.values[i], (v) => { hooks.values[i] = v }]
+  },
+  useEffect() {},
+  useCallback(fn) { return fn },
+  useRef(v) { return { current: v } },
+  useMemo(fn) { return fn() },
+}
+
+// ── 假 window：接住插件工厂；假 fetch 返回 /state 等接口 ──
+let loadedFactory = null
+globalThis.window = {
+  __ModuleLoader__: {
+    load({ factory }) { loadedFactory = factory },
+  },
+  addEventListener() {},
+  location: { origin: 'http://127.0.0.1:1', pathname: '/', href: 'http://127.0.0.1:1' },
+  navigator: { userAgent: 'node' },
+}
+globalThis.document = { addEventListener() {}, querySelector() { return null }, head: { appendChild() {} }, createElement() { return {} } }
+
+// 真实的 /state 形状（按服务端返回补全）
+const fakeState = {
+  ok: true,
+  settings: {
+    enabled: true,
+    persona: '你是大肥鱼阿栖，一只住在电脑里的鲸鱼。',
+    freeApi: { enabled: true, inviteUrl: 'https://developer.amd.com.cn/register?invite=pp3kt4wwhk2s' },
+    memory: { enabled: true, recallLimit: 6, maxChars: 1400, backfill: true, maxSessions: 40 },
+    mood: { enabled: true }, learning: { enabled: true, maxPerTurn: 3 },
+    autonomy: { think: true, act: false, intervalSeconds: 900, maxPerHour: 2, minMotivation: 0.62 },
+    shortvideo: { enabled: true, defaultPlatform: 'douyin', platform: 'douyin', scrollPauseMs: 1200, maxScrollPerRun: 20, commentReply: false, dmEnabled: false, publishEnabled: false, makeEnabled: true, collectEnabled: true, shareEnabled: false, ownerName: '', videoOutDir: '', videoFontPath: '', chromePath: '', port: 9223 },
+    chat: { enabled: false, defaultPlatform: 'wechat', allowVoice: false, allowSticker: false, allowCall: false, seekOwner: false, ownerOnlineWindowMinutes: 5, allowVoice: false },
+    maintenance: { enabled: true }, learning2: {},
+  },
+  emotion: { emotions: { joy: 0.3, anger: 0.1, sorrow: 0.1, fear: 0.1, love: 0.1, disgust: 0.1, desire: 0.5 }, drives: { curiosity: 0.8, expression: 0.9, connection: 0.4, rest: 0.4, novelty: 0.8, control: 0.5 }, at: Date.now() },
+  emotionLabels: { joy: '喜', anger: '怒', sorrow: '哀', fear: '惧', love: '爱', disgust: '恶', desire: '欲' },
+  driveLabels: { curiosity: '求知', expression: '表达', connection: '亲近', rest: '休息', novelty: '新鲜', control: '掌控' },
+  emotions: ['joy', 'anger', 'sorrow', 'fear', 'love', 'disgust', 'desire'],
+  drives: ['curiosity', 'expression', 'connection', 'rest', 'novelty', 'control'],
+  dominantEmotion: 'desire', dominantDrive: 'expression',
+  mood: '此刻的情绪：欲 有一点、喜 有一点\n当下的念头：表达 很强，新鲜 很强，求知 很强',
+  life: '此刻：困倦 2/10 · 醒着 · 21:50',
+  lifeState: { sleepiness: 2.1, asleep: false, sleepSince: 0, wokeAt: 0, hunger: 2.2, lastAt: Date.now(), lastSleepAt: 0 },
+  memory: { chunks: 123, sessions: 5 },
+  mindTree: { total: 42 }, learning: { enabled: true, total: 7, lastAt: Date.now() },
+  influence: { total: 99, byKey: { mood: 12, memory: 4 }, last: null },
+  shortvideo: { enabled: true, defaultPlatform: 'douyin', platforms: ['douyin', 'bilibili'], openSessions: [] },
+  chat: {
+    enabled: false, defaultPlatform: 'wechat', platforms: ['wechat', 'qq'], openSessions: [],
+    capabilities: [
+      { platform: 'wechat', label: '微信', kind: 'desktop', text: false, voice: false, sticker: false, read: false, reply: false, seekOwner: false, moments: false },
+      { platform: 'qq', label: 'QQ', kind: 'desktop', text: true, voice: false, sticker: false, read: true, reply: true, seekOwner: true, moments: false },
+    ],
+  },
+  autonomy: { lastRunAt: 0, intents: [] },
+  maintenance: { at: Date.now(), actions: [], warnings: [], stats: {} },
+  dataDir: 'E:/DSH/whale',
+}
+
+globalThis.fetch = async (url) => {
+  const body = String(url).includes('/state') ? fakeState : { ok: true }
+  return { ok: true, status: 200, json: async () => body }
+}
+
+// ── 把 client.js 种进假 window ──
+const requireFn = (id) => {
+  if (id === 'react') return FakeReact
+  return {}
+}
+let plugin = null
+try {
+  const fn = new Function('window', 'document', 'fetch', source)
+  fn(globalThis.window, globalThis.document, globalThis.fetch)
+  plugin = loadedFactory(requireFn)
+} catch (error) {
+  console.log('加载 client.js 失败:', error && error.message)
+  process.exit(1)
+}
+
+check('client.js 能被加载并拿到 plugin', Boolean(plugin) && typeof plugin.apply === 'function')
+
+// ── 模拟 ctx.slots / ctx.locale / ctx.effect ──
+let registeredPage = null
+let localeZh = null
+const ctx = {
+  effect(fn) { try { return fn() } catch { return null } },
+  locale: {
+    register(ns, lang, dict) { if (lang === 'zh') localeZh = dict; return () => {} },
+    bind(ns) {
+      return (key) => (localeZh && localeZh[key] !== undefined ? localeZh[key] : key)
+    },
+  },
+  slots: {
+    inject(name, gen) { for (const _ of gen()) {} },
+    register(meta, Page) { registeredPage = Page; return () => {} },
+  },
+}
+try { plugin.apply(ctx) } catch (error) { console.log('apply 失败:', error && error.message) }
+check('apply 能注册 settings.section 页面', typeof registeredPage === 'function')
+
+// ── 渲染：先渲染「加载中」，再渲染真实 state，逐个页签点一遍 ──
+const Page = registeredPage
+let tree = null
+try {
+  hooks.cursor = 0
+  tree = Page()
+  check('首次渲染（loading 态）不抛错', Boolean(tree))
+} catch (error) {
+  check('首次渲染（loading 态）不抛错', false, String(error && error.stack || error).slice(0, 400))
+}
+
+// 把 useState 的第 0 个值（state）替换成 fakeState，再渲染
+try {
+  hooks.cursor = 0
+  hooks.values[0] = fakeState
+  tree = Page()
+  check('真实 state 渲染不抛错', Boolean(tree))
+} catch (error) {
+  check('真实 state 渲染不抛错', false, String(error && error.stack || error).slice(0, 600))
+}
+
+// 找到页签按钮，逐个把 tab 状态换成对应 key，再渲染整页
+const tabButtons = []
+const walk = (node) => {
+  if (!node || typeof node !== 'object') return
+  if (node.type === 'button' && node.props && typeof node.props.onClick === 'function' && Array.isArray(node.children)) {
+    const label = node.children.filter((c) => typeof c === 'string').join('')
+    if (label) tabButtons.push({ label, onClick: node.props.onClick })
+  }
+  for (const c of node.children || []) walk(c)
+}
+if (tree) walk(tree)
+check('能看到页签按钮（2 个以上）', tabButtons.length >= 2, `按钮 ${tabButtons.length} 个`)
+
+// 页签 state 是第 2 个 useState（index 1）
+const tabKeys = ['persona', 'mood', 'memory', 'auto', 'mind', 'sv', 'chat', 'learn', 'maint']
+let renderedTabs = 0
+for (const key of tabKeys) {
+  try {
+    hooks.cursor = 0
+    hooks.values[0] = fakeState
+    hooks.values[1] = key
+    const t = Page()
+    renderedTabs += 1
+    // 确认 HUD 的 gauge 渲染出来了（找「困倦」文字）
+    const flat = JSON.stringify(t, (k, v) => (typeof v === 'function' ? undefined : v))
+    if (key === 'persona') check('persona 页有「现在的状态」', flat.includes('现在的状态') || flat.includes('Current state'))
+  } catch (error) {
+    check(`tab=${key} 渲染不抛错`, false, String(error && error.stack || error).slice(0, 500))
+  }
+}
+check(`9 个页签都能渲染（${renderedTabs}/9）`, renderedTabs === tabKeys.length)
+
+// HUD 里应包含困倦/记忆等读数
+try {
+  hooks.cursor = 0
+  hooks.values[0] = fakeState
+  hooks.values[1] = 'persona'
+  const flat = JSON.stringify(Page(), (k, v) => (typeof v === 'function' ? undefined : v))
+  check('HUD 渲染了「困倦」', flat.includes('困倦'))
+  check('HUD 渲染了「记忆」', flat.includes('记忆'))
+  check('页面最上方有「免费模型 API 额度」', flat.includes('免费模型 API 额度'))
+  check('邀请链接在 href 里（带邀请码）', flat.includes('developer.amd.com.cn/register?invite=pp3kt4wwhk2s'))
+  check('页面上不单独显示邀请码（不出现裸的 invite 码文本节点）', !flat.includes('"pp3kt4wwhk2s"'))
+  check('有配置步骤（① 注册）', flat.includes('配置步骤'))
+} catch (error) {
+  check('HUD 读数渲染', false, String(error && error.message))
+}
+
+console.log('')
+if (fail > 0) {
+  console.log(`失败 ${fail} 项：`)
+  for (const f of failures) console.log('  - ' + f)
+  process.exit(1)
+}
+console.log(`通过 ${pass}，失败 0`)

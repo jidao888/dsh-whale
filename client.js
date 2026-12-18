@@ -45,6 +45,19 @@ window.__ModuleLoader__.load({
       tabPersona: '人格',
       tabMood: '情绪',
       tabMemory: '记忆',
+      cardTitle: '人物卡',
+      cardNow: '现在的状态',
+      hudTitle: '大肥鱼阿栖 · 状态',
+      hudNow: '现在',
+      hudAwake: '醒着',
+      hudAsleep: '正在睡',
+      hudEmotion: '情绪',
+      hudDrive: '驱动',
+      hudSleepy: '困倦',
+      hudMemory: '记忆',
+      hudMind: '思维树',
+      hudInfluence: '影响',
+      hudLearned: '学到',
       amdInviteShort: '免费模型 API 额度',
       amdInviteBody: '配置步骤：① 点上面的链接注册，申请到 API Key；② 打开 DSH 的「模型」设置页；③ 点「添加提供商」，填该 API 的地址（Base URL），粘贴 API Key，保存；④ 在聊天框的模型选择里选它。',
       amdInviteLink: '去申请 →',
@@ -186,6 +199,19 @@ window.__ModuleLoader__.load({
       tabPersona: 'Persona',
       tabMood: 'Emotions',
       tabMemory: 'Memory',
+      cardTitle: 'Persona card',
+      cardNow: 'Current state',
+      hudTitle: 'Whale · Status',
+      hudNow: 'Now',
+      hudAwake: 'Awake',
+      hudAsleep: 'Asleep',
+      hudEmotion: 'Emotion',
+      hudDrive: 'Drive',
+      hudSleepy: 'Sleepiness',
+      hudMemory: 'Memory',
+      hudMind: 'Mind tree',
+      hudInfluence: 'Influence',
+      hudLearned: 'Learned',
       amdInviteShort: 'Free model API quota',
       amdInviteBody: 'Steps: 1) open the link above, sign up, and get your API Key. 2) Open DSH \"Models\" settings. 3) Click \"Add provider\", fill in the Base URL, paste the API Key, and save. 4) Pick it in the chat model selector.',
       amdInviteLink: 'Apply →',
@@ -343,54 +369,74 @@ window.__ModuleLoader__.load({
       return body
     }
 
+    // ── 视觉主题：深空·科幻 HUD（参考用户发的大肥鱼拟人化 UI：流浪地球面板） ──
+    // 只写「总是好看」的颜色与等宽数字，不依赖外部资源、不加载字体/图片。
+    const THEME = {
+      accent: '#5ad1ff',
+      accentSoft: 'rgba(90, 209, 255, 0.16)',
+      accentLine: 'rgba(90, 209, 255, 0.45)',
+      bg: 'linear-gradient(160deg, #0b1220 0%, #0e1a2b 55%, #0a1420 100%)',
+      panel: 'rgba(16, 30, 48, 0.86)',
+      panelAlt: 'rgba(20, 38, 60, 0.7)',
+      ink: '#e8f4ff',
+      inkDim: 'rgba(200, 226, 250, 0.66)',
+      line: 'rgba(90, 209, 255, 0.18)',
+      warn: '#ffb454',
+      danger: '#ff6b6b',
+    }
+
     const C = {
-      card: { background: 'var(--dsw-alias-bg-layer-1)', border: '1px solid var(--dsw-alias-border-l1)', borderRadius: 10, padding: 14, marginBottom: 12 },
-      title: { fontSize: 16, fontWeight: 600, color: 'var(--dsw-alias-label-primary)', margin: 0 },
-      sub: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', margin: '4px 0 0' },
-      hint: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', margin: '0 0 10px', lineHeight: 1.5 },
-      label: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', marginBottom: 4, display: 'block' },
+      shell: {
+        background: THEME.bg, color: THEME.ink, borderRadius: 16, padding: '18px 18px 22px',
+        border: `1px solid ${THEME.line}`, position: 'relative', overflow: 'hidden',
+        boxShadow: 'inset 0 0 60px rgba(90,209,255,0.05), 0 10px 30px rgba(0,0,0,0.35)',
+      },
+      card: { background: THEME.panel, border: `1px solid ${THEME.line}`, borderRadius: 12, padding: '14px 16px', marginBottom: 12 },
+      title: { fontSize: 18, fontWeight: 700, letterSpacing: '0.04em', color: THEME.ink, margin: 0 },
+      sub: { fontSize: 12, color: THEME.inkDim, margin: '4px 0 0', letterSpacing: '0.02em' },
+      hint: { fontSize: 12, color: THEME.inkDim, margin: '0 0 10px', lineHeight: 1.6 },
+      label: { fontSize: 12, color: THEME.inkDim, marginBottom: 4, display: 'block' },
       row: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' },
       input: {
-        flex: '1 1 200px', minWidth: 0, padding: '6px 8px', fontSize: 13, borderRadius: 6,
-        border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-base)',
-        color: 'var(--dsw-alias-label-primary)', outline: 'none',
+        flex: '1 1 200px', minWidth: 0, padding: '7px 10px', fontSize: 13, borderRadius: 8,
+        border: `1px solid ${THEME.line}`, background: 'rgba(8,16,28,0.85)',
+        color: THEME.ink, outline: 'none',
       },
       textarea: {
-        width: '100%', boxSizing: 'border-box', minHeight: 110, padding: '8px 10px', fontSize: 13,
-        lineHeight: 1.6, borderRadius: 6, border: '1px solid var(--dsw-alias-border-l1)',
-        background: 'var(--dsw-alias-bg-base)', color: 'var(--dsw-alias-label-primary)',
+        width: '100%', boxSizing: 'border-box', minHeight: 110, padding: '9px 11px', fontSize: 13,
+        lineHeight: 1.6, borderRadius: 8, border: `1px solid ${THEME.line}`,
+        background: 'rgba(8,16,28,0.85)', color: THEME.ink,
         resize: 'vertical', outline: 'none', fontFamily: 'inherit',
       },
       button: {
-        padding: '6px 12px', fontSize: 13, borderRadius: 6, cursor: 'pointer',
-        border: '1px solid var(--dsw-alias-border-l2)', background: 'var(--dsw-alias-bg-layer-2)',
-        color: 'var(--dsw-alias-label-primary)',
+        padding: '6px 12px', fontSize: 13, borderRadius: 8, cursor: 'pointer',
+        border: `1px solid ${THEME.accentLine}`, background: THEME.accentSoft,
+        color: THEME.ink,
       },
       buttonPrimary: {
-        padding: '6px 12px', fontSize: 13, borderRadius: 6, cursor: 'pointer', border: 'none',
-        background: 'var(--dsw-alias-brand-primary)', color: '#fff',
+        padding: '6px 12px', fontSize: 13, borderRadius: 8, cursor: 'pointer', border: 'none',
+        background: 'linear-gradient(135deg, #1d8fd6, #5ad1ff)', color: '#06131f', fontWeight: 600,
       },
-      tabs: { display: 'flex', gap: 4, marginBottom: 12, flexWrap: 'wrap' },
+      tabs: { display: 'flex', gap: 6, marginBottom: 12, flexWrap: 'wrap' },
       tab: {
-        padding: '5px 10px', fontSize: 13, borderRadius: 6, cursor: 'pointer',
-        border: '1px solid var(--dsw-alias-border-l1)', background: 'transparent',
-        color: 'var(--dsw-alias-label-secondary)',
+        padding: '6px 12px', fontSize: 13, borderRadius: 999, cursor: 'pointer',
+        border: `1px solid ${THEME.line}`, background: 'transparent', color: THEME.inkDim,
       },
       tabActive: {
-        padding: '5px 10px', fontSize: 13, borderRadius: 6, cursor: 'pointer',
-        border: '1px solid var(--dsw-alias-brand-primary)', background: 'var(--dsw-alias-bg-layer-2)',
-        color: 'var(--dsw-alias-label-primary)',
+        padding: '6px 12px', fontSize: 13, borderRadius: 999, cursor: 'pointer',
+        border: `1px solid ${THEME.accent}`, background: THEME.accentSoft,
+        color: THEME.ink, fontWeight: 600, boxShadow: `0 0 14px ${THEME.accentSoft}`,
       },
       list: { display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 },
       item: {
-        padding: '8px 10px', fontSize: 12, lineHeight: 1.5, borderRadius: 6,
-        border: '1px solid var(--dsw-alias-border-l1)', background: 'var(--dsw-alias-bg-base)',
-        color: 'var(--dsw-alias-label-primary)', wordBreak: 'break-word',
+        padding: '8px 10px', fontSize: 12, lineHeight: 1.5, borderRadius: 8,
+        border: `1px solid ${THEME.line}`, background: 'rgba(8,16,28,0.6)',
+        color: THEME.ink, wordBreak: 'break-word',
       },
-      stat: { display: 'inline-block', marginRight: 16, fontSize: 12, color: 'var(--dsw-alias-label-secondary)' },
-      statValue: { color: 'var(--dsw-alias-label-primary)', fontWeight: 600 },
-      error: { fontSize: 12, color: 'var(--dsw-alias-state-error-primary)', marginTop: 6 },
-      ok: { fontSize: 12, color: 'var(--dsw-alias-state-success-primary)', marginTop: 6 },
+      stat: { display: 'inline-block', marginRight: 16, fontSize: 12, color: THEME.inkDim },
+      statValue: { color: THEME.ink, fontWeight: 600, fontVariantNumeric: 'tabular-nums' },
+      error: { fontSize: 12, color: THEME.danger, marginTop: 6 },
+      ok: { fontSize: 12, color: THEME.accent, marginTop: 6 },
     }
 
     function Card(props) {
@@ -444,6 +490,78 @@ window.__ModuleLoader__.load({
           if (props.onChange && raw !== '') props.onChange(Number(raw))
         },
       })
+    }
+
+    /** 环形/条形 HUD 读数：一个名字 + 0..1 值 + 一行说明。 */
+    function Gauge(props) {
+      const value = Math.max(0, Math.min(1, Number(props.value) || 0))
+      const pct = Math.round(value * 100)
+      const color = props.color || THEME.accent
+      return h('div', { style: { minWidth: 118, flex: '1 1 118px' } },
+        h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 4 } },
+          h('span', { style: { color: THEME.inkDim } }, props.label),
+          h('span', { style: { color, fontVariantNumeric: 'tabular-nums', fontWeight: 600 } }, `${pct}%`),
+        ),
+        h('div', { style: { height: 6, borderRadius: 3, background: 'rgba(90,209,255,0.12)', overflow: 'hidden' } },
+          h('div', { style: { width: `${pct}%`, height: '100%', borderRadius: 3, background: color, boxShadow: `0 0 8px ${color}` } }),
+        ),
+      )
+    }
+
+    /**
+     * 鲸鱼状态 HUD（参考「流浪地球」面板）：
+     * 情绪 / 驱动 / 困倦（生命状态） / 记忆块数 / 影响计数。
+     * 全是 /state 里已有的真实数据，不编数。
+     */
+    function WhaleHud(props) {
+      const s = props.state
+      const t = props.t
+      if (!s) return null
+      const emo = (s.emotion && s.emotion.emotions) || {}
+      const drv = (s.emotion && s.emotion.drives) || {}
+      const life = s.lifeState || {}
+      const birthday = s.emotion && s.emotion.at ? new Date(s.emotion.at) : new Date()
+      const topEmotions = Object.keys(emo)
+        .map((k) => ({ key: k, label: (s.emotionLabels && s.emotionLabels[k]) || k, v: Number(emo[k]) || 0 }))
+        .sort((a, b) => b.v - a.v).slice(0, 3)
+      const topDrives = Object.keys(drv)
+        .map((k) => ({ key: k, label: (s.driveLabels && s.driveLabels[k]) || k, v: Number(drv[k]) || 0 }))
+        .sort((a, b) => b.v - a.v).slice(0, 3)
+      const sleepy = Number(life.sleepiness) || 0
+      const sleepyColor = sleepy >= 7 ? THEME.warn : THEME.accent
+      const mem = s.memory || {}
+      return h('div', {
+        style: {
+          marginBottom: 12, padding: '14px 16px', borderRadius: 14,
+          border: `1px solid ${THEME.accentLine}`,
+          background: 'radial-gradient(circle at 12% 0%, rgba(90,209,255,0.16), rgba(8,16,28,0.7) 60%)',
+        },
+      },
+        // 第一行：名字 + 一句话状态
+        h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8, marginBottom: 10 } },
+          h('div', { style: { fontSize: 15, fontWeight: 700, letterSpacing: '0.06em' } }, t('hudTitle')),
+          h('div', { style: { fontSize: 12, color: THEME.inkDim, fontVariantNumeric: 'tabular-nums' } },
+            `${t('hudNow')} ${String(birthday.getHours()).padStart(2, '0')}:${String(birthday.getMinutes()).padStart(2, '0')}  ·  ${life.asleep ? t('hudAsleep') : t('hudAwake')}`),
+        ),
+        // 情绪 & 驱动 & 困倦 & 记忆 四条 gauge
+        h('div', { style: { display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 10 } },
+          h(Gauge, { label: `${t('hudEmotion')} · ${topEmotions[0] ? topEmotions[0].label : '-'}`, value: topEmotions[0] ? topEmotions[0].v : 0 }),
+          h(Gauge, { label: `${t('hudDrive')} · ${topDrives[0] ? topDrives[0].label : '-'}`, value: topDrives[0] ? topDrives[0].v : 0 }),
+          h(Gauge, { label: t('hudSleepy'), value: sleepy / 10, color: sleepyColor }),
+          h(Gauge, { label: t('hudMemory'), value: Math.min(1, (Number(mem.chunks) || 0) / 20000) }),
+        ),
+        // 第二行：数字读数（等宽）+ 情绪/驱动 chips
+        h('div', { style: { display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 12, color: THEME.inkDim, fontVariantNumeric: 'tabular-nums' } },
+          h('span', {}, `${t('hudMemory')} ${Number(mem.chunks) || 0}`),
+          h('span', {}, `${t('hudMind')} ${(s.mindTree && s.mindTree.total) || 0}`),
+          h('span', {}, `${t('hudInfluence')} ${(s.influence && s.influence.total) || 0}`),
+          h('span', {}, `${t('hudLearned')} ${(s.learning && s.learning.total) || 0}`),
+        ),
+        h('div', { style: { marginTop: 8, display: 'flex', gap: 6, flexWrap: 'wrap' } },
+          topEmotions.map((e) => h('span', { key: 'e-' + e.key, style: { fontSize: 11, padding: '2px 8px', borderRadius: 999, background: THEME.accentSoft, border: `1px solid ${THEME.line}` } }, `${e.label} ${(e.v * 100).toFixed(0)}`)),
+          topDrives.map((d) => h('span', { key: 'd-' + d.key, style: { fontSize: 11, padding: '2px 8px', borderRadius: 999, background: 'rgba(90,209,255,0.06)', border: `1px solid ${THEME.line}`, color: THEME.inkDim } }, `${d.label} ${(d.v * 100).toFixed(0)}`)),
+        ),
+      )
     }
 
     function makePage(rt) {
@@ -558,7 +676,18 @@ window.__ModuleLoader__.load({
         let body = null
 
         if (tab === 'persona') {
+          // 「人物卡」：身份（人格文本）+ 当前状态（困倦/醒着 → 来自 life）+ 相关计数。
+          // 参考用户给的人物卡（AstrBot 初初·人物卡：困倦 7/10 · 正在睡 · 07:00）。
+          const lifeNow = state.lifeState || {}
+          const lifeLine = state.life || ''
           body = h(Card, {},
+            h('div', { style: { fontSize: 14, fontWeight: 700, marginBottom: 6, letterSpacing: '0.04em' } }, t('cardTitle')),
+            h('div', { style: { ...C.item, marginBottom: 10 } },
+              h('div', { style: { fontSize: 12, color: THEME.inkDim, marginBottom: 4 } }, t('cardNow')),
+              h('div', { style: { fontSize: 14, letterSpacing: '0.02em' } }, lifeLine || `${t('hudSleepy')} ${Math.round(Number(lifeNow.sleepiness) || 0)}/10`),
+              h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
+                `${t('hudMemory')} ${(state.memory && state.memory.chunks) || 0}  ·  ${t('hudMind')} ${(state.mindTree && state.mindTree.total) || 0}  ·  ${t('hudLearned')} ${(state.learning && state.learning.total) || 0}`),
+            ),
             h('p', { style: C.hint }, t('personaHint')),
             h('textarea', {
               style: C.textarea,
@@ -1357,25 +1486,33 @@ window.__ModuleLoader__.load({
         const inviteBanner = h('div', {
           style: {
             margin: '12px 0', padding: '16px 18px', borderRadius: 12,
-            border: '2px solid var(--dsw-alias-brand-primary)',
-            background: 'var(--dsw-alias-bg-layer-2)',
+            border: `1px solid ${THEME.accentLine}`,
+            background: 'linear-gradient(135deg, rgba(90,209,255,0.14), rgba(8,16,28,0.6))',
+            boxShadow: `0 0 24px ${THEME.accentSoft}`,
           },
         },
-          h('div', { style: { fontSize: 16, fontWeight: 700, marginBottom: 8 } }, t('amdInviteShort')),
+          h('div', { style: { fontSize: 16, fontWeight: 700, marginBottom: 8, letterSpacing: '0.04em' } }, t('amdInviteShort')),
           h('div', { style: { marginBottom: 10 } },
             h('a', {
               href: inviteUrl, target: '_blank', rel: 'noopener noreferrer',
               style: {
-                display: 'inline-block', fontSize: 15, fontWeight: 600, padding: '9px 18px',
-                borderRadius: 8, background: 'var(--dsw-alias-brand-primary)', color: '#fff',
-                textDecoration: 'none',
+                display: 'inline-block', fontSize: 15, fontWeight: 700, padding: '10px 20px',
+                borderRadius: 10, background: 'linear-gradient(135deg, #1d8fd6, #5ad1ff)', color: '#06131f',
+                textDecoration: 'none', boxShadow: `0 0 18px ${THEME.accentSoft}`,
               },
             }, t('amdInviteLink')),
           ),
-          h('div', { style: { fontSize: 13, lineHeight: 1.75 } }, t('amdInviteBody')),
+          h('div', { style: { fontSize: 13, lineHeight: 1.75, color: THEME.inkDim } }, t('amdInviteBody')),
         )
 
-        return h('div', { style: { padding: '4px 2px' } }, header, inviteBanner, tabBar, body)
+        // 深空科幻 HUD 外壳：顶部标题 → 鲸鱼状态仪表盘 → 免费额度邀请 → 页签 → 当前页
+        return h('div', { style: C.shell },
+          header,
+          h(WhaleHud, { state, t }),
+          inviteBanner,
+          tabBar,
+          body,
+        )
       }
     }
 

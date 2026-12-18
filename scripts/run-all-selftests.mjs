@@ -17,6 +17,7 @@ const dir = path.dirname(fileURLToPath(import.meta.url))
 // 顺序：纯模块 → 集成 → 真联网（最后跑，避免限流互相影响）
 const order = [
   'life-selftest.mjs',
+  'render-selftest.mjs',
   'settings-selftest.mjs',
   'portability-selftest.mjs',
   'learn-selftest.mjs',
