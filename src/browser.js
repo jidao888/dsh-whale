@@ -488,6 +488,19 @@ export class Page {
     return result.result?.value
   }
 
+  /**
+   * 发一条原始 CDP 命令。
+   *
+   * 为什么需要：判断登录态最可靠的证据是登录 Cookie（sessionid/sid_tt…），
+   * 但它们通常是 httpOnly —— `document.cookie` 读不到，只能走 Network.getCookies。
+   * 之前只靠 DOM 选择器，抖音头像其实是 `<span class="semi-avatar">`，
+   * 而选择器写的是 `img[class*="avatar"]` → 明明登录着却判成未登录。
+   */
+  async cdp(method, params = {}, timeoutMs = 15000) {
+    await this.attach()
+    return this.socket.send(method, params, timeoutMs)
+  }
+
   /** 轮询一段表达式直到它为真，返回那个值。 */
   async waitFor(expression, { timeoutMs = 15000, intervalMs = 300 } = {}) {
     const deadline = Date.now() + timeoutMs
@@ -549,8 +562,30 @@ export class Page {
 
   /** 滚轮滚动：deltaY 为正是往下。 */
   async scroll(deltaY, { smooth = true, settleMs = 900 } = {}) {
+    // 实测 2026-12-18：抖音推荐流整页不可滚（scrollHeight == innerHeight），
+    // 内容在一个 overflow-y:auto 的 DIV 里。只做 window.scrollBy 的话，
+    // 「刷」永远停在同一视频（seen 里 3 次同一个标题）。所以：页面不可滚时
+    // 退而找视口内面积最大的可滚动容器，滚它。
     await this.eval(
-      `(() => { window.scrollBy({ top: ${Number(deltaY)}, behavior: ${smooth ? "'smooth'" : "'auto'"} }); return true })()`,
+      `(() => {
+         const delta = ${Number(deltaY)};
+         const behavior = ${smooth ? "'smooth'" : "'auto'"};
+         const pageScrollable = document.documentElement.scrollHeight > window.innerHeight + 20;
+         if (pageScrollable) { window.scrollBy({ top: delta, behavior }); return 'window'; }
+         const candidates = [...document.querySelectorAll('div, main, section, ul')].filter((el) => {
+           const style = getComputedStyle(el);
+           return /auto|scroll/.test(style.overflowY) && el.scrollHeight > el.clientHeight + 50;
+         });
+         let best = null;
+         let bestArea = 0;
+         for (const el of candidates) {
+           const rect = el.getBoundingClientRect();
+           const area = Math.max(0, rect.width) * Math.max(0, rect.height);
+           if (area > bestArea) { bestArea = area; best = el; }
+         }
+         if (best) { best.scrollBy({ top: delta, behavior }); return 'container'; }
+         return 'none';
+       })()`,
     )
     await sleep(settleMs)
   }

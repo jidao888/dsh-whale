@@ -11,6 +11,35 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.5.0] — 2026-12-18
+
+### 抖音已登录路径打通（用户说「抖音我早就登录好了」—— 查出是我检测写错了）
+
+用户反馈抖音一直登录着，却一直报未登录。查 CDP 发现页面 Cookie 里有
+`sessionid` / `sessionid_ss` / `sid_tt` / `uid_tt` / `passport_auth_status`，
+DOM 里有 10 个头像节点、正文 0 次「登录」二字 —— **是真登录着，检测写错了**。
+
+- **登录检测**：新增 `Page.cdp()`；`checkLogin` 改用 `Network.getCookies` 读登录 Cookie
+  （httpOnly，走不了 document.cookie）作主判据，DOM 作兜底。旧选择器
+  `img[class*="avatar"]` 命中 0 个——抖音头像是 `<span class="semi-avatar">`
+- **抖音 feed URL**：`?recommend=1` 缺 `from_nav=1` 会被重定向到 /jingxuan 精选页
+  （视频 src 空、无 video-desc）；补上 `&from_nav=1` 才进真正的推荐流
+- **作者选择器**：真实是 `data-e2e="feed-video-nickname"`，旧写法命中 0 个（标题读到了、作者永远空）
+- **评论**：抖音评论在侧栏，必须先点「评论」图标（`feed-comment-icon`）才渲染 ——
+  新增 `commentEntry` 自动点开。实测读到 5 条真实评论
+- **点赞/收藏激活态**：抖音用 `data-e2e-state`（已赞=`video-player-is-digged`，未收藏=`video-player-no-collect`），
+  没有 aria-pressed/.active —— 之前「点了却报未生效」。实测点赞 `ok:true, verified:true`、收藏 `ok:true, collected:true`
+- **「刷」**：推荐流整页不可滚、内容容器也只有 1 条视频高（滚到底还是同一条）→
+  改用 `video-switch-next-arrow`「下一个」按钮。实测 scroll 3 次返回 3 个**不同**标题；
+  同一标题重复不重复记（`seen` 去重）
+- **page.scroll**：页面不可滚时自动找视口内最大的可滚动容器滚它（通用改进）
+- `sv-selftest` 加 I5/I6 断言（cookie 判登录 / cookie 读失败不能当已登录）
+
+**实测结果（抖音，已登录）**：open→读到标题作者（「第1集：人类消失后，大肥鱼还在等」/@奶糕兽）、
+scroll 3 次→3 个不同视频、comments→5 条真实评论、like→`ok:true,verified:true`、
+collect→`ok:true,collected:true`。
+
+全套 14 个自测脚本通过。
 ## [0.4.9] — 2026-12-18
 
 ### 界面：模型池列表显示「冷却中」

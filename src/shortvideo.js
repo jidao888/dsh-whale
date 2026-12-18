@@ -23,20 +23,40 @@ export const PLATFORMS = {
   douyin: {
     label: '抖音',
     home: 'https://www.douyin.com/',
-    feed: 'https://www.douyin.com/?recommend=1',
+    // 实测 2026-12-18（已登录）：少了 from_nav=1 会被重定向到 /jingxuan（精选页，
+    // 视频 src 为空、没有 video-desc 节点）。带 from_nav=1 才进真正的推荐流，
+    // 那里 video readyState=4、[data-e2e="video-desc"] 能读到标题。
+    feed: 'https://www.douyin.com/?recommend=1&from_nav=1',
+    // 登录 Cookie（httpOnly，只能走 CDP Network.getCookies 读）。
+    // 实测 2026-12-18：用户已登录时页面有 sessionid/sessionid_ss/sid_tt/uid_tt/passport_auth_status，
+    // 头像元素是 <span class="semi-avatar">，不是 img —— 只靠 DOM 选择器会误判成未登录。
+    loginCookies: ['sessionid', 'sessionid_ss', 'sid_tt'],
     // 视频卡片容器
     card: '[data-e2e="recommend-list-item-container"], li[data-e2e="scroll-list-item"]',
-    // 播放页里"下一个"用滚轮，不用按钮
+    // 实测 2026-12-18：推荐流不是整页滚动，内容在一个 overflow:scroll 的容器里，
+    // 但那个容器只有 1 条视频高（scrollHeight 1630 / clientHeight 689，滚到底 941
+    // 还是同一条）。真正切到下一条视频的是「下一个」箭头按钮。
     nextScroll: 900,
+    nextButton: '[data-e2e="video-switch-next-arrow"]',
     title: '[data-e2e="video-desc"], h1',
-    author: '[data-e2e="video-author-name"], .author-name',
+    // 实测 2026-12-18（登录态推荐流）：作者节点的 data-e2e 是 feed-video-nickname，
+    // 之前写的 video-author-name / .author-name 命中 0 个 → 标题读到了、作者永远为空。
+    author: '[data-e2e="feed-video-nickname"], [data-e2e="video-author-name"], .author-name',
     likeButton: '[data-e2e="video-player-digg"], [data-e2e="like-icon"]',
+    // 抖音用 data-e2e-state 表示激活态（实测：已赞 = video-player-is-digged，
+    // 未收藏 = video-player-no-collect）。没有 aria-pressed，也没有 .active 类。
+    likeActiveStates: ['video-player-is-digged'],
+    collectActiveStates: ['video-player-is-collected'],
+    // 实测 2026-12-18（登录态）：抖音的评论在一个侧栏里，必须先点「评论」图标才会渲染。
+    // 不点的话页面上没有任何 comment-item —— 之前 readComments 只滚动、永远读到 0 条。
+    commentEntry: '[data-e2e="feed-comment-icon"], [data-e2e="comment-icon"]',
     commentList: '[data-e2e="comment-list"] [data-e2e="comment-item"], .comment-item',
     commentText: '[data-e2e="comment-content"], .comment-content',
     commentInput: '[data-e2e="comment-input"] textarea, .public-DraftEditor-content, textarea[placeholder*="善"]',
     commentSubmit: '[data-e2e="comment-publish"]',
     commentSubmitText: '发送',
-    followButton: '[data-e2e="video-player-follow"]',
+    // 实测推荐流上关注按钮是 feed-follow-icon（video-player-follow 未命中）
+    followButton: '[data-e2e="feed-follow-icon"], [data-e2e="video-player-follow"]',
     followButtonText: '关注',
     dmEntry: '[data-e2e="video-player-message"]',
     dmEntryText: '私信',
@@ -70,6 +90,8 @@ export const PLATFORMS = {
     label: '头条',
     home: 'https://www.toutiao.com/',
     feed: 'https://www.toutiao.com/?wid=0',
+    // 头条与抖音同属字节，登录 Cookie 同名（未实测，按同族推断）
+    loginCookies: ['sessionid', 'sessionid_ss', 'sid_tt'],
     card: '.feed-card-wrapper, .video-card',
     nextScroll: 800,
     title: 'h1.article-title, .video-title',
@@ -111,6 +133,8 @@ export const PLATFORMS = {
   bilibili: {
     label: 'B站',
     home: 'https://www.bilibili.com/',
+    // B站登录态 Cookie（SESSDATA 是主会话，DedeUserID 是用户 id）
+    loginCookies: ['SESSDATA', 'DedeUserID'],
     // 实测 2026-12-18：video/online.html 会重定向回首页；首页本身就有
     // 21 个 .bili-video-card 卡片和 20 个视频链接，未登录也能看。
     // feed 直接用首页（点进去的视频详情页能读到 h1 标题）。
@@ -163,6 +187,26 @@ function jitter(baseMs, spreadMs = 0.5) {
   const low = baseMs * (1 - spreadMs / 2)
   const high = baseMs * (1 + spreadMs / 2)
   return Math.round(low + Math.random() * (high - low))
+}
+
+/**
+ * 生成「这个按钮现在是不是已激活」的页面内表达式。
+ *
+ * 各平台标记方式不同：有的用 aria-pressed，有的加 .active 类，
+ * 抖音用的是 data-e2e-state 的值（实测：已赞 = 'video-player-is-digged'，
+ * 未收藏 = 'video-player-no-collect'）。只认 aria-pressed/.active 会导致
+ * 明明点成功了却回读不到、报「未生效」—— 点赞踩过这个坑。
+ */
+function pressedExpr(varName, activeStates) {
+  const parts = [
+    `${varName}.getAttribute('aria-pressed') === 'true'`,
+    `${varName}.classList.contains('active')`,
+    `${varName}.classList.contains('liked')`,
+  ]
+  if (Array.isArray(activeStates) && activeStates.length > 0) {
+    parts.push(`${JSON.stringify(activeStates)}.includes(${varName}.getAttribute('data-e2e-state'))`)
+  }
+  return `(${parts.join(' || ')})`
 }
 
 /**
@@ -328,13 +372,27 @@ export class PlatformSession {
   async scroll(count = 5) {
     const seen = []
     for (let index = 0; index < count; index++) {
-      await this.page.scroll(this.spec.nextScroll, { settleMs: jitter(1200, 0.5) })
+      // 有「下一个」按钮的平台（抖音推荐流）就点按钮切视频 —— 那个页面整页不可滚，
+      // 内容容器的滚动条也只够放一条视频，滚不动下一条。
+      let switched = false
+      if (this.spec.nextButton) {
+        switched = await this.page
+          .eval(`(() => { const b = document.querySelector(${JSON.stringify(this.spec.nextButton)}); if (!b) return false; b.click(); return true })()`)
+          .catch(() => false)
+      }
+      if (!switched) {
+        await this.page.scroll(this.spec.nextScroll, { settleMs: jitter(1200, 0.5) })
+      } else {
+        await delay(jitter(1200, 0.4))
+      }
       // 先试详情页标题（current），读不到再试列表页的卡片标题（listTitle）。
       // 实测 2026-12-18：B站首页是卡片列表，h1 根本不存在 —— 不试 listTitle
       // 的话 scroll 在首页永远 seen:[]（之前就是这样）。
       const sample = await this.current()
       if (sample.title) {
-        seen.push(sample.title)
+        // 同一条视频重复出现时不要记多次 —— 之前「刷 3 次」返回 3 个一模一样的标题，
+        // 看着像刷到了 3 条，其实一直停在同一条。只记变化。
+        if (seen[seen.length - 1] !== sample.title) seen.push(sample.title)
       } else if (this.spec.listTitle) {
         // 取还没见过的新标题（每次滚动新卡片会露出来）—— 取第一个没见过的
         const list = await this.page.texts(this.spec.listTitle, 50).catch(() => [])
@@ -360,6 +418,20 @@ export class PlatformSession {
     // querySelector(commentList) 拿不到元素，scrollIntoView 无从下手。
     // 所以：找不到评论元素就滚页面本身（window.scrollTo 到底部）触发加载。
     const sel = JSON.stringify(this.spec.commentList)
+    // 有的平台评论在侧栏里，要先点「评论」图标才渲染（抖音）。
+    // 已经能拿到 comment-item 就不用再点，避免把面板点关。
+    const entry = this.spec.commentEntry
+    if (entry) {
+      const already = await this.page
+        .eval(`(() => document.querySelectorAll(${sel}).length > 0)()`)
+        .catch(() => false)
+      if (already !== true) {
+        await this.page
+          .eval(`(() => { const el = document.querySelector(${JSON.stringify(entry)}); if (!el) return false; el.click(); return true })()`)
+          .catch(() => {})
+        await delay(jitter(2000, 0.4))
+      }
+    }
     await this.page.eval(
       `(() => {
          const el = document.querySelector(${sel});
@@ -428,8 +500,7 @@ export class PlatformSession {
         `(() => {
            const el = document.querySelector(${JSON.stringify(this.spec.likeButton)});
            if (!el) return 'missing';
-           const pressed = el.getAttribute('aria-pressed') === 'true'
-             || el.classList.contains('active') || el.classList.contains('liked');
+           const pressed = ${pressedExpr('el', this.spec.likeActiveStates)};
            if (pressed) return 'already';
            el.click();
            return 'clicked';
@@ -442,13 +513,12 @@ export class PlatformSession {
       if (state === 'already') {
         return { ok: true, state, verified: true }
       }
-      // 回读：点完之后 aria-pressed/class 真的变了才算点赞成功（与 collect 同样做法）
+      // 回读：点完之后按钮真的进入「已赞」态才算成功（按平台激活标记判断）
       const verified = await this.page.eval(
         `(() => {
            const el = document.querySelector(${JSON.stringify(this.spec.likeButton)});
            if (!el) return false;
-           return el.getAttribute('aria-pressed') === 'true'
-             || el.classList.contains('active') || el.classList.contains('liked');
+           return ${pressedExpr('el', this.spec.likeActiveStates)};
          })()`,
       ).catch(() => false)
       if (!verified) {
@@ -658,7 +728,9 @@ export class PlatformSession {
            }
            if (!el) return { state: 'missing' };
            const cls = ${JSON.stringify(this.spec.collectActiveClass || 'active')};
-           const before = el.className.includes(cls) || (el.getAttribute('aria-pressed') === 'true');
+           const activeStates = ${JSON.stringify(this.spec.collectActiveStates ?? [])};
+           const before = el.className.includes(cls) || (el.getAttribute('aria-pressed') === 'true')
+             || activeStates.includes(el.getAttribute('data-e2e-state'));
            if (before) return { state: 'already' };
            el.click();
            return { state: 'clicked' };
@@ -682,7 +754,8 @@ export class PlatformSession {
            }
            if (!el) return false;
            return el.className.includes(cls) || el.getAttribute('aria-pressed') === 'true'
-             || (el.innerText || '').includes('已收藏');
+             || (el.innerText || '').includes('已收藏')
+             || ${JSON.stringify(this.spec.collectActiveStates ?? [])}.includes(el.getAttribute('data-e2e-state'));
          })()`,
       ).catch(() => false)
       return {
@@ -933,10 +1006,35 @@ export class PlatformSession {
    *   而是平台行为。所以这些动作在未登录时会如实报错，不假装刷到了内容。
    */
   async checkLogin() {
+    // 判据一（最强）：登录 Cookie。sessionid / sid_tt / SESSDATA 这类是 httpOnly，
+    // document.cookie 读不到，只能走 CDP Network.getCookies。
+    // 实测 2026-12-18：用户已登录抖音时这里能读到 sessionid/sessionid_ss/sid_tt/uid_tt，
+    // 而页面头像其实是 <span class="semi-avatar">，旧选择器 img[class*="avatar"] 命中 0 个
+    // → 明明登录着却报未登录。所以先看 cookie，不能只信 DOM。
+    const wanted = Array.isArray(this.spec.loginCookies) ? this.spec.loginCookies : []
+    let cookieNames = null
+    let cookieError = null
+    if (wanted.length > 0 && typeof this.page.cdp === 'function') {
+      try {
+        const res = await this.page.cdp('Network.getCookies', { urls: [this.spec.home] })
+        const cookies = res?.cookies
+        if (Array.isArray(cookies)) cookieNames = cookies.map((c) => String(c?.name ?? ''))
+        else cookieError = 'CDP 没返回 cookies 数组'
+      } catch (error) {
+        cookieError = String(error?.message ?? error)
+      }
+    }
+    const hitCookies = cookieNames === null ? [] : wanted.filter((name) => cookieNames.includes(name))
+    const cookieLoggedIn = hitCookies.length > 0
+
+    // 判据二（兜底）：DOM。选择器放宽到任何含 avatar 的元素（span 也算），
+    // 并且页面上没有登录提示。
     const raw = await this.page.eval(
       `(() => {
          const html = document.documentElement.innerHTML.slice(0, 200000);
-         const hasAvatar = Boolean(document.querySelector('img[class*="avatar"], .avatar, [class*="user-info"]'));
+         const hasAvatar = Boolean(document.querySelector(
+           '[class*="avatar"], [data-e2e*="avatar"], [class*="user-info"], [class*="userName"], [class*="user-name"]'
+         ));
          const needLogin = /登录后|请登录|扫码登录/.test(html);
          const url = String(location.href);
          return { hasAvatar, needLogin, url };
@@ -950,20 +1048,28 @@ export class PlatformSession {
       ? raw
       : { hasAvatar: false, needLogin: true, url: null, probeFailed: true }
 
-    const loggedIn = probe.hasAvatar === true && probe.needLogin !== true
+    const domLoggedIn = probe.hasAvatar === true && probe.needLogin !== true
+    const loggedIn = cookieLoggedIn || domLoggedIn
     let hint = ''
-    if (probe.probeFailed) {
+    if (loggedIn) {
+      hint = ''
+    } else if (probe.probeFailed) {
       hint = '读不到页面状态（探测脚本没返回结果）。可能是浏览器页面没加载好或被关闭，稍后重试'
     } else if (probe.needLogin === true) {
       hint = '页面提示需要登录，请在弹出的浏览器窗口里手动登录一次'
-    } else if (probe.hasAvatar !== true) {
-      hint = '未检测到登录态（页面上没找到用户头像或用户信息）。可能还没加载完，也可能停在登录墙；'
-        + '请在浏览器的短视频窗口里确认是否已登录，然后重试'
+    } else {
+      hint = '未检测到登录态（既没有登录 Cookie，页面上也没找到用户头像/用户信息）。'
+        + `需要查的 Cookie：${wanted.join(' / ') || '(该平台未配置)'}`
+        + (cookieError ? `；读 Cookie 出错：${cookieError}` : '')
+        + '。请在插件的浏览器窗口里登录一次再试'
     }
     return {
       // ok 只表示「探测本身成功」；登录与否看 loggedIn，别再让 ok:true 被误读成已登录
       ok: probe.probeFailed !== true,
       loggedIn,
+      // 把证据透出来：cookie 判定比 DOM 猜测可靠
+      evidence: cookieLoggedIn ? 'cookie' : domLoggedIn ? 'dom' : 'none',
+      ...(hitCookies.length > 0 ? { cookieHits: hitCookies } : {}),
       hint,
       pageUrl: probe.url ?? null,
       ...(loggedIn ? {} : { note: '未登录状态下写操作（点赞/评论/私信/发布/分享）会失败并如实报错' }),

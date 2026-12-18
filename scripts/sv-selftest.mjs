@@ -195,6 +195,47 @@ for (const key of Object.keys(PLATFORMS)) {
   }
 }
 
+// --- I5：登录 Cookie 判据（DOM 找不到头像也必须判成已登录）---
+// 实测背景：抖音头像元素是 <span class="semi-avatar">，旧选择器 img[class*="avatar"]
+// 命中 0 个 → 明明登录着却报未登录。cookie 才是硬证据。
+{
+  const cookiePage = {
+    ...barrenPage(),               // DOM 什么都没有（hasAvatar:false）
+    async cdp(method, params) {
+      if (method === 'Network.getCookies') {
+        return { cookies: [
+          { name: 'sessionid', value: 'x' },
+          { name: 'sid_tt', value: 'y' },
+          { name: 'ttwid', value: 'z' },
+        ] }
+      }
+      return {}
+    },
+  }
+  const viaCookie = await new PlatformSession(cookiePage, 'douyin', {}).checkLogin()
+  record('I5 checkLogin(仅靠 cookie)', viaCookie)
+  if (viaCookie.loggedIn !== true || viaCookie.evidence !== 'cookie') {
+    console.error('\n!!! 有登录 Cookie 时必须判成已登录且 evidence=cookie:', JSON.stringify(viaCookie))
+    process.exit(1)
+  }
+  if (!Array.isArray(viaCookie.cookieHits) || viaCookie.cookieHits.length === 0) {
+    console.error('\n!!! 应回报命中的 cookie 名:', JSON.stringify(viaCookie))
+    process.exit(1)
+  }
+
+  // 反例：CDP 抛错时不能当成已登录
+  const brokenCdpPage = {
+    ...barrenPage(),
+    async cdp() { throw new Error('CDP 不可用') },
+  }
+  const broke = await new PlatformSession(brokenCdpPage, 'douyin', {}).checkLogin()
+  record('I6 checkLogin(cookie 读失败)', broke)
+  if (broke.loggedIn === true) {
+    console.error('\n!!! cookie 读失败时不该判成已登录:', JSON.stringify(broke))
+    process.exit(1)
+  }
+}
+
 // --- 10. enter()：进入第一个视频 ---
 {
   // B站：有卡片 → eval 返回 true（点了）→ 之后 current 读详情页
