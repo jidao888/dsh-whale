@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url'
 const dir = path.dirname(fileURLToPath(import.meta.url))
 // 顺序：纯模块 → 集成 → 真联网（最后跑，避免限流互相影响）
 const order = [
+  'projects-selftest.mjs',
   'rhythm-selftest.mjs',
   'affect-selftest.mjs',
   'memory-layers-selftest.mjs',

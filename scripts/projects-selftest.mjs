@@ -1,0 +1,136 @@
+/**
+ * 跨日自主项目 + 联系协调 + 自我表达 自测。
+ */
+import { readFileSync } from 'node:fs'
+import {
+  createProjects, addProject, canAddProject, startStage, completeStage, reviewStage,
+  currentStage, dueForReview, setProjectStatus, renderProjects, projectStats, PROJECT_DEFAULTS,
+} from '../src/projects.js'
+import {
+  createContactState, recordContactSent, recordIncoming, canContact, stashExpression,
+  pickExpression, markExpressionSaid, renderExpressions, contactSummary, CONTACT_DEFAULTS,
+} from '../src/contact.js'
+
+let pass = 0
+let fail = 0
+const failures = []
+const check = (label, cond, detail) => {
+  if (cond) { pass += 1; console.log(`  PASS  ${label}`) }
+  else { fail += 1; failures.push(label); console.log(`  FAIL  ${label}${detail ? '  — ' + detail : ''}`) }
+}
+
+const HOUR = 3600000
+const NOW = new Date('2026-12-19T20:00:00+08:00').getTime()
+
+console.log('=== 1. 项目：最多 2 个活跃 × 3 阶段 ===')
+{
+  const ps = createProjects(NOW)
+  const a = addProject(ps, '研究记忆分层', '想把它做扎实', NOW)
+  check('开第一个项目', Boolean(a) && a.stages.length === 3)
+  check('阶段初始都是 pending', a.stages.every((s) => s.status === 'pending'))
+  const b = addProject(ps, '做一个鲸鱼小房间', '想让她有个家', NOW)
+  check('开第二个项目成功', Boolean(b))
+  const c = addProject(ps, '第三个', '不允许', NOW)
+  check('第三个被上限拦下', c === null && ps.items.length === 2)
+  check('canAddProject 返回 false', canAddProject(ps) === false)
+  check('currentStage 是第一优先阶段', currentStage(a).n === 1)
+}
+
+console.log('')
+console.log('=== 2. 阶段流转：start → complete → 回看 ===')
+{
+  const ps = createProjects(NOW)
+  const a = addProject(ps, '研究记忆分层', '想把它做扎实', NOW)
+  check('startStage 成功', startStage(a, 1, NOW) === true)
+  check('阶段 1 变成 running', a.stages[0].status === 'running')
+  check('completeStage 成功', completeStage(a, 1, '写完了分层模块', NOW + HOUR) === true)
+  check('阶段 1 done 带结果', a.stages[0].status === 'done' && a.stages[0].result.includes('分层'))
+  check('24h 后有回看时间', a.reviewAt === NOW + HOUR + 24 * HOUR)
+  check('未到点不 due', dueForReview(ps, NOW + 2 * HOUR).length === 0)
+  check('到点就 due', dueForReview(ps, NOW + HOUR + 25 * HOUR).length === 1)
+  check('reviewStage 成功', reviewStage(a, 1, { gain: '知道了阈值', limit: '没实测', next: '去测' }, NOW + HOUR + 25 * HOUR) === true)
+  check('回看后清掉 reviewAt', a.reviewAt === 0)
+  check('回看记在本阶段', a.stages[0].review && a.stages[0].review.gain === '知道了阈值')
+  // 三个阶段全部完成后项目 completed
+  startStage(a, 2, NOW); completeStage(a, 2, 'r2', NOW)
+  startStage(a, 3, NOW); completeStage(a, 3, 'r3', NOW)
+  check('做完 3 阶段 → completed', a.status === 'completed')
+  check('完成后不再占活跃名额', canAddProject(ps) === true)
+}
+
+console.log('')
+console.log('=== 3. 渲染 & 统计 ===')
+{
+  const ps = createProjects(NOW)
+  const a = addProject(ps, '研究记忆分层', '', NOW)
+  startStage(a, 1, NOW)
+  const txt = renderProjects(ps, NOW)
+  check('渲染出「你手边在做的项目」', txt.includes('你手边在做的项目'))
+  check('标出阶段在做', txt.includes('第 1 阶段：在做'))
+  check('没有项目时输出空', renderProjects(createProjects(NOW), NOW) === '')
+  const st = projectStats(ps, NOW)
+  check('stats 有 total/active', st.total === 1 && st.active === 1)
+  setProjectStatus(a, 'paused', NOW)
+  check('暂停后 active 归零', projectStats(ps, NOW).active === 0)
+}
+
+console.log('')
+console.log('=== 4. 联系协调：让路规则 ===')
+{
+  const c = createContactState(NOW)
+  check('全新状态能联系', canContact(c, NOW).ok === true)
+  // 主人刚说话 → 不能
+  recordIncoming(c, NOW)
+  check('主人刚在聊天 → 让路', canContact(c, NOW + 60000).ok === false && canContact(c, NOW + 60000).reason === 'owner-chatting')
+  check('过了 5 分钟窗口就正常', canContact(c, NOW + 6 * 60000).ok === true)
+  // 发一次后 → quota / too-soon
+  recordContactSent(c, NOW + 10 * 60000)
+  check('刚发完 → too-soon', canContact(c, NOW + 11 * 60000).reason === 'too-soon')
+  check('2 小时内 → quota 甚至也超', canContact(c, NOW + 70 * 60000).ok === false)
+  check('过了 2 小时窗口可以再发', canContact(c, NOW + 130 * 60000).ok === true)
+  // 连续没回应
+  for (let i = 0; i < 3; i += 1) recordContactSent(c, NOW + (200 + i) * 60000)
+  check('连续 3 条没回应 → 先安静', canContact(c, NOW + 500 * 60000).reason === 'unanswered')
+  recordIncoming(c, NOW + 600 * 60000)
+  check('主人回复后解封', canContact(c, NOW + 700 * 60000).reason !== 'unanswered')
+}
+
+console.log('')
+console.log('=== 5. 自我表达：每 6 小时最多一条 ===')
+{
+  const c = createContactState(NOW)
+  check('攒一句成功', stashExpression(c, '想告诉你今天查到的那个东西', NOW) === true)
+  check('重复的不再攒', stashExpression(c, '想告诉你今天查到的那个东西', NOW + 1000) === false)
+  check('能取到一条', pickExpression(c, NOW + 1000) !== null)
+  const one = pickExpression(c, NOW + 1000)
+  markExpressionSaid(c, one, NOW + 2000)
+  stashExpression(c, '又想起一句话', NOW + 3000)
+  check('6 小时内不能再取', pickExpression(c, NOW + 3600000) === null)
+  check('过了 6 小时可以再取', pickExpression(c, NOW + 6 * HOUR + 5000) !== null)
+  check('renderExpressions 有内容', renderExpressions(c, NOW + 6 * HOUR + 5000) !== '')
+  const sum = contactSummary(c, NOW + 6 * HOUR + 5000)
+  check('contactSummary 有字段', typeof sum.expressionsPending === 'number' && typeof sum.canContact === 'boolean')
+}
+
+console.log('')
+console.log('=== 6. index.js 接线检查 ===')
+{
+  const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  check('import projects', src.includes("from './src/projects.js'"))
+  check('import contact', src.includes("from './src/contact.js'"))
+  check('注册 whale_project 工具', src.includes("name: 'whale_project'"))
+  check('提示词注册 whale/lifecycle', /name: 'whale\/lifecycle'/.test(src))
+  check('用户消息记录 recordIncoming', /recordIncoming\(stateStore\.value\.contact/.test(src))
+  check('chat send 有 canContact 门禁', /canContact\(stateStore\.value\.contact/.test(src))
+  check('/state 返回 projects 和 contact', /projects: \{ enabled:/.test(src) && /contact: \{ enabled:/.test(src))
+  check('默认设置有 projects/contact', /projects: \{ enabled: true, maxActive: 2/.test(src) && /contact: \{ enabled: true, maxPerWindow/.test(src))
+  check('普通 chat send 可 force', /force: \{ type: 'boolean'/.test(src))
+}
+
+console.log('')
+if (fail > 0) {
+  console.log(`失败 ${fail} 项：`)
+  for (const f of failures) console.log('  - ' + f)
+  process.exit(1)
+}
+console.log(`通过 ${pass}，失败 0`)

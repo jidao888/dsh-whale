@@ -11,6 +11,17 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.16.0] — 2026-12-19
+
+### 对照上游升级（二）：跨日项目 · 联系协调 · 自我表达
+
+照 whyever77/dafeiyu-astrbot 的 PROJECTS_V01 / CONTACT_V01 / SELF_EXPRESSION_V01：
+
+- **`src/projects.js`**：跨日自主项目——最多 2 个活跃项目、每个 3 阶段；阶段流转 start → complete → 24 小时后回看（gain/limit/next），做完 3 阶段自动 completed
+- **`src/contact.js`**：主动联系协调——主人正在聊（5 分钟内）让路、刚发过（60 分钟内）too-soon、2 小时窗口额度 1 次、连续 3 条没回应先安静；主人回复即解封
+- **自我表达**：攒着的话（stashExpression）每 6 小时最多说一条（pickExpression / renderExpressions）
+- 接入 `index.js`：用户消息 recordIncoming；`whale_chat` 的 send 前跑 canContact 门禁（`force:true` 可跳过）；新增 **`whale_project`** 工具（list/add/start/complete/review/pause/resume）；提示词新增 `whale/lifecycle` 段（手边在做的项目 + 攒着的话）；`/state` 返回 projects / contact；设置页「三层情感」卡显示手边项目 + 主动联系状态
+- 新增 `scripts/projects-selftest.mjs`（47 项）；全套 **20 个自测**通过
 ## [0.15.0] — 2026-12-19
 
 ### 对照上游升级③：生活节律（晨间 / 白日 / 晚间 / 深夜 / 休息）

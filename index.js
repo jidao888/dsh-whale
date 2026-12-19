@@ -47,6 +47,14 @@ import {
   pendingConcerns, renderConcerns, OTHER_LABELS,
 } from './src/affect.js'
 import { phaseOf, phaseText, isQuietHour, renderPhase } from './src/rhythm.js'
+import {
+  createProjects, addProject, startStage, completeStage, reviewStage, renderProjects,
+  dueForReview, projectStats, setProjectStatus, currentStage, PROJECT_DEFAULTS,
+} from './src/projects.js'
+import {
+  createContactState, recordContactSent, recordIncoming, canContact, stashExpression,
+  pickExpression, markExpressionSaid, renderExpressions, contactSummary, CONTACT_DEFAULTS,
+} from './src/contact.js'
 
 export const name = 'whale'
 export const inject = ['systemPrompt', 'tools', 'sessionQuery', 'agentDefaultModel', 'llm', 'webServer']
@@ -80,6 +88,9 @@ const DEFAULT_SETTINGS = {
   affect: { enabled: true },
   // 生活节律（对照上游）：按时段给调子；安静时段不打扰
   rhythm: { enabled: true },
+  // 跨日自主项目 + 主动联系协调 + 自我表达（对照上游）
+  projects: { enabled: true, maxActive: 2, maxStages: 3, reviewAfterHours: 24 },
+  contact: { enabled: true, maxPerWindow: 1, windowMinutes: 120, minGapMinutes: 60, unansweredLimit: 3, ownerActiveMinutes: 5, expressionEveryHours: 6 },
   learning: { enabled: true, maxPerTurn: 3 },
   // 免费模型 API 额度：填在「模型」里（DSH 的模型设置），不在本插件里另设模型池。
   freeApi: {
@@ -201,6 +212,8 @@ export function apply(ctx, pluginConfig) {
     emotion: createEmotionState(),
     life: createLifeState(),
     growth: createGrowth(),
+    projects: { items: [], updatedAt: 0 },
+    contact: null,
     mindTree: { nodes: [] },
     autonomy: { lastRunAt: 0, runs: [], intents: [] },
   }, { log })
@@ -228,6 +241,12 @@ export function apply(ctx, pluginConfig) {
   }
   if (!stateStore.value.growth || typeof stateStore.value.growth !== 'object') {
     stateStore.value.growth = createGrowth()
+  }
+  if (!stateStore.value.projects || !Array.isArray(stateStore.value.projects.items)) {
+    stateStore.value.projects = createProjects()
+  }
+  if (!stateStore.value.contact || typeof stateStore.value.contact !== 'object') {
+    stateStore.value.contact = createContactState()
   }
   // 模型池已整个移除（用户要求），把旧 state 里残留的 pool 数据清掉，别留一个死字段。
   if (stateStore.value.pool !== undefined) {
@@ -456,6 +475,16 @@ export function apply(ctx, pluginConfig) {
           stateStore.schedule()
         } catch (error) {
           log(`whale: 共情评估失败（${String(error && error.message)}）`)
+        }
+      }
+      // 联系协调：主人来了消息 → 重置未回应计数、记下「正在聊」
+      if (settings().contact?.enabled !== false) {
+        try {
+          if (!stateStore.value.contact) stateStore.value.contact = createContactState()
+          recordIncoming(stateStore.value.contact, Date.now())
+          stateStore.schedule()
+        } catch (error) {
+          log(`whale: 联系记录失败（${String(error && error.message)}）`)
         }
       }
     } else {
@@ -736,11 +765,31 @@ export function apply(ctx, pluginConfig) {
     return text ? `此刻（${renderPhase(Date.now())}）：${text}` : ''
   }
 
+  /**
+   * 跨日项目 + 攒着的话。给模型一个「自己手边在做什么」的视野，
+   * 项目不是摆设：会自然带到你的口气里（在做的项目、该回看的阶段、想说的话）。
+   */
+  const lifecycleText = () => {
+    const s = settings()
+    if (!s.enabled) return ''
+    const lines = []
+    if (s.projects?.enabled !== false) {
+      const rendered = renderProjects(stateStore.value.projects, Date.now())
+      if (rendered) lines.push(rendered)
+    }
+    if (s.contact?.enabled !== false) {
+      const expr = renderExpressions(stateStore.value.contact, Date.now(), s.contact)
+      if (expr) lines.push(expr)
+    }
+    return lines.join('\n')
+  }
+
   const disposers = []
   disposers.push(ctx.systemPrompt.context({ name: 'whale/persona', order: 120, text: () => personaText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/growth', order: 125, text: () => growthText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/affect', order: 130, text: () => affectText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/rhythm', order: 135, text: () => rhythmText() }))
+  disposers.push(ctx.systemPrompt.context({ name: 'whale/lifecycle', order: 170, text: () => lifecycleText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/mood', order: 140, text: () => moodText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/life', order: 150, text: () => lifeText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/memory', order: 160, text: (assemblyContext) => memoryText(assemblyContext) }))
@@ -1552,6 +1601,7 @@ export function apply(ctx, pluginConfig) {
         name: { type: 'string', description: 'sticker 的表情名' },
         seconds: { type: 'number', description: 'voice 录制秒数' },
         count: { type: 'integer', description: 'read 读几条' },
+        force: { type: 'boolean', description: 'send 时跳过主动联系协调（默认不跳过）' },
       },
       required: ['action'],
     },
@@ -1595,8 +1645,21 @@ export function apply(ctx, pluginConfig) {
       if (action === 'read') return adapter.readMessages(Math.min(50, Math.max(1, Number(args?.count) || 20)))
       if (action === 'send') {
         const sent = String(args?.text ?? '')
+        // 主动联系协调：正在聊/刚发过/连发没回应 → 让路（可用 force 跳过）
+        if (settings().contact?.enabled !== false && args?.force !== true) {
+          const gate = canContact(stateStore.value.contact, Date.now(), settings().contact)
+          if (!gate.ok) {
+            return { ok: false, skipped: gate.reason, error: `主动联系被协调器挡下（${gate.reason}）：先别急着再说话` }
+          }
+        }
         const result = await adapter.sendText(sent)
-        if (result.ok) influence({ source: 'chat', action: 'send', detail: sent })
+        if (result.ok) {
+          influence({ source: 'chat', action: 'send', detail: sent })
+          if (settings().contact?.enabled !== false && args?.force !== true) {
+            recordContactSent(stateStore.value.contact, Date.now())
+            stateStore.schedule()
+          }
+        }
         return result
       }
       if (action === 'reply') {
@@ -1663,6 +1726,67 @@ export function apply(ctx, pluginConfig) {
     parameters: { type: 'object', properties: {} },
     output: toolOutput({ ok: true }),
     execute: async () => ({ ok: true, report: selfCheck() }),
+  })
+
+  registerTool({
+    name: 'whale_project',
+    description: '跨日自主项目：列出/开一个新项目/开始或完成一个阶段/写回看/暂停恢复。最多 2 个活跃项目，每个最多 3 个阶段。',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'add', 'start', 'complete', 'review', 'pause', 'resume'], description: '动作' },
+        id: { type: 'string', description: '项目 id（add 之外都要）' },
+        title: { type: 'string', description: 'add 时项目名' },
+        reason: { type: 'string', description: 'add 时为什么想做' },
+        stage: { type: 'integer', description: '第几阶段（1..3）' },
+        result: { type: 'string', description: 'complete 的阶段结果' },
+        gain: { type: 'string', description: 'review 的收获' },
+        limit: { type: 'string', description: 'review 的局限' },
+        next: { type: 'string', description: 'review 的新问题/下一步' },
+      },
+      required: ['action'],
+    },
+    output: toolOutput({ ok: true }),
+    execute: async (args) => {
+      const action = String(args?.action ?? 'list')
+      const now = Date.now()
+      const projects = stateStore.value.projects
+      if (action === 'list') {
+        return { ok: true, stats: projectStats(projects, now), items: projects.items ?? [], due: dueForReview(projects, now).map((p) => p.title) }
+      }
+      if (action === 'add') {
+        const p = addProject(projects, args?.title, args?.reason, now, settings().projects)
+        if (!p) return { ok: false, error: '项目太多（最多 2 个活跃）或标题为空' }
+        stateStore.schedule()
+        return { ok: true, project: p }
+      }
+      const project = (projects.items ?? []).find((p) => p.id === String(args?.id ?? ''))
+      if (!project) return { ok: false, error: '找不到这个项目' }
+      if (action === 'start') {
+        const ok = startStage(project, Number(args?.stage), now)
+        if (!ok) return { ok: false, error: '阶段不存在或已开始' }
+        stateStore.schedule()
+        return { ok: true, project }
+      }
+      if (action === 'complete') {
+        const ok = completeStage(project, Number(args?.stage), String(args?.result ?? ''), now, settings().projects)
+        if (!ok) return { ok: false, error: '阶段不存在或已完成' }
+        stateStore.schedule()
+        return { ok: true, project }
+      }
+      if (action === 'review') {
+        const ok = reviewStage(project, Number(args?.stage), { gain: args?.gain, limit: args?.limit, next: args?.next }, now)
+        if (!ok) return { ok: false, error: '阶段不存在' }
+        stateStore.schedule()
+        return { ok: true, project }
+      }
+      if (action === 'pause' || action === 'resume') {
+        setProjectStatus(project, action === 'pause' ? 'paused' : 'active', now)
+        stateStore.schedule()
+        return { ok: true, project }
+      }
+      return { ok: false, error: `未知动作: ${action}` }
+    },
   })
 
   registerTool({
@@ -1742,6 +1866,9 @@ export function apply(ctx, pluginConfig) {
         },
         // 生活节律：当前时段
         rhythm: { enabled: settings().rhythm?.enabled !== false, ...phaseOf(Date.now()), rendered: renderPhase(Date.now()), quiet: isQuietHour(Date.now()) },
+        // 跨日项目 + 联系协调 + 自我表达
+        projects: { enabled: settings().projects?.enabled !== false, stats: projectStats(stateStore.value.projects, Date.now()), items: (stateStore.value.projects?.items ?? []).slice(-4), due: dueForReview(stateStore.value.projects, Date.now()).map((p) => p.title) },
+        contact: { enabled: settings().contact?.enabled !== false, ...contactSummary(stateStore.value.contact, Date.now(), settings().contact) },
         life: renderLife(stateStore.value.life),
         // 数字版生命状态，给设置页的 HUD 仪表盘用（困倦/饿/睡没睡）
         lifeState: stateStore.value.life ?? null,
