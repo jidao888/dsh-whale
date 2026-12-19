@@ -46,6 +46,7 @@ import {
   assessEmotion, empathyHint, createConcerns, addConcern, extractConcern, settleConcerns,
   pendingConcerns, renderConcerns, OTHER_LABELS,
 } from './src/affect.js'
+import { phaseOf, phaseText, isQuietHour, renderPhase } from './src/rhythm.js'
 
 export const name = 'whale'
 export const inject = ['systemPrompt', 'tools', 'sessionQuery', 'agentDefaultModel', 'llm', 'webServer']
@@ -77,6 +78,8 @@ const DEFAULT_SETTINGS = {
   growth: { enabled: true, lessonEvery: 3, maxShift: 0.12 },
   // 三层情感（对照上游）：自我情绪（已有）+ 对方情绪（共情评估）+ 牵挂账本
   affect: { enabled: true },
+  // 生活节律（对照上游）：按时段给调子；安静时段不打扰
+  rhythm: { enabled: true },
   learning: { enabled: true, maxPerTurn: 3 },
   // 免费模型 API 额度：填在「模型」里（DSH 的模型设置），不在本插件里另设模型池。
   freeApi: {
@@ -725,10 +728,19 @@ export function apply(ctx, pluginConfig) {
     return lines.join('\n')
   }
 
+  /** 生活节律段：现在是什么时段的一句话调子。 */
+  const rhythmText = () => {
+    const s = settings()
+    if (!s.enabled || s.rhythm?.enabled === false) return ''
+    const text = phaseText(Date.now())
+    return text ? `此刻（${renderPhase(Date.now())}）：${text}` : ''
+  }
+
   const disposers = []
   disposers.push(ctx.systemPrompt.context({ name: 'whale/persona', order: 120, text: () => personaText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/growth', order: 125, text: () => growthText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/affect', order: 130, text: () => affectText() }))
+  disposers.push(ctx.systemPrompt.context({ name: 'whale/rhythm', order: 135, text: () => rhythmText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/mood', order: 140, text: () => moodText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/life', order: 150, text: () => lifeText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/memory', order: 160, text: (assemblyContext) => memoryText(assemblyContext) }))
@@ -1139,6 +1151,8 @@ export function apply(ctx, pluginConfig) {
     const mood = dominantEmotion(emotion)
     const minMotivation = Number(s.autonomy.minMotivation) || 0.62
     if (drive.value < minMotivation) return null
+    // 生活节律：深夜/休息时段（安静时段）不打扰，不产生新念头
+    if (s.rhythm?.enabled !== false && isQuietHour(Date.now())) return null
     // 多样性：expression 被每次刺激 +0.05 推着长期饱和，dominantDrive 永远是它 →
     // 连续 20 条 intent 都是同一句「攒了不少想法，想说出来」（实测复读机）。
     // 若主驱动跟上一句一样，就改取「第二高、且值仍达标」的驱动，让念头换换口味。
@@ -1726,6 +1740,8 @@ export function apply(ctx, pluginConfig) {
           pending: pendingConcerns(stateStore.value.concerns, Date.now(), { staleDays: 0 }),
           items: Array.isArray(stateStore.value.concerns?.items) ? stateStore.value.concerns.items.slice(-6) : [],
         },
+        // 生活节律：当前时段
+        rhythm: { enabled: settings().rhythm?.enabled !== false, ...phaseOf(Date.now()), rendered: renderPhase(Date.now()), quiet: isQuietHour(Date.now()) },
         life: renderLife(stateStore.value.life),
         // 数字版生命状态，给设置页的 HUD 仪表盘用（困倦/饿/睡没睡）
         lifeState: stateStore.value.life ?? null,

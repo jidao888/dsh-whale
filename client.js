@@ -164,6 +164,7 @@ window.__ModuleLoader__.load({
       affectTitle: '三层情感（我 / 对方 / 牵挂）',
       affectOther: '对方此刻',
       affectConcerns: '牵挂的事',
+      rhythmNow: '现在时段',
       stimulus: '施加一句刺激',
       stimulusPlaceholder: '例如：太好了，终于搞定了',
       apply: '施加',
@@ -349,6 +350,7 @@ window.__ModuleLoader__.load({
       affectTitle: 'Three-layer affect (me / other / concerns)',
       affectOther: 'Other person now',
       affectConcerns: 'Concerns',
+      rhythmNow: 'Current phase',
       stimulus: 'Apply a stimulus',
       stimulusPlaceholder: 'e.g. that worked, thank you',
       apply: 'Apply',
@@ -867,6 +869,8 @@ window.__ModuleLoader__.load({
                   concerns.length > 0
                     ? `${t('affectConcerns')}：${concerns.slice(-3).map((c) => c.text.slice(0, 30)).join('；')}`
                     : `${t('affectConcerns')}：${t('none')}`),
+                h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
+                  `${t('rhythmNow')}：${(state.rhythm && state.rhythm.rendered) || t('none')}${state.rhythm && state.rhythm.quiet ? '（安静时段，不打扰）' : ''}`),
               )
             })(),
           )
