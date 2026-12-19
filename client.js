@@ -161,6 +161,9 @@ window.__ModuleLoader__.load({
       saving: '保存中…',
       reload: '刷新',
       moodHint: '情绪随时间自然回落，也会被对话内容推动。下面是当前状态。',
+      affectTitle: '三层情感（我 / 对方 / 牵挂）',
+      affectOther: '对方此刻',
+      affectConcerns: '牵挂的事',
       stimulus: '施加一句刺激',
       stimulusPlaceholder: '例如：太好了，终于搞定了',
       apply: '施加',
@@ -343,6 +346,9 @@ window.__ModuleLoader__.load({
       saving: 'Saving…',
       reload: 'Refresh',
       moodHint: 'Emotions decay over time and are pushed by what you say.',
+      affectTitle: 'Three-layer affect (me / other / concerns)',
+      affectOther: 'Other person now',
+      affectConcerns: 'Concerns',
       stimulus: 'Apply a stimulus',
       stimulusPlaceholder: 'e.g. that worked, thank you',
       apply: 'Apply',
@@ -846,7 +852,23 @@ window.__ModuleLoader__.load({
                 ),
               }, t('apply')),
             ),
-            h('div', { style: { marginTop: 12 } }, sliders),
+            // 三层情感：对方此刻的情绪（共情评估）+ 牵挂账本
+            (() => {
+              const aff = state.affect || {}
+              const other = aff.other
+              const concerns = (state.concerns && state.concerns.pending) || []
+              return h('div', { style: { ...C.item, marginTop: 12 } },
+                h('div', { style: { fontSize: 12, color: THEME.inkDim, marginBottom: 4 } }, t('affectTitle')),
+                h('div', { style: { fontSize: 13 } },
+                  other && other.key && other.key !== 'neutral'
+                    ? `${t('affectOther')}：${other.label || other.key}（${Math.round((Number(other.intensity) || 0) * 100)}%）`
+                    : `${t('affectOther')}：${t('none')}`),
+                h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
+                  concerns.length > 0
+                    ? `${t('affectConcerns')}：${concerns.slice(-3).map((c) => c.text.slice(0, 30)).join('；')}`
+                    : `${t('affectConcerns')}：${t('none')}`),
+              )
+            })(),
           )
         }
 

@@ -252,6 +252,13 @@ try {
   check('维护页显示「健康分」', maintFlat.includes('健康分'))
   check('维护页显示「发现了什么」', maintFlat.includes('发现了什么'))
   check('维护页显示上次体检时间', maintFlat.includes('上次体检'))
+
+  // 情绪页签：三层情感（对方此刻 + 牵挂）
+  hooks.cursor = 0
+  hooks.values[0] = fakeState
+  hooks.values[1] = 'mood'
+  const moodFlat = JSON.stringify(Page())
+  check('情绪页显示「三层情感」', moodFlat.includes('三层情感'))
 } catch (error) {
   check('HUD 读数渲染', false, String(error && error.message))
 }

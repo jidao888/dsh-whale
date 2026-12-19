@@ -42,6 +42,10 @@ import {
 import { healState, healChunks, countNoise, trimList, healthScore } from './src/health.js'
 import { personaWithDrift, rollDrift } from './src/evolve.js'
 import { applyLayers, layerStats } from './src/memoryLayers.js'
+import {
+  assessEmotion, empathyHint, createConcerns, addConcern, extractConcern, settleConcerns,
+  pendingConcerns, renderConcerns, OTHER_LABELS,
+} from './src/affect.js'
 
 export const name = 'whale'
 export const inject = ['systemPrompt', 'tools', 'sessionQuery', 'agentDefaultModel', 'llm', 'webServer']
@@ -71,6 +75,8 @@ const DEFAULT_SETTINGS = {
   mood: { enabled: true },
   // 成长：经历留下印记，积累多次才沉淀成教训；长期倾向只轻轻推一下情绪底色。
   growth: { enabled: true, lessonEvery: 3, maxShift: 0.12 },
+  // 三层情感（对照上游）：自我情绪（已有）+ 对方情绪（共情评估）+ 牵挂账本
+  affect: { enabled: true },
   learning: { enabled: true, maxPerTurn: 3 },
   // 免费模型 API 额度：填在「模型」里（DSH 的模型设置），不在本插件里另设模型池。
   freeApi: {
@@ -434,6 +440,21 @@ export function apply(ctx, pluginConfig) {
           log(`whale: 成长记录失败（${String(error && error.message)}）`)
         }
       }
+      // 三层情感：先评估对方此刻的情绪（共情），再维护牵挂账本
+      if (settings().affect?.enabled !== false) {
+        try {
+          const assessed = assessEmotion(text)
+          stateStore.value.affect = stateStore.value.affect || {}
+          stateStore.value.affect.other = { ...assessed, at: Date.now() }
+          if (!stateStore.value.concerns) stateStore.value.concerns = createConcerns()
+          settleConcerns(stateStore.value.concerns, text, Date.now())
+          const concern = extractConcern(text, Date.now())
+          if (concern) addConcern(stateStore.value.concerns, concern, Date.now())
+          stateStore.schedule()
+        } catch (error) {
+          log(`whale: 共情评估失败（${String(error && error.message)}）`)
+        }
+      }
     } else {
       // assistant 的消息照常进记忆（用于跨会话回忆）
       memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
@@ -686,9 +707,28 @@ export function apply(ctx, pluginConfig) {
     return `你此刻自己冒出的念头（不必强行执行）：${latest.text}`
   }
 
+  /**
+   * 三层情感段：对方此刻的情绪（共情评估）+ 你还牵挂着的（牵挂账本）。
+   * 对方情绪只在最近 10 分钟内有评估时才输出，避免拿旧情绪当新情绪。
+   */
+  const affectText = () => {
+    const s = settings()
+    if (!s.enabled || s.affect?.enabled === false) return ''
+    const lines = []
+    const other = stateStore.value.affect?.other
+    if (other && other.key && other.key !== 'neutral' && Date.now() - (Number(other.at) || 0) < 10 * 60 * 1000) {
+      const hint = empathyHint(other)
+      lines.push(`对方此刻的情绪：${other.label}${hint ? '。' + hint : ''}`)
+    }
+    const care = renderConcerns(stateStore.value.concerns, Date.now())
+    if (care) lines.push(care)
+    return lines.join('\n')
+  }
+
   const disposers = []
   disposers.push(ctx.systemPrompt.context({ name: 'whale/persona', order: 120, text: () => personaText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/growth', order: 125, text: () => growthText() }))
+  disposers.push(ctx.systemPrompt.context({ name: 'whale/affect', order: 130, text: () => affectText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/mood', order: 140, text: () => moodText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/life', order: 150, text: () => lifeText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/memory', order: 160, text: (assemblyContext) => memoryText(assemblyContext) }))
@@ -1675,6 +1715,17 @@ export function apply(ctx, pluginConfig) {
         mood: renderMood(emotion),
         growth: growthView(),
         growthLabels: GROWTH_LABELS,
+        // 三层情感：对方情绪（共情评估）+ 牵挂账本
+        affect: {
+          enabled: settings().affect?.enabled !== false,
+          other: stateStore.value.affect?.other ?? null,
+          otherLabels: OTHER_LABELS,
+        },
+        concerns: {
+          total: Array.isArray(stateStore.value.concerns?.items) ? stateStore.value.concerns.items.length : 0,
+          pending: pendingConcerns(stateStore.value.concerns, Date.now(), { staleDays: 0 }),
+          items: Array.isArray(stateStore.value.concerns?.items) ? stateStore.value.concerns.items.slice(-6) : [],
+        },
         life: renderLife(stateStore.value.life),
         // 数字版生命状态，给设置页的 HUD 仪表盘用（困倦/饿/睡没睡）
         lifeState: stateStore.value.life ?? null,
