@@ -38,6 +38,7 @@ import {
   GROWTH_DEFAULTS, GROWTH_LABELS, createGrowth, observe, baselineShift, renderGrowth, describeGrowth,
 } from './src/growth.js'
 import { healState, healChunks, countNoise, trimList, healthScore } from './src/health.js'
+import { personaWithDrift, rollDrift } from './src/evolve.js'
 
 export const name = 'whale'
 export const inject = ['systemPrompt', 'tools', 'sessionQuery', 'agentDefaultModel', 'llm', 'webServer']
@@ -539,10 +540,17 @@ export function apply(ctx, pluginConfig) {
   // ---------------------------------------------------------------- 提示词注入
   const conversationOf = () => stateStore.value
 
+  /**
+   * 人格段 = 用户写的人格原文 + 经历带来的口吻漂移（不改原文一个字）。
+   * 漂移来自 growth 印记：好奇、亲近、掌控……越深越明显，但有上限。
+   */
   const personaText = () => {
     const s = settings()
     if (!s.enabled) return ''
-    return String(s.persona ?? '')
+    const drifted = personaWithDrift(String(s.persona ?? ''), stateStore.value.growth, {
+      enabled: s.growth?.enabled !== false,
+    })
+    return drifted.text
   }
 
   /**
@@ -567,16 +575,20 @@ export function apply(ctx, pluginConfig) {
     return renderMood(stateStore.value.emotion)
   }
 
-  /** 成长印记（给系统提示词）：不是标签墙，是经历留下的倾向。 */
+  /**
+   * 成长印记（给系统提示词）：不是标签墙，是经历留下的倾向。
+   * 口吻漂移已经长进 personaText 里了，这里主要是教训与数值。
+   */
   const growthText = () => {
     if (!settings().enabled || settings().growth?.enabled === false) return ''
     const growth = stateStore.value.growth
     if (!growth) return ''
     const lines = []
-    const rendered = renderGrowth(growth)
-    if (rendered) lines.push(rendered)
     const lessons = (growth.lessons ?? []).slice(-3)
     if (lessons.length > 0) lines.push('你记住的教训：' + lessons.map((item) => item.text).join('；'))
+    const rendered = renderGrowth(growth)
+    if (rendered && lines.length === 0) lines.push(rendered)
+    else if (rendered) lines.push(rendered)
     return lines.join('\n')
   }
 
