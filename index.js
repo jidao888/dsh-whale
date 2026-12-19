@@ -1200,8 +1200,8 @@ export function apply(ctx, pluginConfig) {
     const mood = dominantEmotion(emotion)
     const minMotivation = Number(s.autonomy.minMotivation) || 0.62
     if (drive.value < minMotivation) return null
-    // 生活节律：深夜/休息时段（安静时段）不打扰，不产生新念头
-    if (s.rhythm?.enabled !== false && isQuietHour(Date.now())) return null
+    // 注意：深夜/休息时段**不该**把念头整个吞掉 —— 念头是「心里活动」，照常生成；
+    // 安静时段只在「主动开口」（把话发给别人）那一步拦一下（见 autonomyTimer）。
     // 多样性：expression 被每次刺激 +0.05 推着长期饱和，dominantDrive 永远是它 →
     // 连续 20 条 intent 都是同一句「攒了不少想法，想说出来」（实测复读机）。
     // 若主驱动跟上一句一样，就改取「第二高、且值仍达标」的驱动，让念头换换口味。
@@ -1899,6 +1899,7 @@ export function apply(ctx, pluginConfig) {
         },
         autonomy: {
           lastRunAt: stateStore.value.autonomy.lastRunAt,
+          lastAct: stateStore.value.autonomy.lastAct ?? null,
           intents: (stateStore.value.autonomy.intents ?? []).slice(-5),
         },
         dataDir,
@@ -2395,12 +2396,58 @@ export function apply(ctx, pluginConfig) {
       if (intent === null) return
       log(`whale: 自主念头 [${intent.drive}] ${intent.text}`)
       if (!s.autonomy.act) return
+      const recordAct = (outcome) => {
+        stateStore.value.autonomy.lastAct = { at: Date.now(), intent: intent.text, ...outcome }
+        stateStore.schedule()
+      }
+      // 1) 有活跃的 agent 会话 → 用 followup 把念头递进去（老路）
       const target = liveAgents.values().next().value
       if (target && typeof target.followup === 'function') {
-        Promise.resolve(target.followup(autonomyMessage(`（你自己起的念头）${intent.text}`))).catch((error) => {
+        Promise.resolve(target.followup(autonomyMessage(`（你自己起的念头）${intent.text}`))).then(() => {
+          recordAct({ how: 'agent', ok: true })
+        }).catch((error) => {
+          recordAct({ how: 'agent', ok: false, error: String(error && error.message) })
           log(`whale: 自主唤醒失败（${String(error && error.message)}）`)
         })
+        return
       }
+      // 2) 没有活跃 agent → 自己发到已登录的聊天平台（QQ/微信）
+      //    深夜/休息（安静时段）不打扰；主动联系协调门禁照常生效。
+      if (s.rhythm?.enabled !== false && isQuietHour(Date.now())) {
+        recordAct({ how: 'chat', ok: false, skipped: 'quiet-hour' })
+        return
+      }
+      if (s.contact?.enabled !== false) {
+        const gate = canContact(stateStore.value.contact, Date.now(), s.contact)
+        if (!gate.ok) {
+          recordAct({ how: 'chat', ok: false, skipped: gate.reason })
+          log(`whale: 自主开口让路（${gate.reason}）`)
+          return
+        }
+      }
+      const platform = String(s.chat?.defaultPlatform ?? 'wechat')
+      if (!s.chat?.enabled) {
+        recordAct({ how: 'chat', ok: false, skipped: 'chat-disabled' })
+        return
+      }
+      Promise.resolve().then(async () => {
+        try {
+          const opened = await getChatSession(platform)
+          const sent = await opened.adapter.sendText(intent.text)
+          if (sent && sent.ok) {
+            if (s.contact?.enabled !== false) recordContactSent(stateStore.value.contact, Date.now())
+            recordAct({ how: 'chat', ok: true, platform })
+            log(`whale: 自主开口 → ${platform}：${intent.text}`)
+            try { influence({ source: 'auto', action: 'spoke', detail: `主动找主人说了句：${intent.text}` }) } catch {}
+          } else {
+            recordAct({ how: 'chat', ok: false, platform, error: String(sent && sent.error ? sent.error : '未发送成功') })
+            log(`whale: 自主开口未成（${platform}）：${String(sent && sent.error ? sent.error : '未知')}`)
+          }
+        } catch (error) {
+          recordAct({ how: 'chat', ok: false, platform, error: String(error && error.message) })
+          log(`whale: 自主开口异常：${String(error && error.message)}`)
+        }
+      })
     } catch (error) {
       log(`whale: 自主节拍异常（${String(error && error.message)}）`)
     }

@@ -67,7 +67,11 @@ console.log('=== 5. index.js 接线检查 ===')
   check('import rhythm', src.includes("from './src/rhythm.js'"))
   check('有 rhythm 默认设置', /rhythm: \{ enabled: true \}/.test(src))
   check('提示词注册 whale/rhythm', /name: 'whale\/rhythm'[\s\S]{0,80}rhythmText\(\)/.test(src))
-  check('produceIntent 在安静时段返回 null', /isQuietHour\(Date\.now\(\)\)\) return null/.test(src))
+  // 改过：安静时段不该把念头整个吞掉；念头照常生成，只拦「主动开口」那一步
+  check('produceIntent 不再因安静时段返回 null', !/isQuietHour\(Date\.now\(\)\)\) return null/.test(src))
+  check('安静时段在 autonomyTimer 的开口处拦截', /if \(s\.rhythm\?\.enabled !== false && isQuietHour\(Date\.now\(\)\)\) \{[\s\S]{0,120}quiet-hour/.test(src))
+  check('自主开口没有活跃 agent 时走聊天平台', /opened\.adapter\.sendText\(intent\.text\)/.test(src))
+  check('自主开口记录 lastAct', /recordAct\(\{ how: 'chat'/.test(src) && /lastAct: stateStore\.value\.autonomy\.lastAct/.test(src))
   check('/state 返回 rhythm', /rhythm: \{ enabled: settings\(\)\.rhythm\?\.enabled !== false/.test(src))
 }
 
