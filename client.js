@@ -144,10 +144,12 @@ window.__ModuleLoader__.load({
       learnManual: '手动喂一段材料',
       learnManualPlaceholder: '粘贴一段文档、配置说明或几条事实',
       learnRun: '提炼并记住',
-      maintHint: '自我维护只管插件自己的数据：剔除死模型、裁剪超量记忆、修补畸形配置、控制思维树长度。它不会重启 DSH，也不会重连模型。',
+      maintHint: '自我维护：发现自己身上的毛病并真的修好——补回缺失或损坏的设置与核心状态、归一记忆的类人脑字段、清理悬空联想、清掉噪音记忆、裁剪超量数据。它不会重启 DSH，也不会重连模型。',
       maintRun: '立即体检',
       maintLast: '上次体检',
-      maintActions: '执行动作',
+      maintScore: '健康分',
+      maintActions: '修复动作',
+      maintDetails: '发现了什么',
       maintWarnings: '警告',
       maintStats: '当前规模',
       influenceTitle: '功能互相影响',
@@ -322,7 +324,9 @@ window.__ModuleLoader__.load({
       maintHint: 'Self-maintenance only covers the plugin\'s own data: pruning dead models, trimming oversized memory, repairing malformed settings, bounding the mind tree. It never restarts DSH or reconnects models.',
       maintRun: 'Run health check',
       maintLast: 'Last check',
-      maintActions: 'Actions',
+      maintScore: 'Health score',
+      maintActions: 'Repairs',
+      maintDetails: 'Findings',
       maintWarnings: 'Warnings',
       maintStats: 'Current size',
       influenceTitle: 'Cross-feature influence',
@@ -1556,7 +1560,20 @@ window.__ModuleLoader__.load({
                 }),
               }, t('reload')),
             ),
-            h('div', { style: { marginTop: 10 } },
+            h('div', { style: { marginTop: 10, display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' } },
+              // 健康分：0–100，毛病变多会掉分
+              (() => {
+                const score = (health && health.score != null) ? health.score
+                  : (stats && stats.health != null) ? stats.health
+                  : (maintenance && maintenance.stats && maintenance.stats.health != null) ? maintenance.stats.health
+                  : null
+                if (score == null) return null
+                const color = score >= 85 ? THEME.accent : score >= 60 ? THEME.warn : THEME.danger
+                return h('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                  h('span', { style: { fontSize: 12, color: THEME.inkDim } }, t('maintScore')),
+                  h('span', { style: { fontSize: 22, fontWeight: 800, color, fontVariantNumeric: 'tabular-nums' } }, String(score)),
+                )
+              })(),
               h(Stat, {
                 label: t('maintLast'),
                 value: maintenance && maintenance.at ? new Date(maintenance.at).toLocaleString() : t('none'),
@@ -1565,6 +1582,9 @@ window.__ModuleLoader__.load({
             h('p', { style: { ...C.label, marginTop: 10 } }, t('maintActions')),
             h('div', { style: C.item, whiteSpace: 'pre-wrap' },
               (maintenance && (maintenance.actions || []).join(', ')) || t('none')),
+            h('p', { style: { ...C.label, marginTop: 10 } }, t('maintDetails')),
+            h('div', { style: C.item, whiteSpace: 'pre-wrap' },
+              (maintenance && (maintenance.details || []).join('\n')) || t('none')),
             h('p', { style: { ...C.label, marginTop: 10 } }, t('maintWarnings')),
             h('div', { style: C.item, whiteSpace: 'pre-wrap' },
               (maintenance && (maintenance.warnings || []).join('; ')) || t('none')),

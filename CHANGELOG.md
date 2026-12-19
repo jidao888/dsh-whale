@@ -11,6 +11,29 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.11.0] — 2026-12-19
+
+### 自我维护：能自己发现并真的修好自己的毛病（目标 ②）
+
+之前 selfCheck 只是「裁剪 + 修补」，多数时候无事可做。现在新增 `src/health.js`：
+每一项检查都对应真实出过的毛病，并且有确定性的修复动作 + 证据。
+
+- `healState`：补回缺失的设置字段；按默认样板**按类型**修复字段类型错（memory/mood 变字符串这种
+  withDefaults 不会纠错的）；核心状态对象（emotion/life/growth/mindTree/autonomy）畸形 → 重建；
+  情绪/驱动越界与 NaN 拉回；life 数值越界夹回；清掉废弃 pool 状态与 settings.pool 残留
+  —— **绝不改用户写的人格文本**
+- `healChunks`：老记忆缺 a/n/u/k/l/z → 补齐；a 越界 / k 非法 / l 不是数组 → 归一；
+  联想 l 指向不存在的块或自引用 → 清掉悬空引用
+- `countNoise`：识别学习噪音（思考碎片、反引号操作笔记、递归回环）与被当 user 索引的系统注入，
+  selfCheck 里见到就 prune
+- `trimList`：记忆块/思维树/自主念头超上限 → 裁最旧；`healthScore`：0–100 健康分
+- 接入：`selfCheck` 用 healState/healChunks/countNoise/trimList，`maintenance` 报告带
+  `details`（发现了什么）与 `stats.health`；`/health` 返回 `score`；`whale_maintain` 描述更新
+- 设置页「维护」页签：新增 **健康分**（颜色随分数变）、**发现了什么**（details 列表）、修复动作
+- 新增 `scripts/health-selftest.mjs`（47 项）；render-selftest 加维护页断言（25 项）
+- 用真实 state.json 副本做**故障注入**验证：类型错、越界、缺失状态、悬空联想、老记忆缺脑字段
+  全部被修好并给出证据
+- 全套 **15 个自测**通过
 ## [0.10.0] — 2026-12-19
 
 ### 自我进化/成长：经历慢慢把人变成「更好的她」（目标 ①）

@@ -18,6 +18,7 @@ const dir = path.dirname(fileURLToPath(import.meta.url))
 const order = [
   'brain-selftest.mjs',
   'growth-selftest.mjs',
+  'health-selftest.mjs',
   'life-selftest.mjs',
   'render-selftest.mjs',
   'settings-selftest.mjs',

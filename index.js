@@ -37,6 +37,7 @@ import {
 import {
   GROWTH_DEFAULTS, GROWTH_LABELS, createGrowth, observe, baselineShift, renderGrowth, describeGrowth,
 } from './src/growth.js'
+import { healState, healChunks, countNoise, trimList, healthScore } from './src/health.js'
 
 export const name = 'whale'
 export const inject = ['systemPrompt', 'tools', 'sessionQuery', 'agentDefaultModel', 'llm', 'webServer']
@@ -928,25 +929,49 @@ export function apply(ctx, pluginConfig) {
   const MAX_MEMORY_CHUNKS = 40000
 
   const selfCheck = () => {
-    const report = { at: Date.now(), actions: [], warnings: [], stats: {} }
+    const report = { at: Date.now(), actions: [], warnings: [], details: [], stats: {} }
     const s = settings()
 
-    // 1. 配置修补：缺字段、类型不对的都拉回默认值
-    const repaired = withDefaults(DEFAULT_SETTINGS, s)
-    const repairedText = JSON.stringify(repaired)
-    if (repairedText !== JSON.stringify(s)) {
-      stateStore.value.settings = repaired
-      report.actions.push('settings-repaired')
+    // 1. 状态体检：settings 缺字段/类型不对、核心状态对象畸形、越界数值、废弃 pool 残留 —— 真的修
+    try {
+      const healed = healState(stateStore.value, {
+        defaults: (current) => withDefaults(DEFAULT_SETTINGS, current),
+        reference: DEFAULT_SETTINGS,
+        createEmotion: createEmotionState,
+        createLife: createLifeState,
+        createGrowth: () => createGrowth(),
+        now: report.at,
+      })
+      for (const action of healed.actions) report.actions.push(action)
+      for (const note of healed.notes) report.details.push(note)
+      for (const detail of healed.details) report.details.push(detail)
+    } catch (error) {
+      report.warnings.push(`state: ${String(error && error.message)}`)
     }
 
-    // 3. 记忆：超量就裁掉最老的块；类人脑巩固/遗忘扫描
+    // 2. 类人脑字段：老记忆缺 a/n/u/k/l/z、联想指向不存在的块 → 补齐/清悬空引用
     try {
       const chunks = memoryStore.value.memory?.chunks ?? []
-      if (chunks.length > MAX_MEMORY_CHUNKS) {
-        const drop = chunks.length - MAX_MEMORY_CHUNKS
-        chunks.splice(0, drop)
-        memoryStore.schedule()
-        report.actions.push(`memory-trimmed:${drop}`)
+      const healedChunks = healChunks(chunks)
+      for (const action of healedChunks.actions) report.actions.push(action)
+    } catch (error) {
+      report.warnings.push(`chunks: ${String(error && error.message)}`)
+    }
+
+    // 3. 记忆：超量就裁掉最老的块；类人脑巩固/遗忘扫描；噪音清理
+    try {
+      const chunks = memoryStore.value.memory?.chunks ?? []
+      const dropped = trimList(chunks, MAX_MEMORY_CHUNKS)
+      if (dropped > 0) { memoryStore.schedule(); report.actions.push(`memory-trimmed:${dropped}`) }
+      // 噪音清理：学进来的思考碎片/递归回环、被当 user 索引的系统注入 —— 见到就扫
+      const noiseCount = countNoise(chunks, { isLearnedNoise, isSystemInjected })
+      if (noiseCount.noise > 0) {
+        const removed = memory.prune(isLearnedNoise)
+        if (removed > 0) report.actions.push(`memory-noise-removed:${removed}`)
+      }
+      if (noiseCount.injected > 0) {
+        const removed = memory.prune((chunk) => chunk.r === 'user' && isSystemInjected(chunk.x))
+        if (removed > 0) report.actions.push(`memory-injected-removed:${removed}`)
       }
       // 类人脑：很淡很久没想起的 → 标记遗忘（不删除，还能被重新唤起）
       if (settings().memory?.brain?.enabled !== false) {
@@ -962,11 +987,8 @@ export function apply(ctx, pluginConfig) {
     // 4. 思维树：保留最近的一批
     try {
       const nodes = stateStore.value.mindTree.nodes
-      if (nodes.length > MAX_MIND_NODES) {
-        const drop = nodes.length - MAX_MIND_NODES
-        nodes.splice(0, drop)
-        report.actions.push(`mindtree-trimmed:${drop}`)
-      }
+      const dropped = trimList(nodes, MAX_MIND_NODES)
+      if (dropped > 0) report.actions.push(`mindtree-trimmed:${dropped}`)
       report.stats.mindNodes = nodes.length
     } catch (error) {
       report.warnings.push(`mindtree: ${String(error && error.message)}`)
@@ -977,15 +999,15 @@ export function apply(ctx, pluginConfig) {
 
     // 6. 自主念头列表截断
     const intents = stateStore.value.autonomy.intents ?? []
-    if (intents.length > 20) {
-      stateStore.value.autonomy.intents = intents.slice(-20)
-      report.actions.push('intents-trimmed')
-    }
+    const intentsDropped = trimList(intents, 20)
+    if (intentsDropped > 0) report.actions.push('intents-trimmed')
+    report.stats.health = healthScore(report)
 
     stateStore.value.maintenance = {
       lastAt: report.at,
       actions: report.actions,
       warnings: report.warnings,
+      details: report.details,
       stats: report.stats,
     }
     stateStore.schedule()
@@ -1556,7 +1578,7 @@ export function apply(ctx, pluginConfig) {
 
   registerTool({
     name: 'whale_maintain',
-    description: '自我维护：检查并修复插件自己的状态——剔除死模型、裁剪超量记忆、修补畸形配置、控制思维树长度，并返回健康报告。不负责进程重启与断线重连。',
+    description: '自我维护：体检并修复插件自己的毛病——补回缺失/损坏的设置与核心状态、归一化记忆块的类人脑字段、清理悬空联想、清掉噪音记忆、裁剪超量记忆与思维树，返回健康报告（含分数与修了什么）。不负责进程重启与断线重连。',
     parameters: { type: 'object', properties: {} },
     output: toolOutput({ ok: true }),
     execute: async () => ({ ok: true, report: selfCheck() }),
@@ -1726,6 +1748,7 @@ export function apply(ctx, pluginConfig) {
       sendJson(res, 200, {
         ok: true,
         maintenance: stateStore.value.maintenance ?? null,
+        score: healthScore(stateStore.value.maintenance ?? null),
         stats: {
           memoryChunks: (memoryStore.value.memory?.chunks ?? []).length,
           mindNodes: stateStore.value.mindTree.nodes.length,

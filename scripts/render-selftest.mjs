@@ -92,7 +92,7 @@ const fakeState = {
     ],
   },
   autonomy: { lastRunAt: 0, intents: [] },
-  maintenance: { at: Date.now(), actions: [], warnings: [], stats: {} },
+  maintenance: { at: Date.now(), actions: [], warnings: [], details: [], stats: { health: 94 } },
   dataDir: 'E:/DSH/whale',
 }
 
@@ -243,6 +243,15 @@ try {
   check('人物卡显示学到的教训', expandedFlat.includes('经历多了，我变得更好奇'))
   check('人物卡显示「我的活法（机制）」', cardFlat.includes('我的活法（机制）'))
   check('人物卡有成长开关与经历阈值', cardFlat.includes('会成长（经历会改变我）') && cardFlat.includes('多少条经历沉淀成一条教训'))
+
+  // 维护页签：健康分 + 发现的毛病 + 修复动作
+  hooks.cursor = 0
+  hooks.values[0] = fakeState
+  hooks.values[1] = 'maint'
+  const maintFlat = JSON.stringify(expand(Page()))
+  check('维护页显示「健康分」', maintFlat.includes('健康分'))
+  check('维护页显示「发现了什么」', maintFlat.includes('发现了什么'))
+  check('维护页显示上次体检时间', maintFlat.includes('上次体检'))
 } catch (error) {
   check('HUD 读数渲染', false, String(error && error.message))
 }
