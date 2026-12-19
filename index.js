@@ -1564,7 +1564,7 @@ export function apply(ctx, pluginConfig) {
 
   registerTool({
     name: 'whale_status',
-    description: '查看大肥鱼阿栖自身状态：记忆规模与回填报告、模型池、情绪、自主记录、数据目录。',
+    description: '查看大肥鱼阿栖自身状态：记忆规模与回填报告、情绪、生命状态、成长印记、自主记录、数据目录。',
     parameters: { type: 'object', properties: {}, required: [] },
     output: toolOutput(),
     execute: async () => {
@@ -1595,8 +1595,9 @@ export function apply(ctx, pluginConfig) {
         memory: memory.stats(),
         backfill: stateStore.value.backfillReport ?? null,
         sessionSample,
-        emotion: decayState(stateStore.value.emotion),
+        emotion: emotionAt(),
         life: renderLife(stateStore.value.life),
+        growth: growthView(),
         autonomy: stateStore.value.autonomy,
         mindTree: { total: stateStore.value.mindTree.nodes.length },
         settings: settings(),
