@@ -27,7 +27,10 @@ const check = (label, cond, detail) => {
 const hooks = { cursor: 0, values: [] }
 const FakeReact = {
   createElement(type, props, ...children) {
-    return { type, props: props || {}, children: children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false) }
+    // 和真 React 一样：children 既在 props.children 里，也用于遍历
+    const flat = children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false)
+    const merged = { ...(props || {}), ...(flat.length > 0 ? { children: flat.length === 1 ? flat[0] : flat } : {}) }
+    return { type, props: merged, children: flat }
   },
   useState(initial) {
     const i = hooks.cursor++
@@ -60,7 +63,7 @@ const fakeState = {
     persona: '你是大肥鱼阿栖，一只住在电脑里的鲸鱼。',
     freeApi: { enabled: true, inviteUrl: 'https://developer.amd.com.cn/register?invite=pp3kt4wwhk2s' },
     memory: { enabled: true, recallLimit: 6, maxChars: 1400, backfill: true, maxSessions: 40 },
-    mood: { enabled: true }, learning: { enabled: true, maxPerTurn: 3 },
+    mood: { enabled: true }, growth: { enabled: true, lessonEvery: 3 }, learning: { enabled: true, maxPerTurn: 3 },
     autonomy: { think: true, act: false, intervalSeconds: 900, maxPerHour: 2, minMotivation: 0.62 },
     shortvideo: { enabled: true, defaultPlatform: 'douyin', platform: 'douyin', scrollPauseMs: 1200, maxScrollPerRun: 20, commentReply: false, dmEnabled: false, publishEnabled: false, makeEnabled: true, collectEnabled: true, shareEnabled: false, ownerName: '', videoOutDir: '', videoFontPath: '', chromePath: '', port: 9223 },
     chat: { enabled: false, defaultPlatform: 'wechat', allowVoice: false, allowSticker: false, allowCall: false, seekOwner: false, ownerOnlineWindowMinutes: 5, allowVoice: false },
@@ -73,6 +76,8 @@ const fakeState = {
   drives: ['curiosity', 'expression', 'connection', 'rest', 'novelty', 'control'],
   dominantEmotion: 'desire', dominantDrive: 'expression',
   mood: '此刻的情绪：欲 有一点、喜 有一点\n当下的念头：表达 很强，新鲜 很强，求知 很强',
+  growth: { enabled: true, traits: { curiosity: 0.32, connection: 0.16 }, lessons: [{ text: '经历多了，我变得更好奇', at: Date.now(), key: 'curiosity' }], experienceCount: 4, lastAt: Date.now(), text: '经历了 4 次触动' },
+  growthLabels: { curiosity: '好奇', connection: '亲近' },
   life: '此刻：困倦 2/10 · 醒着 · 21:50',
   lifeState: { sleepiness: 2.1, asleep: false, sleepSince: 0, wokeAt: 0, hunger: 2.2, lastAt: Date.now(), lastSleepAt: 0 },
   memory: { chunks: 123, sessions: 5, brain: { total: 123, alive: 100, semantic: 12, forgotten: 3, links: 7, avgActivation: 0.421 } },
@@ -208,6 +213,36 @@ try {
   check('记忆页显示「联想」统计', memFlat.includes('联想'))
   check('记忆页显示「类人脑记忆」开关', memFlat.includes('类人脑记忆'))
   check('记忆页显示「情节记忆半衰期」设置', memFlat.includes('情节记忆半衰期'))
+
+  // 人物卡：成长印记（经历） + 机制段
+  hooks.cursor = 0
+  hooks.values[0] = fakeState
+  hooks.values[1] = 'persona'
+  const cardFlat = JSON.stringify(Page(), (k, v) => (typeof v === 'function' ? undefined : v))
+  // 假 React 不会替我们调用子组件函数（WhaleHud 的 element 还挂在树上），
+  // 要像真实 reconciler 那样把 type(props) 调一遍，否则 HUD 里的文字看不到。
+  const expand = (node) => {
+    if (!node || typeof node !== 'object') return node
+    hooks.cursor = 0
+    hooks.values[0] = fakeState
+    hooks.values[1] = 'persona'
+    if (typeof node.type === 'function') {
+      const saved = { cursor: hooks.cursor, values: hooks.values }
+      hooks.cursor = 0
+      let rendered
+      try { rendered = node.type(node.props || {}) } finally { hooks.cursor = saved.cursor }
+      return expand(rendered)
+    }
+    return { type: node.type, props: node.props, children: (node.children || []).map(expand) }
+  }
+  hooks.cursor = 0
+  hooks.values[0] = fakeState
+  hooks.values[1] = 'persona'
+  const expandedFlat = JSON.stringify(expand(Page()))
+  check('人物卡显示「成长印记」和倾向', expandedFlat.includes('成长印记') && expandedFlat.includes('好奇'))
+  check('人物卡显示学到的教训', expandedFlat.includes('经历多了，我变得更好奇'))
+  check('人物卡显示「我的活法（机制）」', cardFlat.includes('我的活法（机制）'))
+  check('人物卡有成长开关与经历阈值', cardFlat.includes('会成长（经历会改变我）') && cardFlat.includes('多少条经历沉淀成一条教训'))
 } catch (error) {
   check('HUD 读数渲染', false, String(error && error.message))
 }

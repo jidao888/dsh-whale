@@ -34,6 +34,9 @@ import {
   createLifeState, tickLife, goSleep, wakeUp, renderLife, isPastBedtime,
   LIFE_DEFAULTS,
 } from './src/life.js'
+import {
+  GROWTH_DEFAULTS, GROWTH_LABELS, createGrowth, observe, baselineShift, renderGrowth, describeGrowth,
+} from './src/growth.js'
 
 export const name = 'whale'
 export const inject = ['systemPrompt', 'tools', 'sessionQuery', 'agentDefaultModel', 'llm', 'webServer']
@@ -59,6 +62,8 @@ const DEFAULT_SETTINGS = {
     },
   },
   mood: { enabled: true },
+  // 成长：经历留下印记，积累多次才沉淀成教训；长期倾向只轻轻推一下情绪底色。
+  growth: { enabled: true, lessonEvery: 3, maxShift: 0.12 },
   learning: { enabled: true, maxPerTurn: 3 },
   // 免费模型 API 额度：填在「模型」里（DSH 的模型设置），不在本插件里另设模型池。
   freeApi: {
@@ -179,6 +184,7 @@ export function apply(ctx, pluginConfig) {
     settings: DEFAULT_SETTINGS,
     emotion: createEmotionState(),
     life: createLifeState(),
+    growth: createGrowth(),
     mindTree: { nodes: [] },
     autonomy: { lastRunAt: 0, runs: [], intents: [] },
   }, { log })
@@ -203,6 +209,9 @@ export function apply(ctx, pluginConfig) {
   // 生命状态（困倦/睡/饿）——旧 state 没有这个字段，补一份比让它 undefined 强。
   if (!stateStore.value.life || typeof stateStore.value.life !== 'object') {
     stateStore.value.life = createLifeState()
+  }
+  if (!stateStore.value.growth || typeof stateStore.value.growth !== 'object') {
+    stateStore.value.growth = createGrowth()
   }
   // 模型池已整个移除（用户要求），把旧 state 里残留的 pool 数据清掉，别留一个死字段。
   if (stateStore.value.pool !== undefined) {
@@ -405,6 +414,19 @@ export function apply(ctx, pluginConfig) {
       }
       // 自主学习：从用户输入里提炼长期事实
       learnFrom(text, { sessionId, seq: Number(event.seq) || 0, source: 'chat' })
+      // 成长：只从真实对话里读倾向（系统注入的前面已挡掉）。
+      if (settings().enabled && settings().growth?.enabled !== false) {
+        try {
+          if (!stateStore.value.growth) stateStore.value.growth = createGrowth()
+          const grew = observe(stateStore.value.growth, text, Date.now(), settings().growth)
+          if (grew) {
+            stateStore.schedule()
+            if (grew.lesson) log(`whale: 成长：${grew.lesson}`)
+          }
+        } catch (error) {
+          log(`whale: 成长记录失败（${String(error && error.message)}）`)
+        }
+      }
     } else {
       // assistant 的消息照常进记忆（用于跨会话回忆）
       memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
@@ -522,12 +544,52 @@ export function apply(ctx, pluginConfig) {
     return String(s.persona ?? '')
   }
 
+  /**
+   * 把成长印记折回情绪底色：长期好奇/亲密会让它回落时停得更高一点。
+   * 这是「经历 → 人格」最轻的一步，不覆盖用户写的人格文本。
+   */
+  const emotionAt = (now = Date.now()) => {
+    const state = decayState(stateStore.value.emotion, now)
+    const shift = baselineShift(stateStore.value.growth, settings().growth)
+    for (const [key, delta] of Object.entries(shift)) {
+      if (state.emotions && key in state.emotions) state.emotions[key] = Math.max(0, Math.min(1, Number(state.emotions[key]) + delta))
+      else if (state.drives && key in state.drives) state.drives[key] = Math.max(0, Math.min(1, Number(state.drives[key]) + delta))
+    }
+    return state
+  }
+
   const moodText = () => {
     const s = settings()
     if (!s.enabled || !s.mood.enabled) return ''
-    stateStore.value.emotion = decayState(stateStore.value.emotion)
+    stateStore.value.emotion = emotionAt()
     stateStore.schedule()
     return renderMood(stateStore.value.emotion)
+  }
+
+  /** 成长印记（给系统提示词）：不是标签墙，是经历留下的倾向。 */
+  const growthText = () => {
+    if (!settings().enabled || settings().growth?.enabled === false) return ''
+    const growth = stateStore.value.growth
+    if (!growth) return ''
+    const lines = []
+    const rendered = renderGrowth(growth)
+    if (rendered) lines.push(rendered)
+    const lessons = (growth.lessons ?? []).slice(-3)
+    if (lessons.length > 0) lines.push('你记住的教训：' + lessons.map((item) => item.text).join('；'))
+    return lines.join('\n')
+  }
+
+  /** 设置页/状态接口用的成长摘要。 */
+  const growthView = () => {
+    const g = stateStore.value.growth || createGrowth()
+    return {
+      enabled: settings().growth?.enabled !== false,
+      traits: { ...(g.traits || {}) },
+      lessons: (g.lessons || []).slice(-6),
+      experienceCount: Number(g.experienceCount) || 0,
+      lastAt: Number(g.lastAt) || 0,
+      text: describeGrowth(g),
+    }
   }
 
   /**
@@ -598,6 +660,7 @@ export function apply(ctx, pluginConfig) {
 
   const disposers = []
   disposers.push(ctx.systemPrompt.context({ name: 'whale/persona', order: 120, text: () => personaText() }))
+  disposers.push(ctx.systemPrompt.context({ name: 'whale/growth', order: 125, text: () => growthText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/mood', order: 140, text: () => moodText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/life', order: 150, text: () => lifeText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/memory', order: 160, text: (assemblyContext) => memoryText(assemblyContext) }))
@@ -844,7 +907,7 @@ export function apply(ctx, pluginConfig) {
   const tunedScrollCount = (requested) => {
     const base = Math.max(1, Number(requested) || 5)
     if (!settings().mood.enabled) return base
-    const emotion = decayState(stateStore.value.emotion)
+    const emotion = emotionAt()
     const rest = Number(emotion.drives.rest) || 0
     const curiosity = Number(emotion.drives.curiosity) || 0
     const novelty = Number(emotion.drives.novelty) || 0
@@ -909,8 +972,8 @@ export function apply(ctx, pluginConfig) {
       report.warnings.push(`mindtree: ${String(error && error.message)}`)
     }
 
-    // 5. 情绪：把时间戳拉到现在，避免长期没活动后一次衰减过头
-    stateStore.value.emotion = decayState(stateStore.value.emotion)
+    // 5. 情绪：把时间戳拉到现在，避免长期没活动后一次衰减过头（带成长后的底色）
+    stateStore.value.emotion = emotionAt()
 
     // 6. 自主念头列表截断
     const intents = stateStore.value.autonomy.intents ?? []
@@ -982,7 +1045,7 @@ export function apply(ctx, pluginConfig) {
   const produceIntent = () => {
     const s = settings()
     if (!s.enabled || !s.autonomy.think) return null
-    const emotion = decayState(stateStore.value.emotion)
+    const emotion = emotionAt()
     let drive = dominantDrive(emotion)
     const mood = dominantEmotion(emotion)
     const minMotivation = Number(s.autonomy.minMotivation) || 0.62
@@ -1099,7 +1162,7 @@ export function apply(ctx, pluginConfig) {
     parameters: { type: 'object', properties: {}, required: [] },
     output: toolOutput({ ok: true }),
     execute: async () => {
-      const state = decayState(stateStore.value.emotion)
+      const state = emotionAt()
       return {
         ok: true,
         emotion: state.emotions,
@@ -1560,6 +1623,8 @@ export function apply(ctx, pluginConfig) {
         dominantEmotion: dominantEmotion(emotion),
         dominantDrive: dominantDrive(emotion),
         mood: renderMood(emotion),
+        growth: growthView(),
+        growthLabels: GROWTH_LABELS,
         life: renderLife(stateStore.value.life),
         // 数字版生命状态，给设置页的 HUD 仪表盘用（困倦/饿/睡没睡）
         lifeState: stateStore.value.life ?? null,
@@ -1901,13 +1966,14 @@ export function apply(ctx, pluginConfig) {
 
     if (method === 'GET' && route === '/emotion') {
       // 设置页要能直接读当前情绪，不必先发一次刺激。
-      const emotion = decayState(stateStore.value.emotion)
+      const emotion = emotionAt()
       sendJson(res, 200, {
         ok: true,
         emotion,
         dominantEmotion: dominantEmotion(emotion),
         dominantDrive: dominantDrive(emotion),
         influence: stateStore.value.influence ?? null,
+        growth: growthView(),
       })
       return
     }
@@ -1915,7 +1981,7 @@ export function apply(ctx, pluginConfig) {
     if (method === 'POST' && route === '/emotion') {
       const body = await readBody(req)
       if (!body || typeof body !== 'object') { sendJson(res, 400, { ok: false, error: '需要 JSON 对象' }); return }
-      const next = decayState(stateStore.value.emotion)
+      const next = emotionAt()
       if (body.stimulus !== undefined) {
         stateStore.value.emotion = applyStimulus(next, String(body.stimulus))
       } else if (body.set && typeof body.set === 'object') {
