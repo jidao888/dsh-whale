@@ -41,6 +41,7 @@ import {
 } from './src/growth.js'
 import { healState, healChunks, countNoise, trimList, healthScore } from './src/health.js'
 import { personaWithDrift, rollDrift } from './src/evolve.js'
+import { applyLayers, layerStats } from './src/memoryLayers.js'
 
 export const name = 'whale'
 export const inject = ['systemPrompt', 'tools', 'sessionQuery', 'agentDefaultModel', 'llm', 'webServer']
@@ -64,6 +65,8 @@ const DEFAULT_SETTINGS = {
       forgetAfterDays: 40,
       linkLimit: 6,
     },
+    // 经历记忆分层（对照上游）：7 天内细节 / 7–60 天概要 / 60 天以上淡出默认
+    layers: { enabled: true, detailDays: 7, fadeDays: 60 },
   },
   mood: { enabled: true },
   // 成长：经历留下印记，积累多次才沉淀成教训；长期倾向只轻轻推一下情绪底色。
@@ -646,16 +649,26 @@ export function apply(ctx, pluginConfig) {
       excludeSessionId: sessionId,
     })
     if (hits.length === 0) return ''
+    // 经历记忆分层（对照上游）：7 天内细节 / 7–60 天概要 / 60 天以上淡出默认；偏好与未完成保留细节
+    const layersOn = s.memory?.layers?.enabled !== false
+    const layered = layersOn
+      ? applyLayers(hits, Date.now(), { detailDays: s.memory?.layers?.detailDays, fadeDays: s.memory?.layers?.fadeDays })
+      : { visible: hits, hiddenFaded: 0 }
+    const shown = layered.visible
+    if (shown.length === 0) return ''
     const budget = Number(s.memory.maxChars) || 1400
     const lines = ['以前聊过、和这次相关的事（不是本轮对话内容）：']
     let used = lines[0].length
-    for (const hit of hits) {
+    for (const hit of shown) {
       const when = new Date(hit.time).toISOString().slice(0, 10)
-      // 类人脑标注：被反复想起、已巩固的记忆标「熟」，线联想带出来的标「联想」
-      const mark = hit.kind === 'semantic' ? '熟' : ''
-      const via = hit.via !== undefined ? '联想' : ''
-      const tags = [mark, via].filter(Boolean).join('·')
-      const line = `- [${when} ${hit.role}${tags ? ' ' + tags : ''}] ${hit.text.replace(/\s+/g, ' ').slice(0, 240)}`
+      // 标注：被反复想起已巩固的标「熟」、联想带出来的标「联想」、概要层/保留类也有提示
+      const marks = []
+      if (hit.kind === 'semantic') marks.push('熟')
+      if (hit.via !== undefined) marks.push('联想')
+      if (hit.layer === 'summary') marks.push('概要')
+      if (hit.kept) marks.push('记得牢')
+      const tags = marks.join('·')
+      const line = `- [${when} ${hit.role}${tags ? ' ' + tags : ''}] ${String(hit.text).replace(/\s+/g, ' ').slice(0, 240)}`
       if (used + line.length > budget) break
       lines.push(line)
       used += line.length
@@ -1628,7 +1641,7 @@ export function apply(ctx, pluginConfig) {
       return {
         ok: true,
         dataDir,
-        memory: memory.stats(),
+        memory: { ...memory.stats(), layers: layerStats(memory.chunks, Date.now(), settings().memory?.layers) },
         backfill: stateStore.value.backfillReport ?? null,
         sessionSample,
         emotion: emotionAt(),
@@ -1665,7 +1678,7 @@ export function apply(ctx, pluginConfig) {
         life: renderLife(stateStore.value.life),
         // 数字版生命状态，给设置页的 HUD 仪表盘用（困倦/饿/睡没睡）
         lifeState: stateStore.value.life ?? null,
-        memory: memory.stats(),
+        memory: { ...memory.stats(), layers: layerStats(memory.chunks, Date.now(), settings().memory?.layers) },
         mindTree: { total: stateStore.value.mindTree.nodes.length },
         learning: {
           enabled: settings().learning?.enabled !== false,

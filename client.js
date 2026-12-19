@@ -169,6 +169,11 @@ window.__ModuleLoader__.load({
       brainForgotten: '已遗忘',
       brainLinks: '联想',
       brainAvgAct: '平均激活',
+      layerDetail: '细节层',
+      layerSummary: '概要层',
+      layerFaded: '淡出层',
+      layerKept: '保留（偏好/未完成）',
+      layersEnabled: '经历记忆分层（7 天概要 / 60 天淡出）',
       brainEnabled: '类人脑记忆（衰减/巩固/遗忘/联想）',
       brainHalfLife: '情节记忆半衰期（天）',
       brainSemanticHalfLife: '巩固后半衰期（天）',
@@ -346,6 +351,11 @@ window.__ModuleLoader__.load({
       brainForgotten: 'Forgotten',
       brainLinks: 'Associations',
       brainAvgAct: 'Avg activation',
+      layerDetail: 'Detail',
+      layerSummary: 'Summary',
+      layerFaded: 'Faded',
+      layerKept: 'Kept (preferences / unfinished)',
+      layersEnabled: 'Layered memory (7-day summary / 60-day fade)',
       brainEnabled: 'Brain-like memory (decay / consolidation / forgetting / association)',
       brainHalfLife: 'Episodic half-life (days)',
       brainSemanticHalfLife: 'Consolidated half-life (days)',
@@ -856,6 +866,23 @@ window.__ModuleLoader__.load({
               h(Stat, { label: t('brainForgotten'), value: brain.forgotten ?? 0 }),
               h(Stat, { label: t('brainLinks'), value: brain.links ?? 0 }),
               h(Stat, { label: t('brainAvgAct'), value: brain.avgActivation ?? 0 }),
+            ),
+            // 经历记忆分层：细节 / 概要 / 淡出 / 保留
+            (() => {
+              const layers = (state.memory && state.memory.layers) || {}
+              return h('div', { style: { marginBottom: 10 } },
+                h(Stat, { label: t('layerDetail'), value: layers.detail ?? 0 }),
+                h(Stat, { label: t('layerSummary'), value: layers.summary ?? 0 }),
+                h(Stat, { label: t('layerFaded'), value: layers.faded ?? 0 }),
+                h(Stat, { label: t('layerKept'), value: layers.kept ?? 0 }),
+              )
+            })(),
+            h(Field, { label: t('layersEnabled') },
+              h(Toggle, {
+                checked: (settings.memory && settings.memory.layers && settings.memory.layers.enabled) !== false,
+                label: (settings.memory && settings.memory.layers && settings.memory.layers.enabled) !== false ? t('on') : t('off'),
+                onChange: (value) => saveSettings({ memory: { layers: { enabled: value } } }),
+              }),
             ),
             h(Field, { label: t('brainEnabled') },
               h(Toggle, {
