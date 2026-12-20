@@ -605,20 +605,64 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** 数字设置行：失焦或回车才写，避免边打字边存。 */
-    function NumberField(props) {
+    /**
+     * 文本设置行：本地存草稿，失焦 / 回车才写回设置。
+     * 之前是受控 + 每敲一个字就 POST 一次再整页 reload —— 回包稍慢输入框就把你打的字冲回旧值，
+     * 所以「主人 QQ 输不上」。草稿在本地，写的时候只提交一次。
+     */
+    function TextField(props) {
+      const [draft, setDraft] = React.useState(props.value ?? '')
+      const [focused, setFocused] = React.useState(false)
+      React.useEffect(() => { if (!focused) setDraft(props.value ?? '') }, [props.value, focused])
+      const commit = () => {
+        if (draft !== (props.value ?? '')) props.onCommit(draft)
+      }
       return h('input', {
-        style: { ...C.input, flex: '0 0 120px', minWidth: 90 },
+        style: { ...C.input, ...(props.style || {}) },
+        type: props.type || 'text',
+        inputMode: props.inputMode,
+        placeholder: props.placeholder,
+        value: draft,
+        spellCheck: false,
+        autoComplete: 'off',
+        onFocus: () => setFocused(true),
+        onBlur: () => { setFocused(false); commit() },
+        onChange: (event) => setDraft(event.target.value),
+        onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } },
+      })
+    }
+
+    /**
+     * 数字设置行：真的做到「失焦或回车才写」。
+     * 之前注释这么写、代码却在 onChange 里逐字 saveSettings → POST + 整页 reload，
+     * 打字被回包冲回去（输入框叫你打的字吃掉了）。草稿放本地，提交只发生一次。
+     */
+    function NumberField(props) {
+      const text = (v) => (v === undefined || v === null ? '' : String(v))
+      const [draft, setDraft] = React.useState(text(props.value))
+      const [focused, setFocused] = React.useState(false)
+      React.useEffect(() => { if (!focused) setDraft(text(props.value)) }, [props.value, focused])
+      const commit = () => {
+        const raw = draft.trim()
+        if (raw === '' || !Number.isFinite(Number(raw))) { setDraft(text(props.value)); return }
+        let n = Number(raw)
+        if (props.min !== undefined) n = Math.max(Number(props.min), n)
+        if (props.max !== undefined) n = Math.min(Number(props.max), n)
+        setDraft(String(n))
+        if (n !== Number(props.value) && props.onChange) props.onChange(n)
+      }
+      return h('input', {
+        style: { ...C.input, flex: '0 0 120px', minWidth: 90, ...(props.style || {}) },
         type: 'number',
         min: props.min,
         max: props.max,
         step: props.step,
-        value: props.value,
+        value: draft,
         disabled: props.disabled,
-        onChange: (event) => {
-          const raw = event.target.value
-          if (props.onChange && raw !== '') props.onChange(Number(raw))
-        },
+        onFocus: () => setFocused(true),
+        onBlur: () => { setFocused(false); commit() },
+        onChange: (event) => setDraft(event.target.value),
+        onKeyDown: (event) => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } },
       })
     }
 
@@ -1113,23 +1157,20 @@ window.__ModuleLoader__.load({
             ),
             h('div', { style: { ...C.row, marginTop: 10 } },
               h('label', { style: C.label }, t('interval')),
-              h('input', {
-                style: { ...C.input, flex: '0 0 100px' },
-                type: 'number', min: 60, value: settings.autonomy.intervalSeconds,
-                onChange: (event) => saveSettings({ autonomy: { intervalSeconds: Number(event.target.value) } }),
+              h(NumberField, {
+                style: { flex: '0 0 100px' }, min: 60, value: settings.autonomy.intervalSeconds,
+                onChange: (value) => saveSettings({ autonomy: { intervalSeconds: value } }),
               }),
               h('label', { style: C.label }, t('minMotivation')),
-              h('input', {
-                style: { ...C.input, flex: '0 0 100px' },
-                type: 'number', min: 0, max: 1, step: 0.05, value: settings.autonomy.minMotivation,
-                onChange: (event) => saveSettings({ autonomy: { minMotivation: Number(event.target.value) } }),
+              h(NumberField, {
+                style: { flex: '0 0 100px' }, min: 0, max: 1, step: 0.05, value: settings.autonomy.minMotivation,
+                onChange: (value) => saveSettings({ autonomy: { minMotivation: value } }),
               }),
               h('label', { style: C.label }, t('maxPerHour')),
-              h('input', {
-                style: { ...C.input, flex: '0 0 100px' },
-                type: 'number', min: 0, max: 60, step: 1,
+              h(NumberField, {
+                style: { flex: '0 0 100px' }, min: 0, max: 60, step: 1,
                 value: settings.autonomy.maxPerHour ?? 2,
-                onChange: (event) => saveSettings({ autonomy: { maxPerHour: Number(event.target.value) } }),
+                onChange: (value) => saveSettings({ autonomy: { maxPerHour: value } }),
               }),
             ),
             h('div', { style: { ...C.row, marginTop: 10 } },
@@ -1253,16 +1294,14 @@ window.__ModuleLoader__.load({
                 onChange: (event) => saveSettings({ shortvideo: { defaultPlatform: event.target.value } }),
               }, platforms.map((key) => h('option', { key, value: key }, key))),
               h('label', { style: C.label }, t('svPause')),
-              h('input', {
-                style: { ...C.input, flex: '0 0 100px' },
-                type: 'number', min: 200, step: 100, value: sv.scrollPauseMs || 1200,
-                onChange: (event) => saveSettings({ shortvideo: { scrollPauseMs: Number(event.target.value) } }),
+              h(NumberField, {
+                style: { flex: '0 0 100px' }, min: 200, step: 100, value: sv.scrollPauseMs || 1200,
+                onChange: (value) => saveSettings({ shortvideo: { scrollPauseMs: value } }),
               }),
               h('label', { style: C.label }, t('svMaxScroll')),
-              h('input', {
-                style: { ...C.input, flex: '0 0 90px' },
-                type: 'number', min: 1, max: 200, value: sv.maxScrollPerRun || 20,
-                onChange: (event) => saveSettings({ shortvideo: { maxScrollPerRun: Number(event.target.value) } }),
+              h(NumberField, {
+                style: { flex: '0 0 90px' }, min: 1, max: 200, value: sv.maxScrollPerRun || 20,
+                onChange: (value) => saveSettings({ shortvideo: { maxScrollPerRun: value } }),
               }),
             ),
             h('div', { style: { ...C.row, marginTop: 10 } },
@@ -1301,27 +1340,24 @@ window.__ModuleLoader__.load({
             ),
             h('div', { style: { ...C.row, marginTop: 10 } },
               h('label', { style: C.label }, t('svOwner')),
-              h('input', {
-                style: C.input,
+              h(TextField, {
                 placeholder: t('svOwnerPlaceholder'),
                 value: sv.ownerName || '',
-                onChange: (event) => saveSettings({ shortvideo: { ownerName: event.target.value } }),
+                onCommit: (v) => saveSettings({ shortvideo: { ownerName: v.trim() } }),
               }),
             ),
             // 浏览器路径与 CDP 端口：自动刷平台靠它连本机 Chrome/Edge
             h('div', { style: { ...C.row, marginTop: 10 } },
               h('label', { style: C.label }, t('svChromePath')),
-              h('input', {
-                style: C.input,
+              h(TextField, {
                 placeholder: 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
                 value: sv.chromePath || '',
-                onChange: (event) => saveSettings({ shortvideo: { chromePath: event.target.value } }),
+                onCommit: (v) => saveSettings({ shortvideo: { chromePath: v.trim() } }),
               }),
               h('label', { style: C.label }, t('svPort')),
-              h('input', {
-                style: { ...C.input, flex: '0 0 100px' },
-                type: 'number', min: 1024, max: 65535, value: sv.port || 9223,
-                onChange: (event) => saveSettings({ shortvideo: { port: Number(event.target.value) } }),
+              h(NumberField, {
+                style: { flex: '0 0 100px' }, min: 1024, max: 65535, value: sv.port || 9223,
+                onChange: (value) => saveSettings({ shortvideo: { port: value } }),
               }),
             ),
             h('div', { style: { ...C.row, marginTop: 12 } },
@@ -1489,20 +1525,18 @@ window.__ModuleLoader__.load({
             ),
             h('div', { style: { ...C.row, marginTop: 10 } },
               h('label', { style: C.label }, t('svFontPath')),
-              h('input', {
-                style: C.input,
+              h(TextField, {
                 placeholder: 'C:\\Windows\\Fonts\\msyh.ttc',
                 value: sv.videoFontPath || '',
-                onChange: (event) => saveSettings({ shortvideo: { videoFontPath: event.target.value } }),
+                onCommit: (v) => saveSettings({ shortvideo: { videoFontPath: v.trim() } }),
               }),
             ),
             h('div', { style: { ...C.row, marginTop: 10 } },
               h('label', { style: C.label }, t('svOutDir')),
-              h('input', {
-                style: C.input,
+              h(TextField, {
                 placeholder: t('svOutDirPlaceholder'),
                 value: sv.videoOutDir || '',
-                onChange: (event) => saveSettings({ shortvideo: { videoOutDir: event.target.value } }),
+                onCommit: (v) => saveSettings({ shortvideo: { videoOutDir: v.trim() } }),
               }),
             ),
             h('p', { style: { ...C.label, marginTop: 12 } }, t('svLog')),
@@ -1536,27 +1570,28 @@ window.__ModuleLoader__.load({
               const ob = chat.onebot || {}
               return h('div', {},
                 h(Field, { label: t('onebotUrl') },
-                  h('input', {
-                    style: C.input, placeholder: 'http://127.0.0.1:3000', value: ob.baseURL || '',
-                    onChange: (event) => saveSettings({ chat: { onebot: { baseURL: event.target.value } } }),
+                  h(TextField, {
+                    placeholder: 'http://127.0.0.1:3000', value: ob.baseURL || '',
+                    onCommit: (v) => saveSettings({ chat: { onebot: { baseURL: v.trim() } } }),
                   }),
                 ),
                 h(Field, { label: t('onebotToken') },
-                  h('input', {
-                    style: C.input, placeholder: t('onebotTokenHint'), value: ob.accessToken || '',
-                    onChange: (event) => saveSettings({ chat: { onebot: { accessToken: event.target.value } } }),
+                  h(TextField, {
+                    placeholder: t('onebotTokenHint'), value: ob.accessToken || '',
+                    onCommit: (v) => saveSettings({ chat: { onebot: { accessToken: v.trim() } } }),
                   }),
                 ),
                 h(Field, { label: t('onebotOwner') },
-                  h('input', {
-                    style: C.input, placeholder: t('onebotOwnerHint'), value: ob.ownerId || '',
-                    onChange: (event) => saveSettings({ chat: { onebot: { ownerId: event.target.value } } }),
+                  h(TextField, {
+                    placeholder: t('onebotOwnerHint'), value: ob.ownerId || '',
+                    inputMode: 'numeric',
+                    onCommit: (v) => saveSettings({ chat: { onebot: { ownerId: v.replace(/\D/g, '') } } }),
                   }),
                 ),
                 h(Field, { label: t('onebotWs') },
-                  h('input', {
-                    style: C.input, placeholder: 'ws://127.0.0.1:3001', value: ob.wsUrl || '',
-                    onChange: (event) => saveSettings({ chat: { onebot: { wsUrl: event.target.value } } }),
+                  h(TextField, {
+                    placeholder: 'ws://127.0.0.1:3001', value: ob.wsUrl || '',
+                    onCommit: (v) => saveSettings({ chat: { onebot: { wsUrl: v.trim() } } }),
                   }),
                 ),
               )
@@ -1705,10 +1740,9 @@ window.__ModuleLoader__.load({
                 onChange: (value) => saveSettings({ learning: { enabled: value } }),
               }),
               h('label', { style: C.label }, t('learnMax')),
-              h('input', {
-                style: { ...C.input, flex: '0 0 90px' },
-                type: 'number', min: 1, max: 10, value: learning.maxPerTurn || 3,
-                onChange: (event) => saveSettings({ learning: { maxPerTurn: Number(event.target.value) } }),
+              h(NumberField, {
+                style: { flex: '0 0 90px' }, min: 1, max: 10, value: learning.maxPerTurn || 3,
+                onChange: (value) => saveSettings({ learning: { maxPerTurn: value } }),
               }),
             ),
             h('div', { style: { marginTop: 10 } },

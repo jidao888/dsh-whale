@@ -258,6 +258,15 @@ try {
   hooks.values[0] = fakeState
   hooks.values[1] = 'mood'
   const moodFlat = JSON.stringify(Page())
+  // 回归：设置页文本框不能「每敲一个字 POST + 整页 reload」（会把输入冲回旧值 → 主人 QQ 输不上）
+  {
+    const c = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    check('有 TextField 草稿组件', /function TextField\(props\)/.test(c) && /onBlur: \(\) => \{ setFocused\(false\); commit\(\) \}/.test(c))
+    check('主人 QQ 用 TextField（失焦提交）', /label: t\('onebotOwner'\)[\s\S]{0,200}h\(TextField/.test(c) && /onebot: \{ ownerId: v\.replace/.test(c))
+    check('OneBot 四个字段都是 TextField', (c.match(/onCommit: \(v\) => saveSettings\(\{ chat: \{ onebot:/g) || []).length === 4)
+    check('没有再对 onebot 逐字 onSubmit（onChange saveSettings）', !/onChange: \(event\) => saveSettings\(\{ chat: \{ onebot/.test(c))
+    check('文本框不会在输入时被外部值覆盖', /if \(!focused\) setDraft\(props\.value \?\? ''\)/.test(c))
+  }
   check('情绪页显示「三层情感」', moodFlat.includes('三层情感'))
 } catch (error) {
   check('HUD 读数渲染', false, String(error && error.message))
