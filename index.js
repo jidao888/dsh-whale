@@ -51,6 +51,9 @@ import {
   parseOneBotEvent, createInbox, pushInbox, unreadInbox, ackInbox, renderInbox, inboxSummary,
 } from './src/inbox.js'
 import { moonlamp, renderMoonlamp, moonlampSummary } from './src/moonlamp.js'
+import {
+  createQqHistory, pushQqHistory, buildQqSystem, toModelMessages, collectStreamText, trimReply,
+} from './src/qqchat.js'
 import { rummage, renderRummage } from './src/rummage.js'
 import {
   atlasOf, renderAtlas, dream, renderDream, createMimosa, plantSeed, touchSeeds, renderMimosa,
@@ -237,6 +240,7 @@ export function apply(ctx, pluginConfig) {
     dreamLast: null,
     moonlamp: null,
     inbox: { items: [], updatedAt: 0 },
+    qqHistory: { messages: [], updatedAt: 0 },
     mindTree: { nodes: [] },
     autonomy: { lastRunAt: 0, runs: [], intents: [] },
   }, { log })
@@ -416,8 +420,70 @@ export function apply(ctx, pluginConfig) {
   let qqWsRetry = null
   let qqWsConnected = false
   let qqWsLastError = ''
-  /** 最近一次主人从 QQ 发消息的 user_id（鲸鱼回话时要发回给谁） */
-  let qqReplyTarget = ''
+  /** QQ 专用短对话历史（和编程会话分开）：{ messages: [{role,text,at}], updatedAt } */
+  const qqHistory = stateStore.value.qqHistory ?? (stateStore.value.qqHistory = createQqHistory())
+  /** 同一时间只回一条 QQ 消息（避免并发乱序）；忙时排个小队列 */
+  let qqBusy = false
+  const qqQueue = []
+
+  /**
+   * QQ 专用对话：收到主人私聊 → 用「当前默认模型」+ 人格/情绪/生命状态/记忆 → 生成一条回复 → 发回 QQ。
+   * 不走主会话（主会话可能在干别的活），也不会把编程思路发到 QQ。
+   */
+  const answerQq = async (item) => {
+    if (qqBusy) { qqQueue.push(item); log('whale: QQ 上一条还在回，这条先排队'); return }
+    qqBusy = true
+    const startedAt = Date.now()
+    try {
+      const s = settings()
+      if (s.enabled === false) { log('whale: 插件未启用，QQ 不回'); return }
+      // 1) 模型：DSH 当前默认模型
+      let selection = null
+      try { selection = ctx.agentDefaultModel?.currentSelection?.() } catch {}
+      const provider = selection?.provider ?? selection?.providerId ?? ''
+      const model = selection?.model ?? selection?.modelId ?? ''
+      if (!provider || !model) { log(`whale: QQ 无法回复——读不到默认模型（${JSON.stringify(selection)}）`); return }
+      // 2) 拼系统提示词：人格（含口吻漂移）+ 成长 + 情绪 + 生命状态 + 回忆
+      const remember = []
+      try {
+        const hits = memory.search(String(item.text ?? ''), { limit: 3, excludeSessionId: lastActiveSessionId, reinforceHits: false })
+        for (const h of hits) remember.push(h.text)
+      } catch {}
+      const parts = {
+        persona: personaText(),
+        growth: growthText(),
+        mood: moodText(),
+        life: lifeText(),
+        memory: remember.length ? `你想起以前聊过的（不是这轮内容）：${remember.join('；')}` : '',
+      }
+      const system = buildQqSystem(parts)
+      // 3) 历史：把这条用户消息先塞进历史，再一起给模型
+      pushQqHistory(qqHistory, 'user', item.text, startedAt)
+      const messages = toModelMessages({ messages: qqHistory.messages.slice(0, -1) }, item.text)
+      // 4) 流式调用
+      const chunks = []
+      if (!ctx.llm || typeof ctx.llm.stream !== 'function') { log('whale: QQ 无法回复——ctx.llm 不可用'); return }
+      for await (const chunk of ctx.llm.stream({ provider, model, system, messages, temperature: 0.8, maxTokens: 300 })) {
+        chunks.push(chunk)
+      }
+      const reply = trimReply(collectStreamText(chunks))
+      if (!reply) { log('whale: QQ 模型没吐字（空回复）'); return }
+      // 5) 发回 QQ
+      const opened = await getChatSession('qq')
+      const sent = await opened.adapter.sendText(reply, item.userId)
+      if (!sent?.ok) { log(`whale: QQ 回复发送失败（${String(sent?.error ?? '未知')}）`); return }
+      pushQqHistory(qqHistory, 'assistant', reply, Date.now())
+      stateStore.schedule()
+      log(`whale: QQ 回了 ${item.userId}（${Math.round((Date.now() - startedAt) / 1000)}s）：${reply.slice(0, 60)}`)
+      try { influence({ source: 'chat', action: 'reply', detail: reply.slice(0, 120) }) } catch {}
+    } catch (error) {
+      log(`whale: QQ 回复异常（${String(error?.message ?? error)}）`)
+    } finally {
+      qqBusy = false
+      const next = qqQueue.shift()
+      if (next) answerQq(next).catch((error) => log(`whale: QQ 排队回复失败（${String(error?.message ?? error)}）`))
+    }
+  }
   const stopQqWs = () => {
     if (qqWsRetry) { clearTimeout(qqWsRetry); qqWsRetry = null }
     if (qqWs) { try { qqWs.close() } catch {} ; qqWs = null }
@@ -443,17 +509,13 @@ export function apply(ctx, pluginConfig) {
           try { if (!stateStore.value.contact) stateStore.value.contact = createContactState(); recordIncoming(stateStore.value.contact, Date.now()) } catch {}
         }
         if (pushInbox(qqInbox, item, Date.now())) {
+          // 从收件箱里拿掉（QQ 通道自己回，不再让编程会话看到）
+          qqInbox.items = (qqInbox.items ?? []).filter((x) => x.messageId !== item.messageId)
           stateStore.schedule()
           log(`whale: QQ 收到主人消息（${item.text.slice(0, 40)}）`)
-          // 有活着的 agent 会话 → 叫醒它回话；它说的话由 indexEvent 的 assistant 分支发回 QQ
-          const target = liveAgents.values().next().value
-          if (target && typeof target.followup === 'function' && settings().chat?.autoReply !== false) {
-            qqReplyTarget = item.userId
-            Promise.resolve(target.followup(autonomyMessage(`（主人从 QQ 发来）${item.text}`))).catch((error) => {
-              log(`whale: QQ 叫醒失败（${String(error?.message ?? error)}）`)
-            })
-          } else {
-            log('whale: QQ 收到消息，但当前没有活跃会话——先收进未读，等下一轮看到再回')
+          // QQ 专用对话通道：用当前模型 + 人格/情绪/记忆 直接生成回复发回 QQ
+          if (settings().chat?.autoReply !== false) {
+            answerQq(item).catch((error) => log(`whale: QQ 回复失败（${String(error?.message ?? error)}）`))
           }
         }
       } catch (error) { log(`whale: QQ 入站解析失败（${String(error?.message ?? error)}）`) }
@@ -597,23 +659,7 @@ export function apply(ctx, pluginConfig) {
     } else {
       // assistant 的消息照常进记忆（用于跨会话回忆）
       memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
-      // 如果刚收到主人从 QQ 发来的消息（qqReplyTarget 有值）→ 把鲸鱼这句回话发回 QQ
-      if (settings().chat?.enabled === true && settings().chat?.autoReply !== false && qqReplyTarget && text.trim().length > 0) {
-        const to = qqReplyTarget
-        qqReplyTarget = '' // 一条消息只回一次
-        Promise.resolve().then(async () => {
-          try {
-            const opened = await getChatSession('qq')
-            const sent = await opened.adapter.sendText(text, to)
-            if (sent?.ok) {
-              log(`whale: 已回 QQ ${to}：${text.slice(0, 60)}`)
-              influence({ source: 'chat', action: 'reply', detail: text.slice(0, 120) })
-            } else {
-              log(`whale: QQ 回话失败（${String(sent?.error ?? '未知')}）`)
-            }
-          } catch (error) { log(`whale: QQ 回话异常（${String(error?.message ?? error)}）`) }
-        })
-      }
+      // 注意：不再把助手输出发回 QQ。QQ 走自己的对话通道（answerQq），编程会话的碎碎念不该发到 QQ。
     }
   }
 

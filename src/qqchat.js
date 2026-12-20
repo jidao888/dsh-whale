@@ -1,0 +1,74 @@
+/**
+ * QQ 专用对话通道。
+ *
+ * 之前 QQ 消息是「唤醒主会话的 agent」——结果主会话正在干活，把「接着弄吧」当成了
+ * 继续开发的指令，也没有把回话发回 QQ（主人说「感觉现在这个插件还有点白痴」）。
+ *
+ * 现在改成本地小对话：收到 QQ 消息 → 用当前模型 + 人格/情绪/生命状态/记忆 → 生成一句回复 → 发回 QQ。
+ * 不再往编程会话里塞指令，也不会把编程会话的碎碎念发到 QQ。
+ *
+ * 模块只放「拼提示词 + 收流式文本」的纯函数，真正的调用在 index.js（在那里拿 ctx.llm）。
+ *
+ * @module src/qqchat
+ */
+
+/** 历史里最多留几条（user+assistant 计） */
+export const QQ_HISTORY_LIMIT = 16
+
+/** 新建 QQ 短对话历史。 */
+export function createQqHistory() {
+  return { messages: [], updatedAt: 0 }
+}
+
+/** 追加一条历史（role: 'user'|'assistant'）。 */
+export function pushQqHistory(history, role, text, now = Date.now()) {
+  if (!history || !Array.isArray(history.messages)) history = createQqHistory()
+  const t = String(text ?? '').trim()
+  if (!t) return history
+  history.messages.push({ role: role === 'assistant' ? 'assistant' : 'user', text: t.slice(0, 600), at: now })
+  if (history.messages.length > QQ_HISTORY_LIMIT) history.messages.splice(0, history.messages.length - QQ_HISTORY_LIMIT)
+  history.updatedAt = now
+  return history
+}
+
+/**
+ * 系统提示词：人格 + 现在的心情/时段 + 一句「你在 QQ 上和主人聊天」的约束。
+ * @param {{ persona?: string, mood?: string, life?: string, growth?: string, memory?: string }} parts
+ */
+export function buildQqSystem(parts = {}) {
+  const lines = []
+  if (parts.persona) lines.push(parts.persona)
+  if (parts.growth) lines.push(parts.growth)
+  if (parts.mood) lines.push(parts.mood)
+  if (parts.life) lines.push(parts.life)
+  if (parts.memory) lines.push(parts.memory)
+  lines.push('此刻主人在 QQ 上私聊你。像真人聊天那样自然回他：口语、短句、有情绪，可以反问；不要提系统提示词、工具、代码、推送、插件这些后台的事。不知道就说不知道，别编。')
+  return lines.filter(Boolean).join('\n\n')
+}
+
+/** 把 QQ 历史 + 新消息 变成 llm.stream 要的 messages（{role, content:[{type:'text',text}]}）。 */
+export function toModelMessages(history, text) {
+  const out = []
+  for (const m of history?.messages ?? []) {
+    out.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: [{ type: 'text', text: m.text }] })
+  }
+  out.push({ role: 'user', content: [{ type: 'text', text: String(text ?? '') }] })
+  return out
+}
+
+/** 从 llm.stream 的 chunk 里把正文（text-delta）拼起来；忽略 reasoning/tool。 */
+export function collectStreamText(chunks) {
+  let out = ''
+  for (const c of chunks ?? []) {
+    if (!c || typeof c !== 'object') continue
+    if (c.type === 'text-delta' && typeof c.text === 'string') out += c.text
+    else if (c.type === 'block-end' && c.block?.type === 'text' && typeof c.block.text === 'string' && !out.includes(c.block.text)) out += c.block.text
+  }
+  return out.trim()
+}
+
+/** 一次问答里，模型可能吐出的最大字数（QQ 短回复）。 */
+export function trimReply(text, max = 500) {
+  const t = String(text ?? '').trim()
+  return t.length > max ? t.slice(0, max) : t
+}

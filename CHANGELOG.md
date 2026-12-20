@@ -11,6 +11,18 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.22.0] — 2026-12-20
+
+### 修复：QQ 消息被编程会话吞掉、不回话（白痴感）
+
+用户发 QQ「接着弄吧」→ 插件把消息 followup 进了正在干活的编程会话，AI 拿它当继续开发的指令，QQ 一条回复都没有。
+改法：**QQ 走专用对话通道**（`src/qqchat.js`）：
+
+- `answerQq(item)`：用 DSH 当前默认模型（`ctx.agentDefaultModel.currentSelection()`）+ 人格（含口吻漂移）/成长/情绪/生命状态/回忆 拼系统提示词 → `ctx.llm.stream` → 拼 text-delta → `sendText` 发回 QQ
+- QQ 自己的短对话历史 `state.qqHistory`（16 条上限，和编程会话分开）
+- 不再把 QQ 消息塞进编程会话；也不再（错误地）把编程会话的 assistant 输出转发到 QQ
+- 排队（一次只回一条）、异常都写状态日志
+- 新增 `scripts/qqchat-selftest.mjs`（16 项）；inbox-selftest 27 项；全套 **24 个自测**通过
 ## [0.21.0] — 2026-12-20
 
 ### 18 层 · 月亮灯 + QQ 入站真机验证
