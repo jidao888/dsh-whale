@@ -671,10 +671,14 @@ export function apply(ctx, pluginConfig) {
     const recover = setTimeout(() => {
       try {
         if (settings().chat?.enabled !== true || settings().chat?.autoReply === false) return
+        // 只在「确实没人再处理」时补回：正在回（qqBusy）时最后一条 user 就是这条正在回的，不能抢
+        if (qqBusy || qqQueue.length > 0) return
         const msgs = qqHistory.messages ?? []
         const last = msgs[msgs.length - 1]
         if (!last || last.role !== 'user') return
-        if (Date.now() - (Number(last.at) || 0) > 60 * 60 * 1000) return
+        const age = Date.now() - (Number(last.at) || 0)
+        // 刚发的（<30s）几乎肯定正在处理；太老的（>60min）不翻旧账
+        if (age < 30 * 1000 || age > 60 * 60 * 1000) return
         log('whale: QQ 有一条上次没回的消息，补回')
         msgs.pop()
         answerQq({ text: last.text, userId: settings().chat?.onebot?.ownerId || '', messageId: '' })

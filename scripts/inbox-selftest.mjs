@@ -56,6 +56,8 @@ console.log('=== 3. index.js 接线 ===')
   check('提示词注册 whale/inbox', /name: 'whale\/inbox'/.test(src))
   check('默认 autoReply', /autoReply: true/.test(src))
   check('QQ 走专用对话通道 answerQq', /const answerQq = async/.test(src) && /askModel\(ctx\.llm/.test(src))
+  check('补回不会抢正在回的消息（qqBusy 时不补）', /if \(qqBusy \|\| qqQueue\.length > 0\) return/.test(src))
+  check('补回只认积压 30 秒以上、1 小时内的消息', /if \(age < 30 \* 1000 \|\| age > 60 \* 60 \* 1000\) return/.test(src))
   check('不再把编程会话的 assistant 输出发回 QQ', !/qqReplyTarget/.test(src))
 }
 
