@@ -473,7 +473,7 @@ export function apply(ctx, pluginConfig) {
       const system = buildQqSystem(parts)
       // 3) 历史：把这条用户消息先塞进历史，再一起给模型
       pushQqHistory(qqHistory, 'user', item.text, startedAt)
-      const messages = toModelMessages({ messages: qqHistory.messages.slice(0, -1) }, item.text)
+      const messages = toModelMessages({ messages: qqHistory.messages.slice(0, -1) }, item.text, { provider, model })
       // 4) 流式调用（带超时保护）
       if (!ctx.llm || typeof ctx.llm.stream !== 'function') { setQqStatus({ ok: false, error: 'ctx.llm 不可用' }); log('whale: QQ 无法回复——ctx.llm 不可用'); return }
       const timeoutMs = Math.max(10, Number(s.chat?.replyTimeoutSeconds ?? 60)) * 1000
@@ -496,7 +496,14 @@ export function apply(ctx, pluginConfig) {
         if (!settled) { try { controller.abort() } catch {} }
       }
       const reply = trimReply(collectStreamText(chunks))
-      if (!reply) { setQqStatus({ ok: false, error: '模型空回复' }); log('whale: QQ 模型没吐字（空回复）'); return }
+      if (!reply) {
+        // 把 finish 的失败原因留下：空回复时能看出是模型报错还是真没话
+        const fin = chunks.find((c) => c && c.type === 'finish')
+        const why = fin?.reason?.kind === 'error' ? (fin.reason.failure?.message ?? '模型报错') : fin?.reason?.kind ?? '空'
+        setQqStatus({ ok: false, error: `模型空回复（finish=${why}）` })
+        log(`whale: QQ 模型没吐字（空回复 finish=${why}）`)
+        return
+      }
       // 5) 发回 QQ
       const opened = await getChatSession('qq')
       const sent = await opened.adapter.sendText(reply, item.userId)

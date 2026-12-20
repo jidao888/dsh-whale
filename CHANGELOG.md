@@ -11,6 +11,15 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.22.2] — 2026-12-20
+
+### QQ 对话带历史后模型空回复 → 补 Message.source
+
+- 原因：`toModelMessages` 只传了 role+content，没给 DSH 的 Message 带必须的 `source`
+  （user 要 `{kind:'user'}`，assistant 要 `{kind:'model', provider, model}`）→ 历史里一出现 assistant 消息，模型就回空
+  （`qqStatus.error = 模型空回复`）
+- 修：`toModelMessages(history, text, {provider, model})` 补 source；空回复时把 finish 原因写进 qqStatus 方便下次定位
+- qqchat-selftest 加到 19 项；全套 24 自测通过
 ## [0.22.1] — 2026-12-20
 
 ### QQ 回复加了超时保护与补回（一条挂住的调用不再卡死所有后续消息）

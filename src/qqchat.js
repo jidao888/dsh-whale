@@ -46,13 +46,25 @@ export function buildQqSystem(parts = {}) {
   return lines.filter(Boolean).join('\n\n')
 }
 
-/** 把 QQ 历史 + 新消息 变成 llm.stream 要的 messages（{role, content:[{type:'text',text}]}）。 */
-export function toModelMessages(history, text) {
+/**
+ * 把 QQ 历史 + 新消息 变成 llm.stream 要的 messages。
+ * DSH 的 Message 必须带 source：user 是 {kind:'user'}，assistant 是 {kind:'model', provider, model}
+ * —— 之前只传了 content 没传 source，一旦历史里带 assistant 消息模型就吐空（实测）。
+ */
+export function toModelMessages(history, text, opts = {}) {
   const out = []
   for (const m of history?.messages ?? []) {
-    out.push({ role: m.role === 'assistant' ? 'assistant' : 'user', content: [{ type: 'text', text: m.text }] })
+    if (m.role === 'assistant') {
+      out.push({
+        role: 'assistant',
+        content: [{ type: 'text', text: m.text }],
+        source: { kind: 'model', provider: String(opts.provider ?? ''), model: String(opts.model ?? '') },
+      })
+    } else {
+      out.push({ role: 'user', content: [{ type: 'text', text: m.text }], source: { kind: 'user' } })
+    }
   }
-  out.push({ role: 'user', content: [{ type: 'text', text: String(text ?? '') }] })
+  out.push({ role: 'user', content: [{ type: 'text', text: String(text ?? '') }], source: { kind: 'user' } })
   return out
 }
 

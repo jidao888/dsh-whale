@@ -41,6 +41,10 @@ console.log('=== 3. 转模型消息 ===')
   check('第一条 role=user', msgs[0].role === 'user')
   check('最后一条是新的用户消息', msgs[2].role === 'user' && msgs[2].content[0].text === '今天干嘛了')
   check('content 是 text block 数组', Array.isArray(msgs[0].content) && msgs[0].content[0].type === 'text')
+  check('user 消息带 source.kind=user', msgs[0].source && msgs[0].source.kind === 'user')
+  const sw = toModelMessages(h, 'x', { provider: 'p1', model: 'm1' })
+  check('assistant 消息带 source.kind=model + provider/model', sw[1].source.kind === 'model' && sw[1].source.provider === 'p1' && sw[1].source.model === 'm1', JSON.stringify(sw[1].source))
+  check('新 user 消息也带 source', sw[2].source.kind === 'user')
 }
 
 console.log('')
