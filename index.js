@@ -511,6 +511,18 @@ export function apply(ctx, pluginConfig) {
     return { persona: personaText(), growth: growthText(), mood: moodText(), life: lifeText(), human: humanText, memory: memoryLine }
   }
 
+  /**
+   * QQ 聊天用的「此刻是谁」：人格/成长/情绪 + 人性（不含饥/困的身体读数）。
+   * 之前把「困倦 10/10 · 很饿」和「暴食很强」塞进提示词，模型就一直拿饿当话头演。
+   */
+  const chatParts = (memoryLine = '') => {
+    let humanText = ''
+    try {
+      if (settings().human?.enabled !== false) humanText = renderHumanity(humanityOf(decayState(stateStore.value.emotion), { hunger: 0, sleepiness: 0 }))
+    } catch {}
+    return { persona: personaText(), growth: growthText(), mood: moodText(), human: humanText, memory: memoryLine }
+  }
+
   /** QQ 回复的状态（给 /state 看，省得黑盒黑到「又白痴了」） */
   const setQqStatus = (patch) => {
     stateStore.value.qqStatus = { at: Date.now(), ...(stateStore.value.qqStatus ?? {}), ...patch }
@@ -546,7 +558,15 @@ export function apply(ctx, pluginConfig) {
         const hits = memory.search(String(item.text ?? ''), { limit: 3, excludeSessionId: lastActiveSessionId, reinforceHits: false })
         for (const h of hits) remember.push(h.text)
       } catch {}
-      const system = buildQqSystem(selfParts(remember.length ? `你想起以前聊过的（不是这轮内容）：${remember.join('；')}` : ''))
+      let qqExtra = remember.length ? `你想起以前聊过的（不是这轮内容）：${remember.join('；')}` : ''
+      // 她自己在想的事 / 刚琢磨出的想法也带进聊天，对话才接得上
+      try {
+        const ag = renderAgenda(stateStore.value.agenda, 2)
+        if (ag) qqExtra += (qqExtra ? '\n' : '') + ag
+        const nb = (stateStore.value.notebook ?? []).filter((n) => n.kind === 'thought').slice(-2)
+        if (nb.length > 0) qqExtra += (qqExtra ? '\n' : '') + '你自己最近琢磨出来的：' + nb.map((n) => String(n.text).slice(0, 120)).join('；')
+      } catch {}
+      const system = buildQqSystem(chatParts(qqExtra))
       // 3) 历史：把这条用户消息先塞进历史，再一起给模型
       pushQqHistory(qqHistory, 'user', item.text, startedAt)
       // QQ 的对话也进记忆索引（独立 session id，主会话召回时能看到「主人从 QQ 说过什么」）
