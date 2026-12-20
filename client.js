@@ -177,6 +177,22 @@ window.__ModuleLoader__.load({
       human_fasts: '四戒',
       human_thieves: '四贼',
       human_organs: '七情伤身',
+      agencyTitle: '自主的小日子（她在做什么 · 说话验真 · 兜底）',
+      agendaTitle: '她手边在想的线索',
+      agendaEmpty: '现在没有开着的线索',
+      agendaSteps: '进展',
+      notebookTitle: '自己想过的事',
+      researchTitle: '最近自己查的',
+      voiceTitle: '最近想说的话（验真结果）',
+      failureTitle: '失败账本 / 兜底',
+      quietTitle: '为什么上次没开口',
+      heartbeatTitle: '心跳',
+      voicePass: '放行',
+      voiceBlock: '拦下',
+      statusOpen: '开着',
+      statusDone: '做成了',
+      statusDropped: '不做了',
+      statusArchived: '先放了',
       rhythmNow: '现在时段',
       projectsNow: '手边项目',
       contactNow: '主动联系',
@@ -380,6 +396,22 @@ window.__ModuleLoader__.load({
       human_fasts: 'Four fasts',
       human_thieves: 'Four thieves',
       human_organs: 'Emotions and organs',
+      agencyTitle: 'Her own days (what she is doing · truth check · safety net)',
+      agendaTitle: 'Threads she is thinking about',
+      agendaEmpty: 'No open thread right now',
+      agendaSteps: 'Progress',
+      notebookTitle: 'Things she thought about herself',
+      researchTitle: 'Last looked up herself',
+      voiceTitle: 'Last things she wanted to say (truth-checked)',
+      failureTitle: 'Failure ledger / safety net',
+      quietTitle: 'Why she last stayed quiet',
+      heartbeatTitle: 'Heartbeat',
+      voicePass: 'sent',
+      voiceBlock: 'blocked',
+      statusOpen: 'open',
+      statusDone: 'done',
+      statusDropped: 'dropped',
+      statusArchived: 'parked',
       rhythmNow: 'Current phase',
       projectsNow: 'Projects',
       contactNow: 'Proactive contact',
@@ -1116,6 +1148,38 @@ window.__ModuleLoader__.load({
                   `[${intent.drive}] ${intent.text}  ·  ${intent.motivation}`,
                 )),
             ),
+            (() => {
+              const ag = (state.autonomy && state.autonomy.agency) || {}
+              const agenda = ag.agenda || []
+              const notes = ag.notebook || []
+              const audit = ag.voiceAudit || []
+              const fails = ag.failures || {}
+              const hb = ag.heartbeat || {}
+              const line = { fontSize: 12, color: THEME.inkDim, marginTop: 4, whiteSpace: 'pre-wrap' }
+              return h('div', { style: { marginTop: 16, borderTop: '1px solid rgba(255,255,255,.08)', paddingTop: 10 } },
+                h('div', { style: { fontSize: 13, marginBottom: 6 } }, t('agencyTitle')),
+                h('div', { style: C.label }, t('agendaTitle')),
+                agenda.length === 0
+                  ? h('div', { style: line }, t('agendaEmpty'))
+                  : agenda.map((a) => h('div', { key: a.id, style: { ...C.item, marginTop: 4 } },
+                    `${a.title}  ·  ${t('status' + a.status.charAt(0).toUpperCase() + a.status.slice(1)) || a.status}${a.why ? '  ·  ' + a.why : ''}`,
+                    ...(a.steps || []).slice(-2).map((st, i) => h('div', { key: i, style: line }, `  ${st.kind}: ${String(st.text).slice(0, 140)}`)),
+                  )),
+                h('div', { style: { ...C.label, marginTop: 10 } }, t('notebookTitle')),
+                notes.length === 0 ? h('div', { style: line }, t('none')) : notes.map((n, i) => h('div', { key: i, style: line }, String(n.text).slice(0, 180))),
+                h('div', { style: { ...C.label, marginTop: 10 } }, t('researchTitle')),
+                ag.research
+                  ? h('div', { style: line }, `${ag.research.query || '—'}  ·  ${ag.research.ok ? (ag.research.results || []).length + ' 条结果' : '没查到：' + (ag.research.error || '')}`)
+                  : h('div', { style: line }, t('none')),
+                h('div', { style: { ...C.label, marginTop: 10 } }, t('voiceTitle')),
+                audit.length === 0 ? h('div', { style: line }, t('none')) : audit.map((a, i) => h('div', { key: i, style: line }, `${a.ok ? '✓ ' + t('voicePass') : '✗ ' + t('voiceBlock')}  ${a.evidence || a.why || a.reason || ''}\n   ${String(a.text || '').slice(0, 140)}`)),
+                h('div', { style: { ...C.label, marginTop: 10 } }, t('failureTitle')),
+                h('div', { style: line }, `${ag.quietReason || t('none')}`),
+                ...(fails.last || []).slice(-4).map((f, i) => h('div', { key: 'f' + i, style: line }, `${new Date(f.at).toLocaleTimeString()}  [${f.where}] ${f.reason} — ${f.detail}`)),
+                h('div', { style: { ...C.label, marginTop: 10 } }, t('heartbeatTitle')),
+                h('div', { style: line }, Object.entries(hb.beats || {}).map(([k, v]) => `${k}: ${v.agoSec}s 前`).join('   ') || t('none')),
+              )
+            })(),
           )
         }
 

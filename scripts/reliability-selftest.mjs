@@ -1,0 +1,116 @@
+/**
+ * 兜底自测：失败账本、退避重试、失败归类、心跳、说清「为什么安静」。
+ */
+import { readFileSync } from 'node:fs'
+import {
+  FAIL, FAIL_POLICY, classifyError, recordFail, shouldRetry, clearFail, failureSummary, beat, heartbeatSummary, explainQuiet,
+} from '../src/reliability.js'
+
+let pass = 0, fail = 0
+const failures = []
+const check = (label, cond, detail) => { if (cond) { pass++; console.log(`  PASS  ${label}`) } else { fail++; failures.push(label); console.log(`  FAIL  ${label}${detail ? '  — ' + detail : ''}`) } }
+const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+const S = 1000
+const T0 = new Date(2026, 11, 20, 20, 0, 0).getTime()
+
+console.log('=== 1. 每种失败都说得出「怎么办」 ===')
+{
+  const keys = Object.keys(FAIL_POLICY)
+  check('覆盖 10 种情况', keys.length === 10, String(keys.length))
+  check('每种都有中文名/下一步/是否可重试', keys.every((k) => FAIL_POLICY[k].label && FAIL_POLICY[k].next && typeof FAIL_POLICY[k].retryable === 'boolean'))
+  check('quota 不是坏了（不可重试、不报错）', FAIL_POLICY.quota.retryable === false && FAIL_POLICY.quota.next.includes('规矩'))
+  check('nothing-to-say 是正常（闭嘴是对的）', FAIL_POLICY['nothing-to-say'].next.includes('闭嘴是对的'))
+  check('no-net 下一步是「承认没查到」', FAIL_POLICY['no-net'].next.includes('没查到'))
+  check('timeout 下一步是「别占着队列」', FAIL_POLICY.timeout.next.includes('队列'))
+  check('send-failed 下一步是「查 NapCat」', FAIL_POLICY['send-failed'].next.includes('NapCat'))
+}
+
+console.log('')
+console.log('=== 2. 错误归类 ===')
+{
+  check('超时 → timeout', classifyError(new Error('模型 60 秒没返回')) === 'timeout')
+  check('abort → timeout', classifyError(new Error('The operation was aborted')) === 'timeout')
+  check('断网 → no-net', classifyError(new Error('fetch failed')) === 'no-net')
+  check('空回复 → empty', classifyError(new Error('模型空回复（finish=stop）')) === 'empty')
+  check('没 llm → no-llm', classifyError(new Error('llm 不可用')) === 'no-llm')
+  check('乱码错误 → unknown', classifyError(new Error('什么鬼')) === 'unknown')
+  check('空 → unknown', classifyError('') === 'unknown')
+}
+
+console.log('')
+console.log('=== 3. 失败账本：记下来、有界、能看 ===')
+{
+  let l = { events: [], counts: {} }
+  l = recordFail(l, { where: 'think', reason: FAIL.TIMEOUT, detail: '模型 60 秒没返回' }, T0)
+  check('记了一条', l.events.length === 1 && l.events[0].where === 'think' && l.events[0].reason === 'timeout')
+  check('有下次重试时间', l.events[0].retryAt > T0)
+  check('counts 有计数', l.counts.timeout === 1)
+  for (let i = 0; i < 60; i++) l = recordFail(l, { where: 'think', reason: 'unknown', detail: 'x' + i }, T0 + i)
+  check('最多留 40 条', l.events.length === 40)
+  const s = failureSummary(l, T0)
+  check('摘要 counts/last/total', s.counts.timeout === 1 && s.last.length === 5 && s.total === 40)
+  check('冷却中会列出来', Array.isArray(s.cooling))
+  check('空账本也安全', failureSummary(null, T0).total === 0)
+}
+
+console.log('')
+console.log('=== 4. 退避：失败不狂刷；成功清零 ===')
+{
+  let l = { events: [], counts: {} }
+  check('第一次可以重试', shouldRetry(l, FAIL.TIMEOUT, T0).ok === true)
+  l = recordFail(l, { where: 'think', reason: FAIL.TIMEOUT }, T0)
+  check('刚失败要等', shouldRetry(l, FAIL.TIMEOUT, T0 + 1 * S).ok === false && shouldRetry(l, FAIL.TIMEOUT, T0 + 1 * S).waitSec > 0)
+  check('等够了可以再试', shouldRetry(l, FAIL.TIMEOUT, T0 + 400 * S).ok === true)
+  // 连续失败 → 等更久
+  l = recordFail(l, { where: 'think', reason: FAIL.TIMEOUT }, T0 + 400 * S)
+  const w2 = shouldRetry(l, FAIL.TIMEOUT, T0 + 401 * S).waitSec
+  l = recordFail(l, { where: 'think', reason: FAIL.TIMEOUT }, T0 + 400 * S + 1)
+  const w3 = shouldRetry(l, FAIL.TIMEOUT, T0 + 400 * S + 2).waitSec
+  check('连续失败等更久（退避）', w3 > w2, `${w2} → ${w3}`)
+  check('退避有上限（<=3600 秒）', w3 <= 3600)
+  check('不可重试的永远 ok=false', shouldRetry(l, 'quota', T0).ok === false && shouldRetry(l, 'nothing-to-say', T0).ok === false)
+  check('不同类失败互不干扰', shouldRetry(l, FAIL.NO_NET, T0).ok === true)
+  const before = l.events.length
+  clearFail(l, FAIL.TIMEOUT)
+  check('clearFail 清计数', l.counts.timeout === undefined)
+}
+
+console.log('')
+console.log('=== 5. 心跳：看得出它活着、哪儿停了 ===')
+{
+  let h = {}
+  h = beat(h, 'autonomy', T0)
+  h = beat(h, 'maintain', T0 + 5 * S)
+  const s = heartbeatSummary(h, T0 + 30 * S)
+  check('两个来源都有时间', s.beats.autonomy.agoSec === 30 && s.beats.maintain.agoSec === 25)
+  check('总心跳', s.at === T0 + 5 * S)
+  check('空心跳安全', heartbeatSummary(null, T0).at === 0)
+  check('beat 不改原对象', typeof beat(null, 'x', T0).beats.x === 'number')
+}
+
+console.log('')
+console.log('=== 6. 说清「为什么安静」 ===')
+{
+  const l = recordFail({ events: [], counts: {} }, { where: 'think', reason: FAIL.NO_MODEL, detail: '读不到默认模型' }, T0)
+  const q = explainQuiet(l, T0)
+  check('说得出是哪一步/为什么/怎么办', q.includes('think') && q.includes('读不到当前模型') && q.includes('模型'))
+  check('没失败就不说', explainQuiet({ events: [] }, T0) === '')
+}
+
+console.log('')
+console.log('=== 7. index.js 接线 ===')
+{
+  check('import reliability', src.includes("from './src/reliability.js'"))
+  check('state 初始化 failures/heartbeat/voiceAudit', /failures: \{ events: \[\], counts: \{\} \},\n\s+heartbeat: \{\},\n\s+voiceAudit: \[\],/.test(src))
+  check('noteFail 记失败', /const noteFail = \(where, reasonOrError/.test(src) && /recordFail\(stateStore\.value\.failures/.test(src))
+  check('退避：冷却中不产生念头', /shouldRetry\(stateStore\.value\.failures, reason, Date\.now\(\)\)\.ok/.test(src) && /skipped: reason/.test(src))
+  check('想/说失败都会 noteFail', /noteFail\('think', error\)/.test(src) && /noteFail\('speak', error\)/.test(src))
+  check('QQ 回复失败也记账', /where: 'qq-reply', reason: FAIL\.NO_MODEL/.test(src) && /where: 'qq-reply', reason: FAIL\.EMPTY/.test(src) && /where: 'qq-reply', reason: FAIL\.SEND/.test(src))
+  check('成功清失败计数', /clearFail\(stateStore\.value\.failures, FAIL\.NO_MODEL\)/.test(src) && /okClear\('timeout'\); okClear\('empty'\)/.test(src))
+  check('心跳：自主/维护/QQ', /beat\(stateStore\.value\.heartbeat, 'autonomy'/.test(src) && /beat\(stateStore\.value\.heartbeat, 'maintain'/.test(src) && /beat\(stateStore\.value\.heartbeat, 'qq'/.test(src))
+  check('/state 有 failures/heartbeat/quietReason', /failures: failureSummary\(stateStore\.value\.failures\)/.test(src) && /heartbeat: heartbeatSummary\(stateStore\.value\.heartbeat\)/.test(src) && /quietReason: explainQuiet\(stateStore\.value\.failures\)/.test(src))
+}
+
+console.log('')
+if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }
+console.log(`通过 ${pass}，失败 0`)

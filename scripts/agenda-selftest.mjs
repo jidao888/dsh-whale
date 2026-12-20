@@ -1,0 +1,113 @@
+/**
+ * 自主线程（agenda）自测：自己开线索、一步步推进、卡住、归档、隔天还记得。
+ */
+import { readFileSync } from 'node:fs'
+import {
+  createAgenda, openAgendas, openAgenda, stepAgenda, markStuck, archiveStale, renderAgenda, agendaView,
+  AGENDA_LIMITS, AGENDA_ALLOWED_KINDS, isAgendaActionAllowed,
+} from '../src/agenda.js'
+
+let pass = 0, fail = 0
+const failures = []
+const check = (label, cond, detail) => { if (cond) { pass++; console.log(`  PASS  ${label}`) } else { fail++; failures.push(label); console.log(`  FAIL  ${label}${detail ? '  — ' + detail : ''}`) } }
+const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+const H = 3600 * 1000
+const T0 = new Date(2026, 11, 20, 20, 0, 0).getTime()
+
+console.log('=== 1. 开线索 ===')
+{
+  const a = createAgenda()
+  check('默认空', openAgendas(a).length === 0 && Array.isArray(a.items))
+  const x = openAgenda(a, { title: '弄明白：为什么鲸鱼会唱歌', why: '自己冒出来的好奇心' }, T0)
+  check('开出来了', !!x && x.status === 'open' && x.title.includes('鲸鱼'))
+  check('有 why / openedAt', x.why === '自己冒出来的好奇心' && x.openedAt === T0)
+  check('空标题不开', openAgenda(a, { title: '  ' }, T0) === null)
+  check('同标题不重复', openAgenda(a, { title: '弄明白：为什么鲸鱼会唱歌' }, T0) === null)
+  check('开两条可以', !!openAgenda(a, { title: '弄明白：B' }, T0 + 1) && openAgendas(a).length === 2)
+  const third = openAgenda(a, { title: '弄明白：C' }, T0 + 2)
+  check('最多同时 2 条（满了归档最老的）', third && openAgendas(a).length === 2 && a.items[0].status === 'archived')
+}
+
+console.log('')
+console.log('=== 2. 推进：一步一步，记得到哪了 ===')
+{
+  const a = createAgenda()
+  const x = openAgenda(a, { title: '弄明白：鲸鱼为什么唱歌' }, T0)
+  check('第一步的问题', stepAgenda(a, x.id, { kind: 'question', text: '鲸鱼为什么会唱歌' }, T0 + 1000)?.item?.id === x.id)
+  stepAgenda(a, x.id, { kind: 'research', text: '查到了：座头鲸唱歌可能是求偶' }, T0 + 2000)
+  const s = stepAgenda(a, x.id, { kind: 'thought', text: '我觉得可能跟回声定位也有关系' }, T0 + 3000)
+  check('有 3 个 step 了', x.steps.length === 3 && x.steps[2].kind === 'thought')
+  check('lastStepAt 跟着走', x.lastStepAt === T0 + 3000)
+  check('还没完成就还是 open', x.status === 'open' && s.finished === null)
+  const done = stepAgenda(a, x.id, { kind: 'done', text: '想明白了：跟求偶和群体联络都有关' }, T0 + 4000)
+  check('done 关掉线索', done.finished === 'done' && x.status === 'done' && x.result.includes('求偶'))
+  check('关掉以后不再推进', stepAgenda(a, x.id, { kind: 'thought', text: '又' }, T0 + 5000) === null)
+  check('done 的记录留在 steps 里', x.steps[x.steps.length - 1].kind === 'done')
+  const y = openAgenda(a, { title: '弄明白：D' }, T0 + 6000)
+  const dr = stepAgenda(a, y.id, { kind: 'dropped', text: '查不到，先不做了' }, T0 + 7000)
+  check('dropped 也关掉并写原因', dr.finished === 'dropped' && y.status === 'dropped' && y.result.includes('查不到'))
+}
+
+console.log('')
+console.log('=== 3. 走满步数 / 卡住 三次 / 太久没动 ===')
+{
+  const a = createAgenda()
+  const x = openAgenda(a, { title: '走满' }, T0)
+  for (let i = 0; i < AGENDA_LIMITS.maxSteps; i++) stepAgenda(a, x.id, { kind: 'thought', text: '第' + i }, T0 + i)
+  const r = stepAgenda(a, x.id, { kind: 'thought', text: '再多一步' }, T0 + 100)
+  check('走满 maxSteps 还没结论 → archived', r.finished === 'archived' && x.status === 'archived' && x.closeWhy.includes('放一放'))
+
+  const b = createAgenda()
+  const y = openAgenda(b, { title: '卡住' }, T0)
+  markStuck(b, y.id, '没进展1', T0 + 1); markStuck(b, y.id, '没进展2', T0 + 2)
+  check('两次卡住还没 stuckAt', !y.stuckAt && y.stuck === 2)
+  markStuck(b, y.id, '没进展3', T0 + 3)
+  check('三次卡住记 stuckAt', y.stuck === 3 && y.stuckAt === T0 + 3)
+  check('卡住的记录在里面', y.steps.filter((s) => s.kind === 'stuck').length === 3)
+  // 之后有进展 → stuck 清零
+  stepAgenda(b, y.id, { kind: 'thought', text: '想通了点' }, T0 + 4)
+  check('有进展 stuck 清零', y.stuck === 0)
+
+  const c = createAgenda()
+  const z = openAgenda(c, { title: '放太久' }, T0)
+  check('不到 72h 不归档', archiveStale(c, T0 + 71 * H) === 0)
+  check('超过 72h 归档并写原因', archiveStale(c, T0 + 73 * H) === 1 && z.status === 'archived' && z.closeWhy.includes('小时没动'))
+}
+
+console.log('')
+console.log('=== 4. 给提示词 / 设置页看 ===')
+{
+  const a = createAgenda()
+  const x = openAgenda(a, { title: '弄明白：鲸鱼唱歌', why: '好奇' }, T0)
+  stepAgenda(a, x.id, { kind: 'thought', text: '我觉得跟求偶有关' }, T0 + 1000)
+  const r = renderAgenda(a, 2)
+  check('提示词里有标题/为什么/上一步', r.includes('鲸鱼唱歌') && r.includes('好奇') && r.includes('求偶'))
+  check('没有线索就不说', renderAgenda(createAgenda()) === '')
+  const v = agendaView(a)
+  check('视图有状态/步骤', v[0].status === 'open' && v[0].steps.length === 1 && typeof v[0].lastStepAt === 'number')
+}
+
+console.log('')
+console.log('=== 5. 白名单：自主线索只能想/查，不能对外做事 ===')
+{
+  check('thought/research/note 允许', ['thought', 'research', 'question', 'note', 'stuck'].every(isAgendaActionAllowed))
+  check('发消息/点赞/发视频等不允许', !['send', 'like', 'publish', 'post', 'share'].some(isAgendaActionAllowed))
+  check('白名单只有 5 项', AGENDA_ALLOWED_KINDS.length === 5)
+}
+
+console.log('')
+console.log('=== 6. index.js 接线 ===')
+{
+  check('import agenda', src.includes("from './src/agenda.js'"))
+  check('state 初始化 agenda', /agenda: createAgenda\(\)/.test(src))
+  check('琢磨时优先接着线索', /const q = pickAgenda\(\)\?\.title \|\| intent\.text/.test(src))
+  check('问出具体问题 → 自己开一条线索', /openAgenda\(stateStore\.value\.agenda, \{ title: `弄明白：\$\{query\}`/.test(src))
+  check('想完推进线索：thought 或 done', /stepAgenda\(stateStore\.value\.agenda, agenda\.id, \{ kind: 'thought'/.test(src) && /kind: 'done'/.test(src))
+  check('每次节拍归档太久没动的', /archiveStale\(stateStore\.value\.agenda/.test(src))
+  check('提示词带线索', /renderAgenda\(stateStore\.value\.agenda, 2\)/.test(src))
+  check('/state 暴露 agenda', /agenda: agendaView\(stateStore\.value\.agenda/.test(src))
+}
+
+console.log('')
+if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }
+console.log(`通过 ${pass}，失败 0`)

@@ -1,0 +1,154 @@
+/**
+ * 自主线程（agenda）：她自己定一件想做/想弄明白的事，分步推进，隔天还记得。
+ *
+ * 为什么之前「自主性完全没有」：每次念头都是一次性的——冒一句、想一下、结束。
+ * 没有一件「她自己在做」的事。这里给她一个跨小时的线索：
+ *   - 她可以自己开一个线索（openAgenda）：一句话说清想弄明白/想做的事 + 为什么；
+ *   - 每次好奇心来了，先看有没有开着的线索，有就接着它往前推一步（nextStep）；
+ *   - 每推一步记一条 step（查了什么、想了什么、结论），没做完就留着，下次继续；
+ *   - 一步三次没进展 → 记 stuck 并放一放；隔很久没动 → 自动归档（不占着茅坑）；
+ *   - 做成了（done）记结果；做不成（dropped）写原因。全是可追溯的。
+ *
+ * 纯函数，便于自测；真正调用模型/上网在 index.js。
+ *
+ * @module src/agenda
+ */
+
+export const AGENDA_LIMITS = {
+  /** 同时最多开几条线索 */
+  maxOpen: 2,
+  /** 一条线索最多几步 */
+  maxSteps: 8,
+  /** 多久没动就归档（小时） */
+  staleHours: 72,
+  /** 多少天内算「最近」 */
+  recentDays: 14,
+}
+
+const nowOf = (x) => Number(x) || 0
+
+/** 新建 agenda 状态。 */
+export function createAgenda() {
+  return { items: [], updatedAt: 0 }
+}
+
+/** 开着的线索（没完成、没放弃、没归档）。 */
+export function openAgendas(agenda) {
+  return (agenda?.items ?? []).filter((a) => a.status === 'open')
+}
+
+/** 新建一条线索。title 为空返回 null。同标题不重复开。 */
+export function openAgenda(agenda, { title, why = '', tags = [] } = {}, now = Date.now()) {
+  if (!agenda || typeof agenda !== 'object') agenda = createAgenda()
+  if (!Array.isArray(agenda.items)) agenda.items = []
+  const t = String(title ?? '').trim()
+  if (!t) return null
+  if (openAgendas(agenda).some((a) => a.title === t)) return null
+  const open = openAgendas(agenda)
+  // 满了就先归档最老又最久没动的
+  if (open.length >= AGENDA_LIMITS.maxOpen) {
+    const oldest = open.slice().sort((a, b) => nowOf(a.lastStepAt) - nowOf(b.lastStepAt))[0]
+    if (oldest) { oldest.status = 'archived'; oldest.closedAt = now; oldest.closeWhy = '同时开的线索太多，先放一放' }
+  }
+  const item = { id: `ag${now.toString(36)}${Math.random().toString(36).slice(2, 5)}`, title: t.slice(0, 120), why: String(why ?? '').slice(0, 200), tags: Array.isArray(tags) ? tags.slice(0, 5) : [], status: 'open', openedAt: now, lastStepAt: now, steps: [], result: '', stuck: 0 }
+  agenda.items.push(item)
+  if (agenda.items.length > 20) agenda.items.splice(0, agenda.items.length - 20)
+  agenda.updatedAt = now
+  return item
+}
+
+/**
+ * 推进一条线索：记一步。
+ * @param {object} agenda
+ * @param {string} id
+ * @param {{kind:'question'|'research'|'thought'|'done'|'dropped'|'note', text?:string, done?:boolean, dropped?:boolean, why?:string}} step
+ */
+export function stepAgenda(agenda, id, step = {}, now = Date.now()) {
+  const item = (agenda?.items ?? []).find((a) => a.id === id)
+  if (!item) return null
+  if (item.status !== 'open') return null
+  const kind = String(step.kind ?? 'note')
+  const text = String(step.text ?? '').trim()
+  if (kind === 'done') {
+    item.status = 'done'; item.closedAt = now; item.doneAt = now
+    item.result = text.slice(0, 300) || '做成了'
+    item.steps.push({ at: now, kind, text: item.result })
+    item.lastStepAt = now; agenda.updatedAt = now
+    return { item, finished: 'done' }
+  }
+  if (kind === 'dropped') {
+    item.status = 'dropped'; item.closedAt = now
+    item.result = text.slice(0, 300) || '先不做了'
+    item.steps.push({ at: now, kind, text: item.result })
+    item.lastStepAt = now; agenda.updatedAt = now
+    return { item, finished: 'dropped' }
+  }
+  if (item.steps.length >= AGENDA_LIMITS.maxSteps) {
+    // 走满了还没结论：放一放
+    item.status = 'archived'; item.closedAt = now; item.closeWhy = '想了很多步还没结果，先放一放'
+    agenda.updatedAt = now
+    return { item, finished: 'archived' }
+  }
+  if (!text) return null
+  item.steps.push({ at: now, kind, text: text.slice(0, 400) })
+  item.lastStepAt = now
+  item.stuck = 0
+  agenda.updatedAt = now
+  return { item, finished: null }
+}
+
+/** 这一步没进展：stuck+1，三次就记一笔「卡住了」。 */
+export function markStuck(agenda, id, why = '', now = Date.now()) {
+  const item = (agenda?.items ?? []).find((a) => a.id === id)
+  if (!item || item.status !== 'open') return null
+  item.stuck = (Number(item.stuck) || 0) + 1
+  if (!Array.isArray(item.steps)) item.steps = []
+  item.steps.push({ at: now, kind: 'stuck', text: String(why || '这一步没进展').slice(0, 200) })
+  if (item.stuck >= 3) { item.stuckAt = now }
+  agenda.updatedAt = now
+  return item
+}
+
+/** 太久没动的自动归档（纯函数，返回归档了几条）。 */
+export function archiveStale(agenda, now = Date.now(), staleHours = AGENDA_LIMITS.staleHours) {
+  let n = 0
+  for (const a of agenda?.items ?? []) {
+    if (a.status === 'open' && now - nowOf(a.lastStepAt) > staleHours * 3600 * 1000) {
+      a.status = 'archived'; a.closedAt = now; a.closeWhy = `放了 ${Math.round((now - nowOf(a.lastStepAt)) / 3600000)} 小时没动`
+      n++
+    }
+  }
+  if (n > 0 && agenda) agenda.updatedAt = now
+  return n
+}
+
+/** 给提示词看的当前线索摘要（开着的 + 最近完成的）。 */
+export function renderAgenda(agenda, limit = 2) {
+  const open = openAgendas(agenda).slice(0, limit)
+  if (open.length === 0) return ''
+  const lines = open.map((a) => {
+    const last = (a.steps ?? []).filter((s) => s.kind === 'thought' || s.kind === 'research').slice(-1)[0]
+    return `你手边在做的项目：「${a.title}」${a.why ? '（' + a.why + '）' : ''}${last ? '；上一步：' + String(last.text).slice(0, 120) : '；还没动'}`
+  })
+  return lines.join('\n')
+}
+
+/** 设置页用：每条线索的摘要。 */
+export function agendaView(agenda) {
+  if (!agenda) return []
+  return (agenda.items ?? []).map((a) => ({
+    id: a.id, title: a.title, why: a.why, status: a.status, openedAt: a.openedAt, lastStepAt: a.lastStepAt,
+    result: a.result || '', stuck: Number(a.stuck) || 0,
+    steps: (a.steps ?? []).map((s) => ({ at: s.at, kind: s.kind, text: s.text })),
+  }))
+}
+
+/**
+ * 会不会让自主线索越界？——一步只做「想一想 / 查一下」，不做外部写操作。
+ * 这个白名单是兜底：自主线程永远不能发消息、不能动网页、不能改文件。
+ */
+export const AGENDA_ALLOWED_KINDS = ['thought', 'research', 'question', 'note', 'stuck']
+
+export function isAgendaActionAllowed(kind) {
+  return AGENDA_ALLOWED_KINDS.includes(String(kind))
+}

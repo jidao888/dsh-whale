@@ -66,6 +66,14 @@ import {
 import {
   researchQuery, searchWeb, renderResearch, buildResearchPrompt, parseBingResults, buildQuestionPrompt, cleanQuestion,
 } from './src/research.js'
+import {
+  createAgenda, openAgendas, openAgenda, stepAgenda, markStuck, archiveStale, renderAgenda, agendaView,
+  AGENDA_LIMITS, isAgendaActionAllowed,
+} from './src/agenda.js'
+import {
+  FAIL, FAIL_POLICY, classifyError, recordFail, shouldRetry, clearFail, failureSummary, beat, heartbeatSummary, explainQuiet,
+} from './src/reliability.js'
+import { verifyVoice, explainVoice, contentTokens } from './src/credible.js'
 import { rummage, renderRummage } from './src/rummage.js'
 import {
   atlasOf, renderAtlas, dream, renderDream, createMimosa, plantSeed, touchSeeds, renderMimosa,
@@ -263,6 +271,10 @@ export function apply(ctx, pluginConfig) {
     inner: null,
     notebook: [],
     research: null,
+    agenda: createAgenda(),
+    failures: { events: [], counts: {} },
+    heartbeat: {},
+    voiceAudit: [],
     mindTree: { nodes: [] },
     autonomy: { lastRunAt: 0, runs: [], intents: [] },
   }, { log })
@@ -279,6 +291,10 @@ export function apply(ctx, pluginConfig) {
     stateStore.value.emotion = createEmotionState()
   }
   if (!Array.isArray(stateStore.value.notebook)) stateStore.value.notebook = []
+  if (!stateStore.value.agenda || !Array.isArray(stateStore.value.agenda.items)) stateStore.value.agenda = createAgenda()
+  if (!stateStore.value.failures || typeof stateStore.value.failures !== 'object') stateStore.value.failures = { events: [], counts: {} }
+  if (!Array.isArray(stateStore.value.failures.events)) stateStore.value.failures.events = []
+  if (!Array.isArray(stateStore.value.voiceAudit)) stateStore.value.voiceAudit = []
   if (!stateStore.value.mindTree || !Array.isArray(stateStore.value.mindTree.nodes)) {
     stateStore.value.mindTree = { nodes: [] }
   }
@@ -519,6 +535,7 @@ export function apply(ctx, pluginConfig) {
       const provider = selection?.provider ?? selection?.providerId ?? ''
       const model = selection?.model ?? selection?.modelId ?? ''
       if (!provider || !model) {
+        stateStore.value.failures = recordFail(stateStore.value.failures, { where: 'qq-reply', reason: FAIL.NO_MODEL, detail: '读不到默认模型' })
         setQqStatus({ ok: false, error: '读不到默认模型', selection })
         log(`whale: QQ 无法回复——读不到默认模型（${JSON.stringify(selection)}）`)
         return
@@ -543,18 +560,28 @@ export function apply(ctx, pluginConfig) {
         reply = trimReply(await askModel(ctx.llm, { provider, model, system, messages, maxTokens: 300, temperature: 0.8, timeoutMs }))
       } catch (error) {
         const msg = String(error?.message ?? error)
-        setQqStatus({ ok: false, error: msg })
+        const why = classifyError(error)
+        stateStore.value.failures = recordFail(stateStore.value.failures, { where: 'qq-reply', reason: why, detail: msg })
+        setQqStatus({ ok: false, error: msg, reason: why })
         log(`whale: QQ 模型调用失败（${msg}）`)
         return
       }
-      if (!reply) { setQqStatus({ ok: false, error: '模型空回复' }); log('whale: QQ 模型没吐字（空回复）'); return }
+      if (!reply) {
+        stateStore.value.failures = recordFail(stateStore.value.failures, { where: 'qq-reply', reason: FAIL.EMPTY, detail: '模型空回复' })
+        setQqStatus({ ok: false, error: '模型空回复' }); log('whale: QQ 模型没吐字（空回复）'); return
+      }
       // 5) 发回 QQ
       const opened = await getChatSession('qq')
       const sent = await opened.adapter.sendText(reply, item.userId)
-      if (!sent?.ok) { setQqStatus({ ok: false, error: String(sent?.error ?? '发送失败') }); log(`whale: QQ 回复发送失败（${String(sent?.error ?? '未知')}）`); return }
+      if (!sent?.ok) {
+        stateStore.value.failures = recordFail(stateStore.value.failures, { where: 'qq-reply', reason: FAIL.SEND, detail: String(sent?.error ?? '发送失败') })
+        setQqStatus({ ok: false, error: String(sent?.error ?? '发送失败') }); log(`whale: QQ 回复发送失败（${String(sent?.error ?? '未知')}）`); return
+      }
       pushQqHistory(qqHistory, 'assistant', reply, Date.now())
       try { memory.add({ sessionId: `qq-${item.userId ?? ''}`, seq: 0, time: Date.now(), role: 'assistant', text: reply }) } catch {}
       try { growByEvent(stateStore.value.growth, 'reply', reply) } catch {}
+      for (const k of [FAIL.NO_MODEL, FAIL.TIMEOUT, FAIL.EMPTY, FAIL.SEND, FAIL.NO_LLM]) clearFail(stateStore.value.failures, k)
+      stateStore.value.heartbeat = beat(stateStore.value.heartbeat, 'qq', Date.now())
       setQqStatus({ ok: true, error: '', elapsedMs: Date.now() - startedAt, last: reply.slice(0, 80) })
       log(`whale: QQ 回了 ${item.userId}（${Math.round((Date.now() - startedAt) / 1000)}s）：${reply.slice(0, 60)}`)
       try { influence({ source: 'chat', action: 'reply', detail: reply.slice(0, 120) }) } catch {}
@@ -1048,6 +1075,8 @@ export function apply(ctx, pluginConfig) {
     if (!latest || typeof latest.text !== 'string') return ''
     const lines = [`你此刻自己冒出的念头（不必强行执行）：${latest.text}`]
     // 自己刚琢磨出来的想法：这才是「想说什么」时真正有内容的东西（念头模板只是由头）
+    const agendaText = renderAgenda(stateStore.value.agenda, 2)
+    if (agendaText) lines.push(agendaText)
     const nb = (stateStore.value.notebook ?? []).filter((n) => n.kind === 'thought').slice(-2)
     for (const n of nb) lines.push(`你自己之前琢磨出来的（只给你自己看过）：${String(n.text).slice(0, 300)}`)
     return lines.join('\n')
@@ -2322,7 +2351,7 @@ export function apply(ctx, pluginConfig) {
           lastRunAt: stateStore.value.autonomy.lastRunAt,
           lastAct: stateStore.value.autonomy.lastAct ?? null,
           inner: stateStore.value.inner ?? null,
-          agency: { notebook: (stateStore.value.notebook ?? []).slice(-8), research: stateStore.value.research ?? null, events: growthEvents(stateStore.value.growth, 8), traits: { ...(stateStore.value.growth?.traits ?? {}) } },
+          agency: { notebook: (stateStore.value.notebook ?? []).slice(-8), research: stateStore.value.research ?? null, events: growthEvents(stateStore.value.growth, 8), traits: { ...(stateStore.value.growth?.traits ?? {}) }, agenda: agendaView(stateStore.value.agenda ?? { items: [] }).slice(-6), voiceAudit: (stateStore.value.voiceAudit ?? []).slice(-6), failures: failureSummary(stateStore.value.failures), heartbeat: heartbeatSummary(stateStore.value.heartbeat), quietReason: explainQuiet(stateStore.value.failures) },
           intents: (stateStore.value.autonomy.intents ?? []).slice(-5),
         },
         dataDir,
@@ -2812,55 +2841,104 @@ export function apply(ctx, pluginConfig) {
    * 「自己去查」：好奇/新鲜/掌控的念头 → 翻记忆 + 用模型想一想。
    * 结果只留在思维树和长期记忆里，绝不外发。
    */
+  // ---- 兜底：任何一步出错都记账（别装死、别演），并告诉人下一步怎么办
+  const noteFail = (where, reasonOrError, detail = '') => {
+    try {
+      const reason = typeof reasonOrError === 'string' && FAIL_POLICY[reasonOrError] ? reasonOrError : classifyError(reasonOrError)
+      stateStore.value.failures = recordFail(stateStore.value.failures, { where, reason, detail: detail || String(reasonOrError?.message ?? reasonOrError ?? '') })
+      stateStore.schedule()
+    } catch {}
+    return ''
+  }
+  const okClear = (reason) => { try { clearFail(stateStore.value.failures, reason) } catch {} }
+
+  /** 选一条线索引：优先手里开着的，没有就看今天有没有由头开一条新的。 */
+  const pickAgenda = () => {
+    const open = openAgendas(stateStore.value.agenda)
+    return open.length > 0 ? open[0] : null
+  }
+
+  /**
+   * 「自己去查」：好奇/新鲜/掌控的念头 → 接着手里的线索（或由头）翻记忆 + 真上网查 + 用模型想。
+   * 结果只留在思维树、小本子、长期记忆和线索步骤里，绝不外发。
+   */
   const thinkAboutIntent = async (intent) => {
     const ag = settings().agency ?? {}
     const selection = pickModel()
-    if (!selection) return { ok: false, skipped: 'no-model' }
+    if (!selection) { noteFail('think', FAIL.NO_MODEL, '想之前读不到默认模型'); return { ok: false, skipped: 'no-model' } }
+    if (!ctx.llm || typeof ctx.llm.stream !== 'function') { noteFail('think', FAIL.NO_LLM); return { ok: false, skipped: 'no-llm' } }
     let memories = []
     try {
-      memories = memory.search(intent.text, { limit: 4, excludeSessionId: lastActiveSessionId, reinforceHits: false })
+      const q = pickAgenda()?.title || intent.text
+      memories = memory.search(q, { limit: 4, excludeSessionId: lastActiveSessionId, reinforceHits: false })
         .filter((h) => h.sessionId !== 'whale:auto').map((h) => h.text)
     } catch {}
     const timeoutMs = Math.max(10, Number(settings().chat?.replyTimeoutSeconds ?? 60)) * 1000
     let prompt = buildMindPrompt(intent, memories)
     let research = null
-    // 好奇的念头 → 先说出「具体想问什么」（模板壳没信息量），再真的上网查（Bing）
+    let agenda = pickAgenda()
+
     if (ag.research !== false && intent.drive === 'curiosity') {
-      let query = researchQuery(intent.text)
-      const notes = (stateStore.value.notebook ?? []).filter((n) => n.kind === 'thought').slice(-2)
-      const recent = (qqHistory.messages ?? []).slice(-3)
+      // 有问题才能查：有线索就问线索，没线索就让它从真发生过的事里挑一个具体想问的
+      let query = agenda ? agenda.title : researchQuery(intent.text)
+      if (query.startsWith('弄明白：')) query = query.slice(4)
       if (!query) {
-        // 让模型从真发生过的事里挑一个此刻真想弄明白的具体问题
+        const notes = (stateStore.value.notebook ?? []).filter((n) => n.kind === 'thought').slice(-2)
+        const recent = (qqHistory.messages ?? []).slice(-3)
         try {
           const qMessages = [{ role: 'user', content: [{ type: 'text', text: buildQuestionPrompt({ intent, notes, recent, memories }) }], source: { kind: 'user' } }]
           const picked = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages: qMessages, maxTokens: 60, temperature: 0.9, timeoutMs })
           query = cleanQuestion(picked)
-        } catch (error) { query = '' }
+        } catch (error) { noteFail('question', error); query = '' }
+        // 没线索、但问出了一个具体问题 → 自己开一条线索，隔天还记得
+        if (query && !agenda) {
+          const opened = openAgenda(stateStore.value.agenda, { title: `弄明白：${query}`, why: '自己冒出来的好奇心', tags: ['curiosity'] }, Date.now())
+          if (opened) { agenda = opened; stateStore.schedule(); log(`whale: 自己开了一条线索：${opened.title}`) }
+        }
       }
       if (query) {
-        const res = await searchWeb(query, { limit: 4 })
+        let res
+        try { res = await searchWeb(query, { limit: 4 }) } catch (error) { noteFail('research', error); res = { ok: false, error: String(error?.message ?? error), results: [] } }
         research = { at: Date.now(), query, ok: !!res.ok, error: res.error || '', results: res.results ?? [] }
         stateStore.value.research = research
+        if (res.ok) okClear('no-net')
         prompt = buildResearchPrompt(intent, { query, results: research.results, error: research.error }, memories)
       } else {
         stateStore.value.research = { at: Date.now(), query: '', ok: false, error: '没想出具体要查什么', results: [] }
       }
     }
-    const messages = [{ role: 'user', content: [{ type: 'text', text: prompt }], source: { kind: 'user' } }]
-    const raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages, maxTokens: 300, temperature: 0.9, timeoutMs })
+
+    let raw
+    try {
+      const messages = [{ role: 'user', content: [{ type: 'text', text: prompt }], source: { kind: 'user' } }]
+      raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages, maxTokens: 300, temperature: 0.9, timeoutMs })
+      okClear('timeout'); okClear('empty')
+    } catch (error) {
+      noteFail('think', error)
+      return { ok: false, skipped: classifyError(error) }
+    }
     const text = trimReply(raw, 300)
-    if (!text || isTemplateLine(text)) return { ok: false, skipped: 'empty-thought' }
+    if (!text || isTemplateLine(text)) { noteFail('think', FAIL.EMPTY, '想完了但模型吐空'); return { ok: false, skipped: 'empty-thought' } }
     addMindNode(`[自己琢磨·${intent.drive}] ${text}`, { kind: 'thought' })
     try { memory.add({ sessionId: 'whale:musings', seq: Date.now(), time: Date.now(), role: 'act', text: `（阿栖自己琢磨）${text}` }) } catch {}
     stateStore.value.notebook = appendNotebook(stateStore.value.notebook, thoughtEntry(intent, text))
     try { growByEvent(stateStore.value.growth, 'mind', text) } catch {}
+
+    // 推进手里的线索（没线索就算了；线索是做事，不是每想一次就得开一个）
+    let agendaId = ''
+    if (agenda) {
+      agendaId = agenda.id
+      const finished = /想明白了|搞懂了|弄明白了|结论是|原来是这样|搞清楚了/.test(text)
+      if (finished) stepAgenda(stateStore.value.agenda, agenda.id, { kind: 'done', text: text.slice(0, 200) }, Date.now())
+      else stepAgenda(stateStore.value.agenda, agenda.id, { kind: 'thought', text }, Date.now())
+    }
     stateStore.schedule()
-    return { ok: true, text, ...(research ? { researched: research.query, results: research.results.length } : {}) }
+    return { ok: true, text, ...(agendaId ? { agenda: agendaId } : {}), ...(research ? { researched: research.query, results: research.results.length } : {}) }
   }
 
   /**
-   * 「真的想对主人说点什么」：只说由**真发生过的事**引出来的具体话。
-   * 不再允许拿「饿/困」演话头（life 现在是真的：会睡、会被喂）。
+   * 「真的想对主人说点什么」：只说由**真发生过的事**引出的具体话，说完要验真。
+   * 演身体感觉、空话、跟真事接不上的 → 不发（并记下为什么没发）。
    */
   const speakToOwner = async (intent) => {
     const s = settings()
@@ -2872,7 +2950,8 @@ export function apply(ctx, pluginConfig) {
     const platform = String(s.chat?.defaultPlatform ?? 'qq')
     if (!s.chat?.enabled) return { ok: false, skipped: 'chat-disabled' }
     const selection = pickModel()
-    if (!selection) return { ok: false, skipped: 'no-model' }
+    if (!selection) { noteFail('speak', FAIL.NO_MODEL); return { ok: false, skipped: 'no-model' } }
+    if (!ctx.llm || typeof ctx.llm.stream !== 'function') { noteFail('speak', FAIL.NO_LLM); return { ok: false, skipped: 'no-llm' } }
     let memories = []
     try {
       memories = memory.search('今天 发生 事情 主人', { limit: 3, excludeSessionId: lastActiveSessionId, reinforceHits: false })
@@ -2884,22 +2963,50 @@ export function apply(ctx, pluginConfig) {
     if (!hasMaterial) return { ok: false, skipped: 'nothing-happened' }
     const timeoutMs = Math.max(10, Number(s.chat?.replyTimeoutSeconds ?? 60)) * 1000
     const messages = [{ role: 'user', content: [{ type: 'text', text: buildGroundedVoicePrompt({ intent, notes, recent, memories }) }], source: { kind: 'user' } }]
-    const raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildGroundedVoiceSystem({ persona: personaText(), growth: growthText(), mood: moodText() }), messages, maxTokens: 140, temperature: 0.85, timeoutMs })
+    let raw
+    try {
+      raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildGroundedVoiceSystem({ persona: personaText(), growth: growthText(), mood: moodText() }), messages, maxTokens: 140, temperature: 0.85, timeoutMs })
+      okClear('timeout'); okClear('empty')
+    } catch (error) {
+      noteFail('speak', error)
+      return { ok: false, skipped: classifyError(error) }
+    }
     const message = cleanVoice(raw)
     if (!message) return { ok: false, skipped: 'nothing-to-say' }
-    const opened = await getChatSession(platform)
-    const sent = await opened.adapter.sendText(message)
-    if (!sent || !sent.ok) return { ok: false, skipped: 'send-failed', error: String(sent && sent.error ? sent.error : '未发送成功') }
+
+    // ---- 说话真实感验真：有来由才发；没来由的记录「本来想说但没发」
+    const audit = (patch) => {
+      stateStore.value.voiceAudit = [ ...(stateStore.value.voiceAudit ?? []), { at: Date.now(), ...patch } ].slice(-20)
+      stateStore.schedule()
+    }
+    const sources = { recent, notes, memories, research: stateStore.value.research ?? undefined }
+    const check = verifyVoice(message, sources)
+    if (!check.ok) {
+      audit({ text: message.slice(0, 120), ok: false, reason: check.reason, why: explainVoice(check) })
+      log(`whale: 有句话想说但没过真实验真（${explainVoice(check)}）：${message.slice(0, 40)}`)
+      return { ok: false, skipped: `unreal-${check.reason}`, text: message.slice(0, 120) }
+    }
+
+    let opened
+    try { opened = await getChatSession(platform) } catch (error) { noteFail('speak', error); return { ok: false, skipped: 'no-session' } }
+    let sent
+    try { sent = await opened.adapter.sendText(message) } catch (error) { noteFail('speak', error); return { ok: false, skipped: 'send-failed', error: String(error?.message ?? error) } }
+    if (!sent || !sent.ok) {
+      noteFail('speak', FAIL.SEND, String(sent?.error ?? '未发送成功'))
+      return { ok: false, skipped: 'send-failed', error: String(sent && sent.error ? sent.error : '未发送成功') }
+    }
+    okClear('send-failed')
     if (s.contact?.enabled !== false) recordContactSent(stateStore.value.contact, Date.now())
     try { pushQqHistory(qqHistory, 'assistant', message, Date.now()); stateStore.schedule() } catch {}
     try { memory.add({ sessionId: `qq-${s.chat?.onebot?.ownerId ?? ''}`, seq: Date.now(), time: Date.now(), role: 'assistant', text: message }) } catch {}
     stateStore.value.notebook = appendNotebook(stateStore.value.notebook, saidEntry(message))
     try { growByEvent(stateStore.value.growth, 'speak', message) } catch {}
+    audit({ text: message.slice(0, 120), ok: true, reason: 'grounded', evidence: check.evidence })
     stateStore.schedule()
-    return { ok: true, platform, text: message }
+    return { ok: true, platform, text: message, evidence: check.evidence }
   }
 
-  /** 处理一个念头：心里的事自己去想（真上网查）；真想说才写人话发出去。 */
+  /** 处理一个念头：心里的事自己去想（真上网查）；真想说才写人话发出去（验真）。 */
   const runIntent = async (intent) => {
     if (driveAction(intent.drive) === 'speak') {
       const r = await speakToOwner(intent)
@@ -2913,12 +3020,23 @@ export function apply(ctx, pluginConfig) {
   const autonomyTimer = setInterval(() => {
     try {
       const s = settings()
+      // 心跳：每个节拍都打点（哪怕什么都不做），/state 能看出它活着
+      stateStore.value.heartbeat = beat(stateStore.value.heartbeat, 'autonomy', Date.now())
       if (!s.enabled || !s.autonomy.think) return
       const intervalMs = Math.max(60, Number(s.autonomy.intervalSeconds) || 900) * 1000
       const last = Number(stateStore.value.autonomy.lastRunAt) || 0
       if (Date.now() - last < intervalMs) return
       // 睡着了就不产生念头（真会睡：23:00 后或困到 9.5）
       if (stateStore.value.life && stateStore.value.life.asleep) return
+      // 太久没动的线索自动归档（不占着位置）
+      try { archiveStale(stateStore.value.agenda, Date.now()) } catch {}
+      // 退避：上一次同类失败还在冷却里就先别动（不狂刷）
+      for (const reason of [FAIL.NO_MODEL, FAIL.TIMEOUT, FAIL.EMPTY]) {
+        if (!shouldRetry(stateStore.value.failures, reason, Date.now()).ok) {
+          stateStore.value.autonomy.lastAct = { at: Date.now(), kind: 'cooling', ok: false, skipped: reason }
+          return
+        }
+      }
       const intent = produceIntent()
       if (intent === null) return
       log(`whale: 自主念头 [${intent.drive}] ${intent.text}`)
@@ -2926,6 +3044,7 @@ export function apply(ctx, pluginConfig) {
       // 念头只是心里的事：不发给主人，也不塞进编程会话。
       Promise.resolve().then(async () => {
         const result = await runIntent(intent)
+        if (result.kind === 'mind' && result.ok) clearFail(stateStore.value.failures, FAIL.NO_MODEL)
         stateStore.value.autonomy.lastAct = { at: Date.now(), intent: intent.text, kind: result.kind, ok: !!result.ok, ...(result.skipped ? { skipped: result.skipped } : {}), ...(result.text ? { said: result.text.slice(0, 120) } : {}), ...(result.error ? { error: result.error } : {}) }
         stateStore.value.inner = { at: Date.now(), intent: intent.text, drive: intent.drive, ...result }
         stateStore.schedule()
@@ -2945,6 +3064,7 @@ export function apply(ctx, pluginConfig) {
   // 每 10 分钟做一次体检；只在真有动作时记日志，避免刷屏。
   const maintainTick = () => {
     try {
+      stateStore.value.heartbeat = beat(stateStore.value.heartbeat, 'maintain', Date.now())
       if (!settings().enabled) return
       // 时间往前走了：困倦/饿跟着涨（睡着时是回血）
       {
