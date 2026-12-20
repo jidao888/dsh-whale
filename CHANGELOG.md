@@ -11,6 +11,17 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.26.0] — 2026-12-20
+
+### 四块一起改：真实感 · 自主性 · 成长可追溯 · 全情况兜底
+
+用户选的四项：说话真实感 / 自主性 / 成长进化 / 每一种情况都有兜底。
+
+- **自主线索 `src/agenda.js`**：她可以自己开一条线索（「弄明白：…」）并一步步推进（question→research→thought→done/dropped），每步记下；同时最多 2 条、最多 8 步、卡住 3 次记一笔、72h 没动自动归档；提示词带上「你手边在做的项目：…上一步：…」；`/state.autonomy.agency.agenda` 与设置页可见。白名单只允许想/查，**不能**对外做事。
+- **说话验真 `src/credible.js`**：发之前 `verifyVoice` —— 演身体感觉（饿/困/累/馋/冷）、空话/客服腔、跟最近聊的/自己想的/查到的都接不上 → **不发**；放行的把「因为哪条」记进 `voiceAudit`；/state 和设置页能看到「✓放行 / ✗拦下 + 理由」。
+- **兜底 `src/reliability.js`**：失败账本（10 种：no-model/no-llm/no-net/timeout/empty/quota/nothing-to-say/nothing-happened/send-failed/unknown，每种都有中文名 + 下一步怎么办 + 是否可重试）；退避重试（连续失败等更久，有上限，成功清零）；心跳（autonomy/maintain/qq 各自最近打点）；`quietReason` 说清「为什么上次没开口」。
+- **设置页「自主」**加了面板：线索与她走到的哪一步、自己想过的事、最近自己查到的、验真结果、失败账本、心跳。
+- 新增 `agenda-selftest`（36）、`credible-selftest`（40）、`reliability-selftest`（44）；全套 **31 个自测**通过。
 ## [0.25.0] — 2026-12-20
 
 ### 「还是太假、没有自主性、没有成长学习」——把假的地方换成真的
