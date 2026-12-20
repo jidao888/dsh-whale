@@ -47,6 +47,9 @@ import {
   pendingConcerns, renderConcerns, OTHER_LABELS,
 } from './src/affect.js'
 import { phaseOf, phaseText, isQuietHour, renderPhase } from './src/rhythm.js'
+import {
+  parseOneBotEvent, createInbox, pushInbox, unreadInbox, ackInbox, renderInbox, inboxSummary,
+} from './src/inbox.js'
 import { rummage, renderRummage } from './src/rummage.js'
 import {
   atlasOf, renderAtlas, dream, renderDream, createMimosa, plantSeed, touchSeeds, renderMimosa,
@@ -132,8 +135,11 @@ const DEFAULT_SETTINGS = {
     allowCall: false,
     seekOwner: false,
     ownerOnlineWindowMinutes: 5,
+    // QQ 收到主人消息时自动叫醒鲸鱼回话（有活跃会话才叫得醒）
+    autoReply: true,
     // OneBot HTTP 端（默认本机 3000）。accessToken 对应协议端设置的 access token。
-    onebot: { baseURL: 'http://127.0.0.1:3000', accessToken: '', ownerId: '' },
+    // wsUrl：OneBot 的 WebSocket 服务器（NapCat 默认 3001），用来收主人发来的消息。
+    onebot: { baseURL: 'http://127.0.0.1:3000', accessToken: '', ownerId: '', wsUrl: 'ws://127.0.0.1:3001' },
   },
 }
 
@@ -228,6 +234,7 @@ export function apply(ctx, pluginConfig) {
     mimosa: { seeds: [], updatedAt: 0 },
     loci: { items: [], updatedAt: 0 },
     dreamLast: null,
+    inbox: { items: [], updatedAt: 0 },
     mindTree: { nodes: [] },
     autonomy: { lastRunAt: 0, runs: [], intents: [] },
   }, { log })
@@ -267,6 +274,9 @@ export function apply(ctx, pluginConfig) {
   }
   if (!stateStore.value.loci || !Array.isArray(stateStore.value.loci.items)) {
     stateStore.value.loci = createLoci()
+  }
+  if (!stateStore.value.inbox || !Array.isArray(stateStore.value.inbox.items)) {
+    stateStore.value.inbox = createInbox()
   }
   // 模型池已整个移除（用户要求），把旧 state 里残留的 pool 数据清掉，别留一个死字段。
   if (stateStore.value.pool !== undefined) {
@@ -395,6 +405,72 @@ export function apply(ctx, pluginConfig) {
     chatSessions.clear()
   }, 'whale: chat sessions')
 
+  // ---------------------------------------------------------------- QQ 入站（OneBot WebSocket）
+  // 以前只能「发」；现在连上 NapCat 的 WebSocket 服务器（默认 ws://127.0.0.1:3001），
+  // 收主人私聊发来的文字 → 放进未读收件箱 → 注入提示词，等鲸鱼下轮看到。
+  // 连不上不算错：协议端没开时就安静地隔一会儿再试。
+  const qqInbox = stateStore.value.inbox ?? (stateStore.value.inbox = createInbox())
+  let qqWs = null
+  let qqWsRetry = null
+  let qqWsConnected = false
+  let qqWsLastError = ''
+  /** 最近一次主人从 QQ 发消息的 user_id（鲸鱼回话时要发回给谁） */
+  let qqReplyTarget = ''
+  const stopQqWs = () => {
+    if (qqWsRetry) { clearTimeout(qqWsRetry); qqWsRetry = null }
+    if (qqWs) { try { qqWs.close() } catch {} ; qqWs = null }
+    qqWsConnected = false
+  }
+  const connectQqWs = () => {
+    if (qqWs) return
+    if (!settings().enabled || settings().chat?.enabled !== true) return
+    const url = String(settings().chat?.onebot?.wsUrl ?? '').trim()
+    if (!url || typeof WebSocket !== 'function') return
+    let socket
+    try { socket = new WebSocket(url) } catch (error) { qqWsLastError = String(error?.message ?? error); qqWsRetry = setTimeout(connectQqWs, 15000); return }
+    qqWs = socket
+    socket.addEventListener('open', () => { qqWsConnected = true; qqWsLastError = ''; log(`whale: QQ 入站已连上 ${url}`) })
+    socket.addEventListener('message', (event) => {
+      try {
+        const raw = typeof event.data === 'string' ? event.data : String(event.data ?? '')
+        const payload = JSON.parse(raw)
+        const item = parseOneBotEvent(payload, { ownerId: settings().chat?.onebot?.ownerId ?? '', selfId: String(payload.self_id ?? '') })
+        if (!item) return
+        // 主人发了消息：算「主人在聊」，让联系协调让路；也清掉未回应计数
+        if (settings().contact?.enabled !== false) {
+          try { if (!stateStore.value.contact) stateStore.value.contact = createContactState(); recordIncoming(stateStore.value.contact, Date.now()) } catch {}
+        }
+        if (pushInbox(qqInbox, item, Date.now())) {
+          stateStore.schedule()
+          log(`whale: QQ 收到主人消息（${item.text.slice(0, 40)}）`)
+          // 有活着的 agent 会话 → 叫醒它回话；它说的话由 indexEvent 的 assistant 分支发回 QQ
+          const target = liveAgents.values().next().value
+          if (target && typeof target.followup === 'function' && settings().chat?.autoReply !== false) {
+            qqReplyTarget = item.userId
+            Promise.resolve(target.followup(autonomyMessage(`（主人从 QQ 发来）${item.text}`))).catch((error) => {
+              log(`whale: QQ 叫醒失败（${String(error?.message ?? error)}）`)
+            })
+          } else {
+            log('whale: QQ 收到消息，但当前没有活跃会话——先收进未读，等下一轮看到再回')
+          }
+        }
+      } catch (error) { log(`whale: QQ 入站解析失败（${String(error?.message ?? error)}）`) }
+    })
+    socket.addEventListener('close', () => {
+      qqWsConnected = false
+      if (qqWs === socket) qqWs = null
+      if (settings().enabled && settings().chat?.enabled === true) qqWsRetry = setTimeout(connectQqWs, 15000)
+    })
+    socket.addEventListener('error', () => { qqWsLastError = 'ws error' })
+  }
+  ctx.effect(() => {
+    connectQqWs()
+    // 设置里刚把 chat 打开 / 改了 wsUrl，也会在下个节拍被连上
+    const kick = setInterval(() => { if (!qqWs && !qqWsRetry) connectQqWs() }, 30000)
+    if (typeof kick.unref === 'function') kick.unref()
+    return () => { clearInterval(kick); stopQqWs() }
+  }, 'whale: qq inbound ws')
+
   let lastActiveSessionId = ''
 
   /** 每个会话最近一条用户输入，召回时当作查询。 */
@@ -519,6 +595,23 @@ export function apply(ctx, pluginConfig) {
     } else {
       // assistant 的消息照常进记忆（用于跨会话回忆）
       memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
+      // 如果刚收到主人从 QQ 发来的消息（qqReplyTarget 有值）→ 把鲸鱼这句回话发回 QQ
+      if (settings().chat?.enabled === true && settings().chat?.autoReply !== false && qqReplyTarget && text.trim().length > 0) {
+        const to = qqReplyTarget
+        qqReplyTarget = '' // 一条消息只回一次
+        Promise.resolve().then(async () => {
+          try {
+            const opened = await getChatSession('qq')
+            const sent = await opened.adapter.sendText(text, to)
+            if (sent?.ok) {
+              log(`whale: 已回 QQ ${to}：${text.slice(0, 60)}`)
+              influence({ source: 'chat', action: 'reply', detail: text.slice(0, 120) })
+            } else {
+              log(`whale: QQ 回话失败（${String(sent?.error ?? '未知')}）`)
+            }
+          } catch (error) { log(`whale: QQ 回话异常（${String(error?.message ?? error)}）`) }
+        })
+      }
     }
   }
 
@@ -871,6 +964,23 @@ export function apply(ctx, pluginConfig) {
   disposers.push(ctx.systemPrompt.context({ name: 'whale/life', order: 150, text: () => lifeText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/memory', order: 160, text: (assemblyContext) => memoryText(assemblyContext) }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/intent', order: 180, text: () => intentText() }))
+  // QQ 入站：主人发来的未读消息。把它注入提示词后标已读（这轮模型就会看到）。
+  disposers.push(ctx.systemPrompt.context({
+    name: 'whale/inbox',
+    order: 155,
+    text: () => {
+      try {
+        const text = renderInbox(stateStore.value.inbox)
+        if (!text) return ''
+        // 只标「这次渲染出来的那几条」已读——渲染会截最后 3 条
+        const unread = unreadInbox(stateStore.value.inbox)
+        const shown = new Set(unread.slice(-3).map((x) => x.messageId))
+        for (const x of unread) if (shown.has(x.messageId)) { x.read = true; x.readAt = Date.now() }
+        if (shown.size > 0) stateStore.schedule()
+        return text
+      } catch { return '' }
+    },
+  }))
   ctx.effect(() => () => { for (const dispose of disposers) { try { dispose() } catch {} } }, 'whale: prompt contexts')
 
   // ---------------------------------------------------------------- 智能体追踪
@@ -2051,6 +2161,9 @@ export function apply(ctx, pluginConfig) {
           platforms: Object.keys(CHAT_PLATFORMS),
           capabilities: chatCapabilities(),
           openSessions: Array.from(chatSessions.keys()),
+          // 入站（OneBot WebSocket）：是否连上 + 未读收件箱
+          inbound: { connected: qqWsConnected, url: String(settings().chat?.onebot?.wsUrl ?? ''), lastError: qqWsLastError },
+          inbox: inboxSummary(stateStore.value.inbox),
         },
         autonomy: {
           lastRunAt: stateStore.value.autonomy.lastRunAt,

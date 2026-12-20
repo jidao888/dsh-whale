@@ -124,6 +124,7 @@ window.__ModuleLoader__.load({
       onebotOwner: '主人 QQ 号',
       onebotTokenHint: '协议端设置里填的 access token，没有就留空',
       onebotOwnerHint: '你的 QQ 号，用来发私聊',
+      onebotWs: 'OneBot WebSocket（收消息）',
       chatOpen: '打开网页版',
       chatLogin: '检查登录',
       chatRead: '读消息',
@@ -319,6 +320,7 @@ window.__ModuleLoader__.load({
       onebotOwner: 'Owner QQ number',
       onebotTokenHint: 'access token configured in the protocol side, empty if none',
       onebotOwnerHint: 'your QQ number for private chat',
+      onebotWs: 'OneBot WebSocket (inbound)',
       chatOpen: 'Open web',
       chatLogin: 'Check login',
       chatRead: 'Read messages',
@@ -1455,6 +1457,12 @@ window.__ModuleLoader__.load({
                   h('input', {
                     style: C.input, placeholder: t('onebotOwnerHint'), value: ob.ownerId || '',
                     onChange: (event) => saveSettings({ chat: { onebot: { ownerId: event.target.value } } }),
+                  }),
+                ),
+                h(Field, { label: t('onebotWs') },
+                  h('input', {
+                    style: C.input, placeholder: 'ws://127.0.0.1:3001', value: ob.wsUrl || '',
+                    onChange: (event) => saveSettings({ chat: { onebot: { wsUrl: event.target.value } } }),
                   }),
                 ),
               )

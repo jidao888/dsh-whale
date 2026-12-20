@@ -11,6 +11,16 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.20.0] — 2026-12-20
+
+### QQ 能收消息了（OneBot WebSocket 入站）+ NapCat 开机自启
+
+- 新增 `src/inbox.js`：解析 OneBot 11 私聊事件（只认 ownerId 发来的文字）→ 未读收件箱 → 提示词 `whale/inbox`（渲染后标已读）
+- `index.js` 连 NapCat 的 WebSocket 服务器（`chat.onebot.wsUrl`，默认 `ws://127.0.0.1:3001`）；断线 15 秒重连
+- 主人从 QQ 发消息 → 记「主人在聊」+ 放入未读；有活跃会话时叫醒（`autoReply`）；鲸鱼回话由 assistant 事件发回 QQ
+- `/state.chat.inbound` 显示连接状态与未读摘要；设置页补 OneBot WebSocket 输入
+- NapCat 配置开 WebSocket 服务器 3001；启动文件夹快捷方式 `dsh-whale-napcat.lnk` → 开机自启
+- 新增 `scripts/inbox-selftest.mjs`（26 项）；全套 **23 个自测**通过
 ## [0.19.0] — 2026-12-20
 
 ### 18 层记忆架构落地（星幻Annie）：碰一碰 · 含羞草 · 星云地图 · 梦境 · 洛希记录
