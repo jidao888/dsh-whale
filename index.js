@@ -2939,7 +2939,7 @@ export function apply(ctx, pluginConfig) {
 
   // ---------------------------------------------------------------- 自我维护节拍
   // 每 10 分钟做一次体检；只在真有动作时记日志，避免刷屏。
-  const maintainTimer = setInterval(() => {
+  const maintainTick = () => {
     try {
       if (!settings().enabled) return
       // 时间往前走了：困倦/饿跟着涨（睡着时是回血）
@@ -2984,7 +2984,10 @@ export function apply(ctx, pluginConfig) {
     } catch (error) {
       log(`whale: 自我维护异常（${String(error && error.message)}）`)
     }
-  }, 600000)
+  }
+  // 加载后先跑一次（不然要等 10 分钟才第一次 tick，那段时间 life 还是旧的）
+  try { maintainTick() } catch {}
+  const maintainTimer = setInterval(maintainTick, 600000)
   if (typeof maintainTimer.unref === 'function') maintainTimer.unref()
   ctx.effect(() => () => clearInterval(maintainTimer), 'whale: maintain timer')
 
