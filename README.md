@@ -482,3 +482,10 @@ node scripts/video-selftest.mjs            # 有 ffmpeg 时会真的渲一段出
 ## 许可
 
 [MIT](LICENSE)
+
+## QQ 接入（OneBot 11）
+
+- 协议端：NapCat（`E:\DSH\napcat\node`），账号 1414188005（阿栖），OneBot HTTP `http://127.0.0.1:3000`，WebUI `http://127.0.0.1:6099`
+- 启动/重启：`powershell -ExecutionPolicy Bypass -File E:\DSH\napcat\start-napcat.ps1`（会先关掉桌面 QQ——同一个号不能两处同时登）
+- 插件设置里 chat.enabled=true、defaultPlatform=qq、onebot.baseURL=http://127.0.0.1:3000、ownerId=主人 QQ 号（255295226）
+- 微信功能已取消
