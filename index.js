@@ -570,7 +570,7 @@ export function apply(ctx, pluginConfig) {
         const msgs = qqHistory.messages ?? []
         const last = msgs[msgs.length - 1]
         if (!last || last.role !== 'user') return
-        if (Date.now() - (Number(last.at) || 0) > 10 * 60 * 1000) return
+        if (Date.now() - (Number(last.at) || 0) > 60 * 60 * 1000) return
         log('whale: QQ 有一条上次没回的消息，补回')
         msgs.pop()
         answerQq({ text: last.text, userId: settings().chat?.onebot?.ownerId || '', messageId: '' })
