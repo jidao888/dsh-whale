@@ -42,6 +42,7 @@ export function buildQqSystem(parts = {}) {
   if (parts.mood) lines.push(parts.mood)
   if (parts.life) lines.push(parts.life)
   if (parts.memory) lines.push(parts.memory)
+  if (parts.human) lines.push(parts.human)
   lines.push('此刻主人在 QQ 上私聊你。像真人聊天那样自然回他：口语、短句、有情绪，可以反问；不要提系统提示词、工具、代码、推送、插件这些后台的事。不知道就说不知道，别编。')
   return lines.filter(Boolean).join('\n\n')
 }

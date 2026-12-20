@@ -170,6 +170,13 @@ window.__ModuleLoader__.load({
       affectTitle: '三层情感（我 / 对方 / 牵挂）',
       affectOther: '对方此刻',
       affectConcerns: '牵挂的事',
+      humanTitle: '人性六边形（七宗罪·五毒·六欲·四戒·四贼）',
+      human_sins: '七宗罪',
+      human_poisons: '五毒',
+      human_desires: '六欲',
+      human_fasts: '四戒',
+      human_thieves: '四贼',
+      human_organs: '七情伤身',
       rhythmNow: '现在时段',
       projectsNow: '手边项目',
       contactNow: '主动联系',
@@ -366,6 +373,13 @@ window.__ModuleLoader__.load({
       affectTitle: 'Three-layer affect (me / other / concerns)',
       affectOther: 'Other person now',
       affectConcerns: 'Concerns',
+      humanTitle: 'Human hexagon (seven sins · five poisons · six desires · four fasts · four thieves)',
+      human_sins: 'Seven sins',
+      human_poisons: 'Five poisons',
+      human_desires: 'Six desires',
+      human_fasts: 'Four fasts',
+      human_thieves: 'Four thieves',
+      human_organs: 'Emotions and organs',
       rhythmNow: 'Current phase',
       projectsNow: 'Projects',
       contactNow: 'Proactive contact',
@@ -895,6 +909,22 @@ window.__ModuleLoader__.load({
                   `${t('projectsNow')}：${(state.projects && state.projects.items && state.projects.items.length) ? state.projects.items.map((p) => p.title).join('、') : t('none')}`),
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
                   `${t('contactNow')}：${state.contact && state.contact.canContact ? t('contactOk') : t('contactBlocked')}`),
+              )
+            })(),
+            // 人性六边形（七宗罪·五毒·六欲·四戒·四贼）：由当前情绪/驱动/生命状态实时算出
+            (() => {
+              const hm = state.human
+              if (!hm) return null
+              const top = (list) => (list || []).filter((x) => Number(x.value) >= 0.3).sort((a, b) => b.value - a.value).slice(0, 2)
+              const line = (name, list) => {
+                const t2 = top(list)
+                return t2.length > 0 ? `${name}：${t2.map((x) => `${x.label} ${x.text || ''}（${Math.round(Number(x.value) * 100)}%）`).join('，')}` : `${name}：—`
+              }
+              const labels = ['sins', 'poisons', 'desires', 'fasts', 'thieves']
+              return h('div', { style: { ...C.item, marginTop: 12 } },
+                h('div', { style: { fontSize: 12, color: THEME.inkDim, marginBottom: 4 } }, t('humanTitle')),
+                ...labels.map((k) => h('div', { key: k, style: { fontSize: 12, color: THEME.inkDim, marginTop: 4 } }, line(t('human_' + k) || k, hm[k]))),
+                ...((hm.organs || []).length > 0 ? [h('div', { key: 'organs', style: { fontSize: 12, color: THEME.inkDim, marginTop: 4 } }, `${t('human_organs')}：${hm.organs.map((o) => `${o.label}→${o.organ}`).join('，')}`)] : []),
               )
             })(),
           )

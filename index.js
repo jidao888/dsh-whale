@@ -51,6 +51,7 @@ import {
   parseOneBotEvent, createInbox, pushInbox, unreadInbox, ackInbox, renderInbox, inboxSummary,
 } from './src/inbox.js'
 import { moonlamp, renderMoonlamp, moonlampSummary } from './src/moonlamp.js'
+import { humanityOf, renderHumanity, humanityView, SEVEN_SINS, FIVE_POISONS, SIX_DESIRES, FOUR_FASTS, FOUR_THIEVES, EMOTION_ORGANS } from './src/human.js'
 import {
   createQqHistory, pushQqHistory, buildQqSystem, toModelMessages, collectStreamText, trimReply,
 } from './src/qqchat.js'
@@ -104,6 +105,8 @@ const DEFAULT_SETTINGS = {
   // 跨日自主项目 + 主动联系协调 + 自我表达（对照上游）
   projects: { enabled: true, maxActive: 2, maxStages: 3, reviewAfterHours: 24 },
   contact: { enabled: true, maxPerWindow: 1, windowMinutes: 120, minGapMinutes: 60, unansweredLimit: 3, ownerActiveMinutes: 5, expressionEveryHours: 6 },
+  // 人性六边形（七宗罪·五毒·六欲·四戒·四贼）：由当前情绪/驱动/生命状态算出
+  human: { enabled: true },
   // 18 层记忆架构（星幻Annie）里能落地的那几层
   eighteen: { enabled: true, rummage: true, dream: true, atlas: true },
   learning: { enabled: true, maxPerTurn: 3 },
@@ -1053,6 +1056,7 @@ export function apply(ctx, pluginConfig) {
   disposers.push(ctx.systemPrompt.context({ name: 'whale/growth', order: 125, text: () => growthText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/affect', order: 130, text: () => affectText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/rhythm', order: 135, text: () => rhythmText() }))
+  disposers.push(ctx.systemPrompt.context({ name: 'whale/human', order: 138, text: () => { try { if (settings().human?.enabled === false) return ''; return renderHumanity(humanityOf(decayState(stateStore.value.emotion), stateStore.value.life)) } catch { return '' } } }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/lifecycle', order: 170, text: () => lifecycleText() }))
   disposers.push(ctx.systemPrompt.context({
     name: 'whale/garden',
@@ -2220,6 +2224,8 @@ export function apply(ctx, pluginConfig) {
           other: stateStore.value.affect?.other ?? null,
           otherLabels: OTHER_LABELS,
         },
+        // 人性六边形（七宗罪·五毒·六欲·四戒·四贼）：由当前情绪/驱动/生命状态实时算出
+        human: (() => { try { return { enabled: settings().human?.enabled !== false, ...humanityView(humanityOf(decayState(stateStore.value.emotion), stateStore.value.life)) } } catch { return null } })(),
         concerns: {
           total: Array.isArray(stateStore.value.concerns?.items) ? stateStore.value.concerns.items.length : 0,
           pending: pendingConcerns(stateStore.value.concerns, Date.now(), { staleDays: 0 }),
