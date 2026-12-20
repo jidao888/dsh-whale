@@ -139,8 +139,10 @@ const DEFAULT_SETTINGS = {
     allowCall: false,
     seekOwner: false,
     ownerOnlineWindowMinutes: 5,
-    // QQ 收到主人消息时自动叫醒鲸鱼回话（有活跃会话才叫得醒）
+    // QQ 收到主人消息时走专用对话通道回话（用当前默认模型 + 人格）
     autoReply: true,
+    // QQ 回复的模型调用最多等这么久（秒）；超时就放弃这一条，别把后面的消息全卡死
+    replyTimeoutSeconds: 60,
     // OneBot HTTP 端（默认本机 3000）。accessToken 对应协议端设置的 access token。
     // wsUrl：OneBot 的 WebSocket 服务器（NapCat 默认 3001），用来收主人发来的消息。
     onebot: { baseURL: 'http://127.0.0.1:3000', accessToken: '', ownerId: '', wsUrl: 'ws://127.0.0.1:3001' },
@@ -241,6 +243,7 @@ export function apply(ctx, pluginConfig) {
     moonlamp: null,
     inbox: { items: [], updatedAt: 0 },
     qqHistory: { messages: [], updatedAt: 0 },
+    qqStatus: null,
     mindTree: { nodes: [] },
     autonomy: { lastRunAt: 0, runs: [], intents: [] },
   }, { log })
@@ -426,9 +429,16 @@ export function apply(ctx, pluginConfig) {
   let qqBusy = false
   const qqQueue = []
 
+  /** QQ 回复的状态（给 /state 看，省得黑盒黑到「又白痴了」） */
+  const setQqStatus = (patch) => {
+    stateStore.value.qqStatus = { at: Date.now(), ...(stateStore.value.qqStatus ?? {}), ...patch }
+    stateStore.schedule()
+  }
+
   /**
    * QQ 专用对话：收到主人私聊 → 用「当前默认模型」+ 人格/情绪/生命状态/记忆 → 生成一条回复 → 发回 QQ。
    * 不走主会话（主会话可能在干别的活），也不会把编程思路发到 QQ。
+   * 带超时保护：模型调用挂住也不会让 qqBusy 永远为 true（否则后面的 QQ 消息全排队）。
    */
   const answerQq = async (item) => {
     if (qqBusy) { qqQueue.push(item); log('whale: QQ 上一条还在回，这条先排队'); return }
@@ -436,13 +446,17 @@ export function apply(ctx, pluginConfig) {
     const startedAt = Date.now()
     try {
       const s = settings()
-      if (s.enabled === false) { log('whale: 插件未启用，QQ 不回'); return }
+      if (s.enabled === false) { setQqStatus({ ok: false, error: '插件未启用' }); log('whale: 插件未启用，QQ 不回'); return }
       // 1) 模型：DSH 当前默认模型
       let selection = null
       try { selection = ctx.agentDefaultModel?.currentSelection?.() } catch {}
       const provider = selection?.provider ?? selection?.providerId ?? ''
       const model = selection?.model ?? selection?.modelId ?? ''
-      if (!provider || !model) { log(`whale: QQ 无法回复——读不到默认模型（${JSON.stringify(selection)}）`); return }
+      if (!provider || !model) {
+        setQqStatus({ ok: false, error: '读不到默认模型', selection })
+        log(`whale: QQ 无法回复——读不到默认模型（${JSON.stringify(selection)}）`)
+        return
+      }
       // 2) 拼系统提示词：人格（含口吻漂移）+ 成长 + 情绪 + 生命状态 + 回忆
       const remember = []
       try {
@@ -460,24 +474,41 @@ export function apply(ctx, pluginConfig) {
       // 3) 历史：把这条用户消息先塞进历史，再一起给模型
       pushQqHistory(qqHistory, 'user', item.text, startedAt)
       const messages = toModelMessages({ messages: qqHistory.messages.slice(0, -1) }, item.text)
-      // 4) 流式调用
+      // 4) 流式调用（带超时保护）
+      if (!ctx.llm || typeof ctx.llm.stream !== 'function') { setQqStatus({ ok: false, error: 'ctx.llm 不可用' }); log('whale: QQ 无法回复——ctx.llm 不可用'); return }
+      const timeoutMs = Math.max(10, Number(s.chat?.replyTimeoutSeconds ?? 60)) * 1000
+      const controller = new AbortController()
+      const qqTimer = setTimeout(() => { try { controller.abort() } catch {} }, timeoutMs)
+      let timer = null
+      let settled = false
       const chunks = []
-      if (!ctx.llm || typeof ctx.llm.stream !== 'function') { log('whale: QQ 无法回复——ctx.llm 不可用'); return }
-      for await (const chunk of ctx.llm.stream({ provider, model, system, messages, temperature: 0.8, maxTokens: 300 })) {
-        chunks.push(chunk)
+      const consume = (async () => {
+        for await (const chunk of ctx.llm.stream({ provider, model, system, messages, temperature: 0.8, maxTokens: 300, signal: controller.signal })) chunks.push(chunk)
+        settled = true
+      })()
+      try {
+        await Promise.race([
+          consume,
+          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`模型 ${Math.round(timeoutMs / 1000)} 秒没返回`)), timeoutMs + 5000) }),
+        ])
+      } finally {
+        clearTimeout(qqTimer); if (timer) clearTimeout(timer)
+        if (!settled) { try { controller.abort() } catch {} }
       }
       const reply = trimReply(collectStreamText(chunks))
-      if (!reply) { log('whale: QQ 模型没吐字（空回复）'); return }
+      if (!reply) { setQqStatus({ ok: false, error: '模型空回复' }); log('whale: QQ 模型没吐字（空回复）'); return }
       // 5) 发回 QQ
       const opened = await getChatSession('qq')
       const sent = await opened.adapter.sendText(reply, item.userId)
-      if (!sent?.ok) { log(`whale: QQ 回复发送失败（${String(sent?.error ?? '未知')}）`); return }
+      if (!sent?.ok) { setQqStatus({ ok: false, error: String(sent?.error ?? '发送失败') }); log(`whale: QQ 回复发送失败（${String(sent?.error ?? '未知')}）`); return }
       pushQqHistory(qqHistory, 'assistant', reply, Date.now())
-      stateStore.schedule()
+      setQqStatus({ ok: true, error: '', elapsedMs: Date.now() - startedAt, last: reply.slice(0, 80) })
       log(`whale: QQ 回了 ${item.userId}（${Math.round((Date.now() - startedAt) / 1000)}s）：${reply.slice(0, 60)}`)
       try { influence({ source: 'chat', action: 'reply', detail: reply.slice(0, 120) }) } catch {}
     } catch (error) {
-      log(`whale: QQ 回复异常（${String(error?.message ?? error)}）`)
+      const message = String(error?.message ?? error)
+      setQqStatus({ ok: false, error: message })
+      log(`whale: QQ 回复异常（${message}）`)
     } finally {
       qqBusy = false
       const next = qqQueue.shift()
@@ -532,7 +563,21 @@ export function apply(ctx, pluginConfig) {
     // 设置里刚把 chat 打开 / 改了 wsUrl，也会在下个节拍被连上
     const kick = setInterval(() => { if (!qqWs && !qqWsRetry) connectQqWs() }, 30000)
     if (typeof kick.unref === 'function') kick.unref()
-    return () => { clearInterval(kick); stopQqWs() }
+    // 补回：上次没来得及回的那条 QQ 消息（重载/超时会留下最后一条 user 消息没有 assistant 回应）
+    const recover = setTimeout(() => {
+      try {
+        if (settings().chat?.enabled !== true || settings().chat?.autoReply === false) return
+        const msgs = qqHistory.messages ?? []
+        const last = msgs[msgs.length - 1]
+        if (!last || last.role !== 'user') return
+        if (Date.now() - (Number(last.at) || 0) > 10 * 60 * 1000) return
+        log('whale: QQ 有一条上次没回的消息，补回')
+        msgs.pop()
+        answerQq({ text: last.text, userId: settings().chat?.onebot?.ownerId || '', messageId: '' })
+      } catch {}
+    }, 8000)
+    if (typeof recover.unref === 'function') recover.unref()
+    return () => { clearInterval(kick); clearTimeout(recover); stopQqWs() }
   }, 'whale: qq inbound ws')
 
   let lastActiveSessionId = ''
@@ -2213,6 +2258,8 @@ export function apply(ctx, pluginConfig) {
           openSessions: Array.from(chatSessions.keys()),
           // 入站（OneBot WebSocket）：是否连上 + 未读收件箱
           inbound: { connected: qqWsConnected, url: String(settings().chat?.onebot?.wsUrl ?? ''), lastError: qqWsLastError },
+          // QQ 专用对话：是否正在回 / 上一条的结果（黑盒变白盒）
+          qq: { busy: qqBusy, queued: qqQueue.length, status: stateStore.value.qqStatus ?? null, timeoutSeconds: Number(settings().chat?.replyTimeoutSeconds ?? 60) },
           inbox: inboxSummary(stateStore.value.inbox),
         },
         autonomy: {

@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.22.1] — 2026-12-20
+
+### QQ 回复加了超时保护与补回（一条挂住的调用不再卡死所有后续消息）
+
+- 问题：第一条 QQ 回复成功后，第二条回复的模型调用没有返回，`qqBusy` 一直为 true → 后续 QQ 消息全在队列里干等（第三条「你先发的问号」就没回）
+- `ctx.llm.stream` 加 `AbortSignal` + 60 秒超时（`chat.replyTimeoutSeconds`）；超时本条件记到 `state.qqStatus`（ok/error/elapsedMs/last）
+- `/state.chat.qq` 暴露 busy / queued / status / timeoutSeconds
+- 重载后若发现 qqHistory 最后一条是 10 分钟内的 user 消息（上次没来得及回），8 秒后自动补回
 ## [0.22.0] — 2026-12-20
 
 ### 修复：QQ 消息被编程会话吞掉、不回话（白痴感）
