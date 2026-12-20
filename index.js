@@ -50,6 +50,7 @@ import { phaseOf, phaseText, isQuietHour, renderPhase } from './src/rhythm.js'
 import {
   parseOneBotEvent, createInbox, pushInbox, unreadInbox, ackInbox, renderInbox, inboxSummary,
 } from './src/inbox.js'
+import { moonlamp, renderMoonlamp, moonlampSummary } from './src/moonlamp.js'
 import { rummage, renderRummage } from './src/rummage.js'
 import {
   atlasOf, renderAtlas, dream, renderDream, createMimosa, plantSeed, touchSeeds, renderMimosa,
@@ -234,6 +235,7 @@ export function apply(ctx, pluginConfig) {
     mimosa: { seeds: [], updatedAt: 0 },
     loci: { items: [], updatedAt: 0 },
     dreamLast: null,
+    moonlamp: null,
     inbox: { items: [], updatedAt: 0 },
     mindTree: { nodes: [] },
     autonomy: { lastRunAt: 0, runs: [], intents: [] },
@@ -885,6 +887,7 @@ export function apply(ctx, pluginConfig) {
       if (m) lines.push(m)
     } catch {}
     try { const l = renderLoci(stateStore.value.loci, Date.now()); if (l) lines.push(l) } catch {}
+    try { const lamp = renderMoonlamp(stateStore.value.moonlamp); if (lamp) lines.push(lamp) } catch {}
     return lines.join('\n')
   }
 
@@ -2133,6 +2136,7 @@ export function apply(ctx, pluginConfig) {
           dream: stateStore.value.dreamLast ?? null,
           loci: lociSummary(stateStore.value.loci),
           seeds: (stateStore.value.mimosa?.seeds ?? []).slice(-6),
+          moonlamp: { summary: moonlampSummary(stateStore.value.moonlamp), text: renderMoonlamp(stateStore.value.moonlamp) },
         },
         life: renderLife(stateStore.value.life),
         // 数字版生命状态，给设置页的 HUD 仪表盘用（困倦/饿/睡没睡）
@@ -2741,6 +2745,19 @@ export function apply(ctx, pluginConfig) {
           const today = new Date(now).toISOString().slice(0, 10)
           if (lastDay !== today && (phaseOf(now).key === 'night' || phaseOf(now).key === 'rest' || now - (Number(last?.at) || 0) > 24 * 3600000)) {
             stateStore.value.dreamLast = dream(memory.chunks, { now, days: 3 })
+            stateStore.schedule()
+          }
+        }
+      } catch {}
+      // 18 层 · 月亮灯：每天照一次还没落地的事（只读汇总，不改状态）
+      try {
+        if (settings().eighteen?.enabled !== false) {
+          const now = Date.now()
+          const last = stateStore.value.moonlamp
+          const lastDay = last ? new Date(last.at).toISOString().slice(0, 10) : ''
+          const today = new Date(now).toISOString().slice(0, 10)
+          if (lastDay !== today) {
+            stateStore.value.moonlamp = moonlamp({ concerns: stateStore.value.concerns, projects: stateStore.value.projects, mimosa: stateStore.value.mimosa, contact: stateStore.value.contact, now })
             stateStore.schedule()
           }
         }

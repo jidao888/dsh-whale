@@ -4,6 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { similarity, dedupeHits, rummage, renderRummage } from '../src/rummage.js'
 import { ATLAS_LEVELS, themes, atlasOf, renderAtlas, dream, renderDream, createMimosa, plantSeed, touchSeeds, renderMimosa, pickSeed, mimosaSummary } from '../src/mindgarden.js'
+import { moonlamp, renderMoonlamp, moonlampSummary } from '../src/moonlamp.js'
 import { createLoci, recordLoci, advanceLoci, activeLoci, renderLoci, lociSummary } from '../src/loci.js'
 
 let pass = 0, fail = 0
@@ -111,6 +112,28 @@ console.log('=== 5. 洛希记录：记录→观察→试用→再验证→落地
   check('可以放下去 rejected', (() => { const x = recordLoci(l, { text: '另一个尝试', kind: 'strategy' }, NOW + 6000); return advanceLoci(l, x.id, 'rejected', '不合适', NOW + 7000)?.status === 'rejected' })())
   check('renderLoci 有「洛希」', (() => { recordLoci(l, { text: '又试一件事', kind: 'insight' }, NOW + 8000); return renderLoci(l, NOW + 9000).includes('洛希') })())
   check('lociSummary 有 total', lociSummary(l).total === 3, JSON.stringify(lociSummary(l)))
+}
+
+console.log('')
+console.log('=== 5b. 月亮灯：汇总未落地的事 ===')
+{
+  const lamp = moonlamp({
+    concerns: { items: [{ text: '面试还没准备', done: false }, { text: '已经做完了', done: true }] },
+    projects: { items: [{ title: '研究记忆分层', status: 'active', reviewAt: NOW - 1000 }, { title: '不活跃', status: 'paused', reviewAt: NOW - 1000 }] },
+    mimosa: { seeds: [{ text: '想做一个星图', done: false }, { text: '做完了', done: true }] },
+    contact: { expressions: [{ text: '想告诉你一件事', said: false }] },
+    now: NOW,
+  })
+  check('汇总出牵挂', lamp.items.some((x) => x.kind === 'concern'))
+  check('只收未完成的牵挂', !lamp.items.some((x) => x.text === '已经做完了'))
+  check('到点回看的项目被收进来', lamp.items.some((x) => x.kind === 'review'))
+  check('暂停的项目不算', !lamp.items.some((x) => x.text.includes('不活跃')))
+  check('含羞草种子', lamp.items.some((x) => x.kind === 'seed'))
+  check('没说出口的话', lamp.items.some((x) => x.kind === 'expression'))
+  check('renderMoonlamp 说月亮灯', renderMoonlamp(lamp).includes('月亮灯'))
+  check('总数 total', lamp.total === 4, String(lamp.total))
+  check('空 → 不渲染', renderMoonlamp(moonlamp({ now: NOW })) === '')
+  check('summary 有 at', moonlampSummary(lamp).at === NOW)
 }
 
 console.log('')
