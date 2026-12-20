@@ -43,6 +43,12 @@ console.log('=== 2. 读数来自真实状态（不是随机）===')
   const lazyDrive = humanityOf({ emotions: {}, drives: { curiosity: 0, control: 0 } }, {})
   check('好奇/掌控都低 → 犹豫贼 > 0', lazyDrive.thieves.find((x) => x.key === 'hesitation').value > 0)
   check('strongest 取最大', strongest([{ value: 0.1 }, { value: 0.9 }]).value === 0.9)
+  // 驱动力常年贴着 1（现实状态）——不能因此把「傲慢/贪婪」永远点亮
+  const saturated = humanityOf({ emotions: {}, drives: { curiosity: 1, expression: 1, connection: 0.9, novelty: 1, rest: 0.9, control: 1 } }, {})
+  check('饱和的掌控欲不算傲慢', saturated.sins.find((x) => x.key === 'pride').value === 0, String(saturated.sins.find((x) => x.key === 'pride').value))
+  check('饱和时也不算贪婪', saturated.sins.find((x) => x.key === 'greed').value === 0)
+  const dom = humanityOf({ emotions: {}, drives: { curiosity: 0.4, expression: 0.3, connection: 0.3, novelty: 0.3, rest: 0.3, control: 1 } }, {})
+  check('掌控明显压过其他驱动才算傲慢', dom.sins.find((x) => x.key === 'pride').value > 0.9)
 }
 
 console.log('')

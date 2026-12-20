@@ -117,10 +117,15 @@ export function humanityOf(emotion = {}, life = {}) {
   const connection = fromDrive(d.connection)
   const curiosity = fromDrive(d.curiosity)
   const expression = fromDrive(d.expression)
+  const novelty = fromDrive(d.novelty)
 
-  const greed = Math.max(desire, control * 0.8)
+  // 掌控欲长期饱和（驱动力常年贴着 1）—— 不能拿绝对值当「傲慢」。
+  // 只有「掌控明显压过其他驱动」才算傲慢/贪婪；否则就是普通的上进。
+  const otherTop = Math.max(curiosity, expression, connection, novelty, rest, 0.35)
+  const dominant = clamp01((Number(d.control ?? 0.35) - otherTop) / 0.25)
+  const greed = Math.max(desire, dominant * 0.6)
   const lust = mix(love, desire)
-  const pride = control
+  const pride = dominant
   const sloth = mix(rest, sleepiness)
   const gluttony = hunger
   const envy = mix(disgust, desire * 0.6)
