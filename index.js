@@ -53,8 +53,12 @@ import {
 import { moonlamp, renderMoonlamp, moonlampSummary } from './src/moonlamp.js'
 import { humanityOf, renderHumanity, humanityView, SEVEN_SINS, FIVE_POISONS, SIX_DESIRES, FOUR_FASTS, FOUR_THIEVES, EMOTION_ORGANS } from './src/human.js'
 import {
-  createQqHistory, pushQqHistory, buildQqSystem, toModelMessages, collectStreamText, trimReply,
+  createQqHistory, pushQqHistory, buildQqSystem, toModelMessages, collectStreamText, trimReply, askModel,
 } from './src/qqchat.js'
+import {
+  INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, buildMindSystem, buildMindPrompt,
+  buildVoiceSystem, buildVoicePrompt, cleanVoice,
+} from './src/inner.js'
 import { rummage, renderRummage } from './src/rummage.js'
 import {
   atlasOf, renderAtlas, dream, renderDream, createMimosa, plantSeed, touchSeeds, renderMimosa,
@@ -247,6 +251,7 @@ export function apply(ctx, pluginConfig) {
     inbox: { items: [], updatedAt: 0 },
     qqHistory: { messages: [], updatedAt: 0 },
     qqStatus: null,
+    inner: null,
     mindTree: { nodes: [] },
     autonomy: { lastRunAt: 0, runs: [], intents: [] },
   }, { log })
@@ -317,6 +322,22 @@ export function apply(ctx, pluginConfig) {
     // 设置页里改了类人脑参数，下一条记忆/下一次检索就生效（不用重启）
     brain: () => settings().memory?.brain,
   })
+  // 清理：自主念头模板曾被当成「经历」写进长期记忆（497 条），召回时老跳出来 → 删掉。
+  // 以后也不再把模板记进记忆（见 produceIntent 的 remember:false）。
+  try {
+    const removed = memory.prune((c) => c.s === 'whale:auto' && String(c.x ?? '').includes('（阿栖auto:intent）'))
+    if (removed > 0) log(`whale: 清掉自主念头模板噪音 ${removed} 条`)
+  } catch {}
+
+  const pickModel = () => {
+    try {
+      const sel = ctx.agentDefaultModel?.currentSelection?.()
+      const provider = sel?.provider ?? sel?.providerId ?? ''
+      const model = sel?.model ?? sel?.modelId ?? ''
+      if (provider && model) return { provider, model }
+    } catch {}
+    return null
+  }
   // ---------------------------------------------------------------- 短视频平台
   /**
    * 浏览器桥只在第一次真正要用时才启动，避免插件一加载就拉起 Chrome。
@@ -432,6 +453,13 @@ export function apply(ctx, pluginConfig) {
   let qqBusy = false
   const qqQueue = []
 
+  /** 拼「自己此刻是谁」的提示词片段：人格/成长/情绪/生命/人性/回忆。QQ、自己琢磨、主动说话共用。 */
+  const selfParts = (memoryLine = '') => {
+    let humanText = ''
+    try { if (settings().human?.enabled !== false) humanText = renderHumanity(humanityOf(decayState(stateStore.value.emotion), stateStore.value.life)) } catch {}
+    return { persona: personaText(), growth: growthText(), mood: moodText(), life: lifeText(), human: humanText, memory: memoryLine }
+  }
+
   /** QQ 回复的状态（给 /state 看，省得黑盒黑到「又白痴了」） */
   const setQqStatus = (patch) => {
     stateStore.value.qqStatus = { at: Date.now(), ...(stateStore.value.qqStatus ?? {}), ...patch }
@@ -466,50 +494,25 @@ export function apply(ctx, pluginConfig) {
         const hits = memory.search(String(item.text ?? ''), { limit: 3, excludeSessionId: lastActiveSessionId, reinforceHits: false })
         for (const h of hits) remember.push(h.text)
       } catch {}
-      const parts = {
-        persona: personaText(),
-        growth: growthText(),
-        mood: moodText(),
-        life: lifeText(),
-        memory: remember.length ? `你想起以前聊过的（不是这轮内容）：${remember.join('；')}` : '',
-      }
-      const system = buildQqSystem(parts)
+      const system = buildQqSystem(selfParts(remember.length ? `你想起以前聊过的（不是这轮内容）：${remember.join('；')}` : ''))
       // 3) 历史：把这条用户消息先塞进历史，再一起给模型
       pushQqHistory(qqHistory, 'user', item.text, startedAt)
       // QQ 的对话也进记忆索引（独立 session id，主会话召回时能看到「主人从 QQ 说过什么」）
       try { memory.add({ sessionId: `qq-${item.userId ?? ''}`, seq: 0, time: startedAt, role: 'user', text: String(item.text ?? '') }) } catch {}
       try { if (settings().mood?.enabled !== false) stateStore.value.emotion = applyStimulus(stateStore.value.emotion, String(item.text ?? '')) } catch {}
       const messages = toModelMessages({ messages: qqHistory.messages.slice(0, -1) }, item.text, { provider, model })
-      // 4) 流式调用（带超时保护）
-      if (!ctx.llm || typeof ctx.llm.stream !== 'function') { setQqStatus({ ok: false, error: 'ctx.llm 不可用' }); log('whale: QQ 无法回复——ctx.llm 不可用'); return }
+      // 4) 流式调用（带超时保护；askModel 负责超时/中止/空回复原因）
       const timeoutMs = Math.max(10, Number(s.chat?.replyTimeoutSeconds ?? 60)) * 1000
-      const controller = new AbortController()
-      const qqTimer = setTimeout(() => { try { controller.abort() } catch {} }, timeoutMs)
-      let timer = null
-      let settled = false
-      const chunks = []
-      const consume = (async () => {
-        for await (const chunk of ctx.llm.stream({ provider, model, system, messages, temperature: 0.8, maxTokens: 300, signal: controller.signal })) chunks.push(chunk)
-        settled = true
-      })()
+      let reply = ''
       try {
-        await Promise.race([
-          consume,
-          new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`模型 ${Math.round(timeoutMs / 1000)} 秒没返回`)), timeoutMs + 5000) }),
-        ])
-      } finally {
-        clearTimeout(qqTimer); if (timer) clearTimeout(timer)
-        if (!settled) { try { controller.abort() } catch {} }
-      }
-      const reply = trimReply(collectStreamText(chunks))
-      if (!reply) {
-        // 把 finish 的失败原因留下：空回复时能看出是模型报错还是真没话
-        const fin = chunks.find((c) => c && c.type === 'finish')
-        const why = fin?.reason?.kind === 'error' ? (fin.reason.failure?.message ?? '模型报错') : fin?.reason?.kind ?? '空'
-        setQqStatus({ ok: false, error: `模型空回复（finish=${why}）` })
-        log(`whale: QQ 模型没吐字（空回复 finish=${why}）`)
+        reply = trimReply(await askModel(ctx.llm, { provider, model, system, messages, maxTokens: 300, temperature: 0.8, timeoutMs }))
+      } catch (error) {
+        const msg = String(error?.message ?? error)
+        setQqStatus({ ok: false, error: msg })
+        log(`whale: QQ 模型调用失败（${msg}）`)
         return
       }
+      if (!reply) { setQqStatus({ ok: false, error: '模型空回复' }); log('whale: QQ 模型没吐字（空回复）'); return }
       // 5) 发回 QQ
       const opened = await getChatSession('qq')
       const sent = await opened.adapter.sendText(reply, item.userId)
@@ -1003,7 +1006,13 @@ export function apply(ctx, pluginConfig) {
     if (intents.length === 0) return ''
     const latest = intents[intents.length - 1]
     if (!latest || typeof latest.text !== 'string') return ''
-    return `你此刻自己冒出的念头（不必强行执行）：${latest.text}`
+    const lines = [`你此刻自己冒出的念头（不必强行执行）：${latest.text}`]
+    // 自己刚琢磨出来的想法：这才是「想说什么」时真正有内容的东西（念头模板只是由头）
+    const inner = stateStore.value.inner
+    if (inner && inner.kind === 'mind' && inner.ok && inner.text && Date.now() - Number(inner.at) < 3 * 3600 * 1000) {
+      lines.push(`你自己刚琢磨出来的（只给你自己看过）：${String(inner.text).slice(0, 400)}`)
+    }
+    return lines.join('\n')
   }
 
   /**
@@ -1278,7 +1287,7 @@ export function apply(ctx, pluginConfig) {
     'auto:intent': '想做事',
   }
 
-  const influence = ({ source, action, detail = '', text = '', weight = 1 } = {}) => {    if (!settings().enabled) return null
+  const influence = ({ source, action, detail = '', text = '', weight = 1, remember = true } = {}) => {    if (!settings().enabled) return null
     const key = `${source}:${action}`
     const record = { at: Date.now(), key, detail: String(detail).slice(0, 300), weight }
     const store = stateStore.value.influence ?? (stateStore.value.influence = { total: 0, byKey: {}, last: null })
@@ -1307,7 +1316,7 @@ export function apply(ctx, pluginConfig) {
     }
 
     // 3. 长期记忆：让下次能想起来"我做过什么"
-    if (summary.length >= 8 && settings().memory.enabled) {
+    if (remember && summary.length >= 8 && settings().memory.enabled) {
       try {
         memory.add({
           sessionId: `whale:${source}`,
@@ -1510,15 +1519,7 @@ export function apply(ctx, pluginConfig) {
       const alternative = ranked.find((x) => x.key !== drive.key && x.value >= minMotivation)
       if (alternative) drive = { key: alternative.key, label: DRIVE_LABELS[alternative.key] ?? alternative.key, value: alternative.value }
     }
-    const templates = {
-      curiosity: '有个问题一直没弄明白，想去查一查',
-      expression: '攒了不少想法，想说出来',
-      connection: '有点想主人了，想知道他那边怎么样',
-      rest: '连续忙了很久，想歇一会儿',
-      novelty: '同一套东西做腻了，想换个花样试试',
-      control: '有件事悬着没落地，想把它收掉',
-    }
-    const text = templates[drive.key] ?? '冒出一个念头'
+    const text = INTENT_TEMPLATES[drive.key] ?? '冒出一个念头'
     const intent = {
       at: Date.now(),
       text,
@@ -1535,7 +1536,7 @@ export function apply(ctx, pluginConfig) {
     // 自主念头也是「功能」之一：它要能被后来的维护/统计看见，
     // 但它本身是情绪驱动的结果，所以 weight 用 0 —— 只计数，不再回推情绪，
     // 否则「情绪高→念头→情绪更高」会自激。
-    influence({ source: 'auto', action: 'intent', detail: text, weight: 0 })
+    influence({ source: 'auto', action: 'intent', detail: text, weight: 0, remember: false })
     return intent
   }
 
@@ -2282,6 +2283,7 @@ export function apply(ctx, pluginConfig) {
         autonomy: {
           lastRunAt: stateStore.value.autonomy.lastRunAt,
           lastAct: stateStore.value.autonomy.lastAct ?? null,
+          inner: stateStore.value.inner ?? null,
           intents: (stateStore.value.autonomy.intents ?? []).slice(-5),
         },
         dataDir,
@@ -2651,18 +2653,15 @@ export function apply(ctx, pluginConfig) {
       const body = await readBody(req)
       const intent = produceIntent()
       if (body?.act === true && intent) {
-        const target = liveAgents.values().next().value
-        if (target && typeof target.followup === 'function') {
-          try {
-            await target.followup(autonomyMessage(`（你自己起的念头）${intent.text}`))
-            sendJson(res, 200, { ok: true, intent, acted: true })
-            return
-          } catch (error) {
-            sendJson(res, 200, { ok: true, intent, acted: false, error: String(error && error.message) })
-            return
-          }
+        // 念头不会发给主人，也不会塞进编程会话：心里的事自己去想，真想说才写人话。
+        try {
+          const result = await runIntent(intent)
+          stateStore.value.inner = { at: Date.now(), intent: intent.text, drive: intent.drive, ...result }
+          stateStore.schedule()
+          sendJson(res, 200, { ok: true, intent, acted: !!result.ok, result })
+        } catch (error) {
+          sendJson(res, 200, { ok: true, intent, acted: false, error: String(error && error.message) })
         }
-        sendJson(res, 200, { ok: true, intent, acted: false, error: '没有空闲的 agent' })
         return
       }
       sendJson(res, 200, { ok: true, intent })
@@ -2769,6 +2768,77 @@ export function apply(ctx, pluginConfig) {
   }), 'whale: http route')
 
   // ---------------------------------------------------------------- 自主节拍
+  // ---------------------------------------------------------------- 自主节拍（念头 → 自己琢磨 / 真想说才发）
+  /**
+   * 「自己去查」：好奇/新鲜/掌控的念头 → 翻记忆 + 用模型想一想。
+   * 结果只留在思维树和长期记忆里，绝不外发。
+   */
+  const thinkAboutIntent = async (intent) => {
+    const selection = pickModel()
+    let memories = []
+    try {
+      memories = memory.search(intent.text, { limit: 4, excludeSessionId: lastActiveSessionId, reinforceHits: false })
+        .filter((h) => h.sessionId !== 'whale:auto')
+        .map((h) => h.text)
+    } catch {}
+    if (!selection) return { ok: false, skipped: 'no-model', memories: memories.length }
+    const timeoutMs = Math.max(10, Number(settings().chat?.replyTimeoutSeconds ?? 60)) * 1000
+    const messages = [{ role: 'user', content: [{ type: 'text', text: buildMindPrompt(intent, memories) }], source: { kind: 'user' } }]
+    const raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages, maxTokens: 260, temperature: 0.9, timeoutMs })
+    const text = trimReply(raw, 300)
+    if (!text || isTemplateLine(text)) return { ok: false, skipped: 'empty-thought' }
+    addMindNode(`[自己琢磨·${intent.drive}] ${text}`, { kind: 'thought' })
+    try { memory.add({ sessionId: 'whale:musings', seq: Date.now(), time: Date.now(), role: 'act', text: `（阿栖自己琢磨）${text}` }) } catch {}
+    stateStore.schedule()
+    return { ok: true, text }
+  }
+
+  /**
+   * 「真的想对主人说点什么」：表达/亲近的念头 → 让模型写出一条**要发出去的消息本身**。
+   * [不说]/空话/模板原句 → 不发。模板永远不出门。
+   */
+  const speakToOwner = async (intent) => {
+    const s = settings()
+    if (s.rhythm?.enabled !== false && isQuietHour(Date.now())) return { ok: false, skipped: 'quiet-hour' }
+    if (s.contact?.enabled !== false) {
+      const gate = canContact(stateStore.value.contact, Date.now(), s.contact)
+      if (!gate.ok) return { ok: false, skipped: gate.reason }
+    }
+    const platform = String(s.chat?.defaultPlatform ?? 'qq')
+    if (!s.chat?.enabled) return { ok: false, skipped: 'chat-disabled' }
+    const selection = pickModel()
+    if (!selection) return { ok: false, skipped: 'no-model' }
+    let memories = []
+    try {
+      const query = intent.drive === 'connection' ? '主人 最近 怎么样' : '想法 事情 今天 告诉'
+      memories = memory.search(query, { limit: 4, excludeSessionId: lastActiveSessionId, reinforceHits: false }).filter((h) => h.sessionId !== 'whale:auto').map((h) => h.text)
+    } catch {}
+    const timeoutMs = Math.max(10, Number(s.chat?.replyTimeoutSeconds ?? 60)) * 1000
+    const messages = [{ role: 'user', content: [{ type: 'text', text: buildVoicePrompt(intent, memories) }], source: { kind: 'user' } }]
+    const raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildVoiceSystem(selfParts()), messages, maxTokens: 160, temperature: 0.9, timeoutMs })
+    const message = cleanVoice(raw)
+    if (!message) return { ok: false, skipped: 'nothing-to-say' }
+    const opened = await getChatSession(platform)
+    const sent = await opened.adapter.sendText(message)
+    if (!sent || !sent.ok) return { ok: false, skipped: 'send-failed', error: String(sent && sent.error ? sent.error : '未发送成功') }
+    if (s.contact?.enabled !== false) recordContactSent(stateStore.value.contact, Date.now())
+    // 主动发出去的话也是 QQ 对话的一部分（不然主人回一句她翻不到记录）
+    try { pushQqHistory(qqHistory, 'assistant', message, Date.now()); stateStore.schedule() } catch {}
+    try { memory.add({ sessionId: `qq-${s.chat?.onebot?.ownerId ?? ''}`, seq: Date.now(), time: Date.now(), role: 'assistant', text: message }) } catch {}
+    return { ok: true, platform, text: message }
+  }
+
+  /** 处理一个念头：心里的事自己去想；真想说才写人话发出去。 */
+  const runIntent = async (intent) => {
+    if (driveAction(intent.drive) === 'speak') {
+      const r = await speakToOwner(intent)
+      return { kind: 'speak', ...r }
+    }
+    if (intent.drive === 'rest') return { kind: 'mind', ok: true, skipped: 'rest' }
+    const r = await thinkAboutIntent(intent)
+    return { kind: 'mind', ...r }
+  }
+
   const autonomyTimer = setInterval(() => {
     try {
       const s = settings()
@@ -2780,59 +2850,16 @@ export function apply(ctx, pluginConfig) {
       if (intent === null) return
       log(`whale: 自主念头 [${intent.drive}] ${intent.text}`)
       if (!s.autonomy.act) return
-      const recordAct = (outcome) => {
-        stateStore.value.autonomy.lastAct = { at: Date.now(), intent: intent.text, ...outcome }
-        stateStore.schedule()
-      }
-      // 1) 有活跃的 agent 会话 → 用 followup 把念头递进去（老路）
-      const target = liveAgents.values().next().value
-      if (target && typeof target.followup === 'function') {
-        Promise.resolve(target.followup(autonomyMessage(`（你自己起的念头）${intent.text}`))).then(() => {
-          recordAct({ how: 'agent', ok: true })
-        }).catch((error) => {
-          recordAct({ how: 'agent', ok: false, error: String(error && error.message) })
-          log(`whale: 自主唤醒失败（${String(error && error.message)}）`)
-        })
-        return
-      }
-      // 2) 没有活跃 agent → 自己发到已登录的聊天平台（QQ，走 OneBot）
-      //    深夜/休息（安静时段）不打扰；主动联系协调门禁照常生效。
-      if (s.rhythm?.enabled !== false && isQuietHour(Date.now())) {
-        recordAct({ how: 'chat', ok: false, skipped: 'quiet-hour' })
-        return
-      }
-      if (s.contact?.enabled !== false) {
-        const gate = canContact(stateStore.value.contact, Date.now(), s.contact)
-        if (!gate.ok) {
-          recordAct({ how: 'chat', ok: false, skipped: gate.reason })
-          log(`whale: 自主开口让路（${gate.reason}）`)
-          return
-        }
-      }
-      const platform = String(s.chat?.defaultPlatform ?? 'qq')
-      if (!s.chat?.enabled) {
-        recordAct({ how: 'chat', ok: false, skipped: 'chat-disabled' })
-        return
-      }
+      // 念头只是心里的事：不发给主人，也不塞进编程会话。
       Promise.resolve().then(async () => {
-        try {
-          const opened = await getChatSession(platform)
-          const sent = await opened.adapter.sendText(intent.text)
-          if (sent && sent.ok) {
-            if (s.contact?.enabled !== false) recordContactSent(stateStore.value.contact, Date.now())
-            recordAct({ how: 'chat', ok: true, platform })
-            // 自己主动发到 QQ 的话也要进 QQ 对话历史，不然主人回一句「你先发的问号」她翻不到记录
-            try { pushQqHistory(qqHistory, 'assistant', intent.text, Date.now()); stateStore.schedule() } catch {}
-            log(`whale: 自主开口 → ${platform}：${intent.text}`)
-            try { influence({ source: 'auto', action: 'spoke', detail: `主动找主人说了句：${intent.text}` }) } catch {}
-          } else {
-            recordAct({ how: 'chat', ok: false, platform, error: String(sent && sent.error ? sent.error : '未发送成功') })
-            log(`whale: 自主开口未成（${platform}）：${String(sent && sent.error ? sent.error : '未知')}`)
-          }
-        } catch (error) {
-          recordAct({ how: 'chat', ok: false, platform, error: String(error && error.message) })
-          log(`whale: 自主开口异常：${String(error && error.message)}`)
-        }
+        const result = await runIntent(intent)
+        stateStore.value.autonomy.lastAct = { at: Date.now(), intent: intent.text, kind: result.kind, ok: !!result.ok, ...(result.skipped ? { skipped: result.skipped } : {}), ...(result.text ? { said: result.text.slice(0, 120) } : {}), ...(result.error ? { error: result.error } : {}) }
+        stateStore.value.inner = { at: Date.now(), intent: intent.text, drive: intent.drive, ...result }
+        stateStore.schedule()
+      }).catch((error) => {
+        stateStore.value.autonomy.lastAct = { at: Date.now(), intent: intent.text, kind: 'error', ok: false, error: String(error && error.message) }
+        stateStore.schedule()
+        log(`whale: 自主处理异常（${String(error && error.message)}）`)
       })
     } catch (error) {
       log(`whale: 自主节拍异常（${String(error && error.message)}）`)

@@ -85,3 +85,38 @@ export function trimReply(text, max = 500) {
   const t = String(text ?? '').trim()
   return t.length > max ? t.slice(0, max) : t
 }
+
+/**
+ * 调一次模型并收全文（带超时、可中止）。QQ 回复 / 自己琢磨 / 主动说话 共用。
+ * 失败会抛出可读的错误；空回复会把 finish 的原因带上。
+ * @param {any} llm DSH 的 llm 服务（ctx.llm）
+ */
+export async function askModel(llm, { provider, model, system, messages, maxTokens = 300, temperature = 0.8, timeoutMs = 60000 }) {
+  if (!llm || typeof llm.stream !== 'function') throw new Error('llm 不可用')
+  const controller = new AbortController()
+  const killer = setTimeout(() => { try { controller.abort() } catch {} }, timeoutMs)
+  const chunks = []
+  let timer = null
+  let settled = false
+  const consume = (async () => {
+    for await (const chunk of llm.stream({ provider, model, system, messages, temperature, maxTokens, signal: controller.signal })) chunks.push(chunk)
+    settled = true
+  })()
+  try {
+    await Promise.race([
+      consume,
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`模型 ${Math.round(timeoutMs / 1000)} 秒没返回`)), timeoutMs + 5000) }),
+    ])
+  } finally {
+    clearTimeout(killer)
+    if (timer) clearTimeout(timer)
+    if (!settled) { try { controller.abort() } catch {} }
+  }
+  const text = collectStreamText(chunks)
+  if (!text) {
+    const fin = chunks.find((c) => c && c.type === 'finish')
+    const why = fin?.reason?.kind === 'error' ? (fin.reason.failure?.message ?? '模型报错') : fin?.reason?.kind ?? '空'
+    throw new Error(`模型空回复（finish=${why}）`)
+  }
+  return text
+}

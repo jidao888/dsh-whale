@@ -16,6 +16,7 @@
  *   - 语义级断言：用 persona.applyStimulus 验证「空刺激不推情绪」这个前提本身成立
  */
 import fs from 'node:fs'
+import { INTENT_TEMPLATES } from '../src/inner.js'
 import { applyStimulus, createEmotionState, decayState } from '../src/persona.js'
 
 let pass = 0
@@ -89,7 +90,8 @@ console.log('=== 6. 自主念头不能是复读机（多样性）===')
   check('produceIntent 有换驱动逻辑（取第二高达标驱动）', /const alternative = ranked\.find/.test(src))
   check('比较上一条 intent 的 drive', /last\.drive === drive\.key/.test(src))
   check('候选驱动要≥minMotivation', /x\.value >= minMotivation/.test(src))
-  check('存在 6 个驱动模板', (src.match(/expression: '攒了不少想法，想说出来'/g) ?? []).length === 1)
+  const innerSrc = fs.readFileSync(new URL('../src/inner.js', import.meta.url), 'utf8')
+  check('存在 6 个驱动模板（在 src/inner.js）', (innerSrc.match(/expression: '攒了不少想法，想说出来'/g) ?? []).length === 1 && Object.keys(INTENT_TEMPLATES).length === 6)
 }
 
 console.log('')

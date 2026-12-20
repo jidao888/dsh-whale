@@ -55,7 +55,7 @@ console.log('=== 3. index.js 接线 ===')
   check('pushInbox 放进收件箱', /pushInbox\(qqInbox, item/.test(src))
   check('提示词注册 whale/inbox', /name: 'whale\/inbox'/.test(src))
   check('默认 autoReply', /autoReply: true/.test(src))
-  check('QQ 走专用对话通道 answerQq', /const answerQq = async/.test(src) && /ctx\.llm\.stream\(/.test(src))
+  check('QQ 走专用对话通道 answerQq', /const answerQq = async/.test(src) && /askModel\(ctx\.llm/.test(src))
   check('不再把编程会话的 assistant 输出发回 QQ', !/qqReplyTarget/.test(src))
 }
 
