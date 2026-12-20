@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import {
   researchQuery, parseBingResults, searchWeb, renderResearch, buildResearchPrompt,
-  buildQuestionPrompt, cleanQuestion,
+  buildQuestionPrompt, cleanQuestion, parseSoResults, resultsRelevant, SEARCH_ENGINES,
 } from '../src/research.js'
 
 let pass = 0, fail = 0
@@ -13,9 +13,20 @@ const check = (label, cond, detail) => { if (cond) { pass++; console.log(`  PASS
 const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
 
 const FIXTURE = `<html><body><ol id="b_results">
-<li class="b_algo"><h2><a href="https://example.com/a">DeepSeek Harness 是什么</a></h2><p>DeepSeek Harness 是一个开源的智能体框架 &amp; 插件系统。</p></li>
-<li class="b_algo"><h2><a href="https://example.com/b">第二个结果</a></h2><p>摘要二 &quot;带引号&quot;</p></li>
+<li class="b_algo"><h2><a href="https://example.com/a">鲸鱼为什么会唱歌：座头鲸的歌声</a></h2><p>鲸鱼唱歌可能是为了求偶 &amp; 联络同伴。</p></li>
+<li class="b_algo"><h2><a href="https://example.com/b">第二个鲸鱼唱歌的结果</a></h2><p>摘要二 &quot;带引号&quot;</p></li>
 <li class="b_algo"><h2><a href="https://example.com/a">重复的链接</a></h2><p>应被去重</p></li>
+</ol></body></html>`
+
+const SO_FIXTURE = `<html><body><ul>
+<li class="res-list"><h3 class="res-title "><a href="https://so.example/1">为什么累的时候会想吃东西</a></h3><p class="res-desc"><span>累了想吃东西可能跟消耗和激素有关。</span></p></li>
+<li class="res-list"><h3 class="res-title "><a href="https://so.example/2">第二个结果</a></h3><p class="res-desc"><span>第二个摘要</span></p></li>
+</ul></body></html>`
+
+// 复现 20:46 的真实 bug：Bing 把长问句答成「为」字词典页
+const BING_JUNK = `<html><body><ol id="b_results">
+<li class="b_algo"><h2><a href="https://baike.baidu.com/item/为">为（汉语文字）_百度百科</a></h2><p>为，汉语文字，会意字。</p></li>
+<li class="b_algo"><h2><a href="https://zdic.net/为">为 wéi、wèi - 汉典</a></h2><p>为的释义。</p></li>
 </ol></body></html>`
 
 console.log('=== 1. 把模板壳剥成能搜的词 ===')
@@ -32,7 +43,7 @@ console.log('=== 2. 解析 Bing 结果页 ===')
 {
   const r = parseBingResults(FIXTURE, 4)
   check('解析出 2 条（去重）', r.length === 2, String(r.length))
-  check('标题干净', r[0].title === 'DeepSeek Harness 是什么')
+  check('标题干净', r[0].title === '鲸鱼为什么会唱歌：座头鲸的歌声', r[0].title)
   check('摘要解了实体', r[0].snippet.includes('&') && !r[0].snippet.includes('&amp;'))
   check('url 正确', r[0].url === 'https://example.com/a')
   check('limit 生效', parseBingResults(FIXTURE, 1).length === 1)
@@ -41,12 +52,32 @@ console.log('=== 2. 解析 Bing 结果页 ===')
 }
 
 console.log('')
-console.log('=== 3. 真搜索（假 fetch）：成功/失败/超时都说实话 ===')
+console.log('=== 3. 真搜索（假 fetch）：多引擎回退 + 结果对题才认 ===')
 {
   const fetchOk = async () => ({ ok: true, status: 200, text: async () => FIXTURE })
   const ok = await searchWeb('鲸鱼为什么唱歌', { fetchImpl: fetchOk })
   check('成功：ok=true 2 条', ok.ok === true && ok.results.length === 2)
+  check('用出了 bing 引擎', ok.engine === 'bing' && ok.engineLabel === 'Bing')
   check('结果带上 query', ok.query === '鲸鱼为什么唱歌')
+  check('tried 有记录', Array.isArray(ok.tried) && ok.tried[0].ok === true)
+
+  // 复现真 bug：Bing 给一堆「为」字词典页（不对题）→ 自动换 360
+  const fetchFallback = async (url) => {
+    if (String(url).includes('bing.com')) return { ok: true, status: 200, text: async () => BING_JUNK }
+    return { ok: true, status: 200, text: async () => SO_FIXTURE }
+  }
+  const fb = await searchWeb('为什么困到不行的时候反而更想吃东西', { fetchImpl: fetchFallback })
+  check('Bing 不对题 → 换 360 拿到对题结果', fb.ok === true && fb.engine === 'so' && fb.engineLabel === '360' && fb.results.length === 2, JSON.stringify(fb.tried))
+  check('记录 bing 失败原因是「结果不对题」', fb.tried[0].engine === 'bing' && fb.tried[0].error === '结果不对题')
+  check('360 解析出真实摘要', fb.results[0].snippet.includes('想吃东西') && fb.results[0].title.includes('想吃东西'))
+  check('360 结果来了就不再用后面的引擎', fb.tried.length === 2)
+
+  // 两个引擎都不对题 → 诚实失败
+  const fetchAllJunk = async () => ({ ok: true, status: 200, text: async () => BING_JUNK })
+  const junk = await searchWeb('为什么困到不行的时候反而更想吃东西', { fetchImpl: fetchAllJunk })
+  check('全不对题：ok=false 且说原因', junk.ok === false && junk.error.includes('不对题') && junk.results.length === 0, junk.error)
+  check('tried 两个引擎都试了', junk.tried.length === 2 && junk.tried.every((x) => x.ok === false))
+
   const fetchHttp500 = async () => ({ ok: false, status: 500, text: async () => '' })
   const e500 = await searchWeb('x', { fetchImpl: fetchHttp500 })
   check('HTTP 失败：ok=false，不抛', e500.ok === false && e500.error.includes('500') && e500.results.length === 0)
@@ -55,9 +86,24 @@ console.log('=== 3. 真搜索（假 fetch）：成功/失败/超时都说实话 
   check('网络异常：ok=false，error 可读', eth.ok === false && eth.error.includes('fetch failed'))
   const fetchEmpty = async () => ({ ok: true, status: 200, text: async () => '<html></html>' })
   const eEmpty = await searchWeb('x', { fetchImpl: fetchEmpty })
-  check('没结果：ok=false「没搜到结果」', eEmpty.ok === false && eEmpty.error === '没搜到结果')
+  check('没结果：ok=false 且说没解析出来', eEmpty.ok === false && eEmpty.error.includes('没解析出结果'))
+  const fetchCaptcha = async () => ({ ok: true, status: 200, text: async () => '<html><title>安全验证码</title>百度安全验证</html>' })
+  const eCap = await searchWeb('x', { fetchImpl: fetchCaptcha })
+  check('弹验证码算失败（不硬冲）', eCap.ok === false && eCap.tried[0].error === '要验证码')
   check('空查询不发请求', (await searchWeb('  ', { fetchImpl: fetchThrow })).ok === false)
   check('没有 fetch 也诚实', (await searchWeb('x', { fetchImpl: null })).error === '没有 fetch')
+  check('两个引擎都是真实网页解析', SEARCH_ENGINES.length === 2 && SEARCH_ENGINES[0].name === 'bing' && SEARCH_ENGINES[1].name === 'so')
+}
+
+console.log('')
+console.log('=== 3b. 相关性判断 / 360 解析 ===')
+{
+  check('对题：查询实词出现在标题里', resultsRelevant('为什么困到不行的时候反而更想吃东西', [{ title: '为什么非常累的时候会想吃东西', snippet: '' }]) === true)
+  check('不对题：「为」字词典页', resultsRelevant('为什么困到不行的时候反而更想吃东西', [{ title: '为（汉语文字）_百度百科', snippet: '为，汉语文字' }]) === false)
+  const so = parseSoResults(SO_FIXTURE, 4)
+  check('360 解析 2 条', so.length === 2 && so[0].title.includes('想吃东西') && so[0].snippet.includes('激素'))
+  check('360 去重/limit', parseSoResults(SO_FIXTURE, 1).length === 1)
+  check('垃圾 HTML 不炸', parseSoResults('<html>x</html>').length === 0)
 }
 
 console.log('')
@@ -94,6 +140,7 @@ console.log('=== 6. index.js 接线 ===')
   check('查到的写进 state.research', /stateStore\.value\.research = research/.test(src))
   check('查询结果给「自己想」的提示词', /buildResearchPrompt\(intent/.test(src))
   check('查不到也记下来（不编）', /没想出具体要查什么/.test(src))
+  check('state.research 记下用了哪个引擎/试过哪些', /engine: res\.engine/.test(src) && /tried: res\.tried/.test(src))
   check('/state 暴露 research', /research: stateStore\.value\.research \?\? null/.test(src))
 }
 

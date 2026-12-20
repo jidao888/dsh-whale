@@ -577,7 +577,7 @@ export function apply(ctx, pluginConfig) {
       const timeoutMs = Math.max(10, Number(s.chat?.replyTimeoutSeconds ?? 60)) * 1000
       let reply = ''
       try {
-        reply = trimReply(await askModel(ctx.llm, { provider, model, system, messages, maxTokens: 300, temperature: 0.8, timeoutMs }))
+        reply = trimReply(await askModel(ctx.llm, { provider, model, system, messages, maxTokens: 600, temperature: 0.8, timeoutMs }))
       } catch (error) {
         const msg = String(error?.message ?? error)
         const why = classifyError(error)
@@ -2907,7 +2907,7 @@ export function apply(ctx, pluginConfig) {
         const recent = (qqHistory.messages ?? []).slice(-3)
         try {
           const qMessages = [{ role: 'user', content: [{ type: 'text', text: buildQuestionPrompt({ intent, notes, recent, memories }) }], source: { kind: 'user' } }]
-          const picked = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages: qMessages, maxTokens: 60, temperature: 0.9, timeoutMs })
+          const picked = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages: qMessages, maxTokens: 200, temperature: 0.9, timeoutMs })
           query = cleanQuestion(picked)
         } catch (error) { noteFail('question', error); query = '' }
         // 没线索、但问出了一个具体问题 → 自己开一条线索，隔天还记得
@@ -2919,7 +2919,7 @@ export function apply(ctx, pluginConfig) {
       if (query) {
         let res
         try { res = await searchWeb(query, { limit: 4 }) } catch (error) { noteFail('research', error); res = { ok: false, error: String(error?.message ?? error), results: [] } }
-        research = { at: Date.now(), query, ok: !!res.ok, error: res.error || '', results: res.results ?? [] }
+        research = { at: Date.now(), query, ok: !!res.ok, error: res.error || '', results: res.results ?? [], engine: res.engine || '', engineLabel: res.engineLabel || '', tried: res.tried ?? [] }
         stateStore.value.research = research
         if (res.ok) okClear('no-net')
         prompt = buildResearchPrompt(intent, { query, results: research.results, error: research.error }, memories)
@@ -2931,7 +2931,7 @@ export function apply(ctx, pluginConfig) {
     let raw
     try {
       const messages = [{ role: 'user', content: [{ type: 'text', text: prompt }], source: { kind: 'user' } }]
-      raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages, maxTokens: 300, temperature: 0.9, timeoutMs })
+      raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages, maxTokens: 700, temperature: 0.9, timeoutMs })
       okClear('timeout'); okClear('empty')
     } catch (error) {
       noteFail('think', error)
@@ -2985,7 +2985,7 @@ export function apply(ctx, pluginConfig) {
     const messages = [{ role: 'user', content: [{ type: 'text', text: buildGroundedVoicePrompt({ intent, notes, recent, memories }) }], source: { kind: 'user' } }]
     let raw
     try {
-      raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildGroundedVoiceSystem({ persona: personaText(), growth: growthText(), mood: moodText() }), messages, maxTokens: 140, temperature: 0.85, timeoutMs })
+      raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildGroundedVoiceSystem({ persona: personaText(), growth: growthText(), mood: moodText() }), messages, maxTokens: 600, temperature: 0.85, timeoutMs })
       okClear('timeout'); okClear('empty')
     } catch (error) {
       noteFail('speak', error)

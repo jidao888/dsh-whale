@@ -55,28 +55,99 @@ export function parseBingResults(html, limit = 4) {
   return out
 }
 
+/** 解析 360 搜索（so.com）结果页。Bing 对长中文问句会拆成单字词典页，这时候换它。 */
+export function parseSoResults(html, limit = 4) {
+  const out = []
+  const blocks = String(html ?? '').split(/<li[^>]+class="res-list/).slice(1)
+  for (const block of blocks) {
+    const m = block.match(/<h3[^>]*class="res-title[^"]*"[^>]*>[\s\S]*?<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/)
+    if (!m) continue
+    const title = unescapeHtml(m[2])
+    const url = m[1].replace(/&amp;/g, '&')
+    if (!title || out.some((x) => x.url === url)) continue
+    const d = block.match(/<p[^>]*class="res-desc"[^>]*>[\s\S]*?<span[^>]*>([\s\S]*?)<\/span>/)
+    const snippet = d ? unescapeHtml(d[1]).slice(0, 220) : ''
+    out.push({ title: title.slice(0, 120), snippet, url: url.slice(0, 300) })
+    if (out.length >= limit) break
+  }
+  return out
+}
+
+/** 查询里的实词（去掉「为什么/怎么/的」这类虚词后剩下的二字组）。 */
+function queryTerms(q) {
+  const s = String(q ?? '').replace(/[为什么什怎么样的呢吗呀啊是有和就都也还又很太你我他她它们这那哪]+/g, ' ').toLowerCase()
+  const out = new Set()
+  for (const run of s.match(/[\u4e00-\u9fff]+/g) ?? []) {
+    for (let i = 0; i < run.length - 1; i++) out.add(run.slice(i, i + 2))
+  }
+  return out
+}
+
 /**
- * 真上网查一次（Bing 中文）。失败/超时返回 { ok:false, error, results:[] }，不抛。
+ * 结果跟问题是否对得上：标题+摘要里至少要出现查询里的实词。
+ * Bing 把「为什么困到不行的时候反而更想吃东西」答成一堆「为」字词典页 —— 词全不沾，直接判不对题。
+ */
+export function resultsRelevant(query, results) {
+  const terms = queryTerms(query)
+  if (terms.size === 0) return Array.isArray(results) && results.length > 0
+  for (const r of results ?? []) {
+    const hay = `${r.title ?? ''} ${r.snippet ?? ''}`.toLowerCase()
+    for (const t of terms) if (hay.includes(t)) return true
+  }
+  return false
+}
+
+/** 当前可用的引擎（按顺序试）。每个返回 { ok, results, error }。 */
+export const SEARCH_ENGINES = [
+  {
+    name: 'bing', label: 'Bing',
+    url: (q) => `https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=zh-cn&count=10`,
+    parse: (html, limit) => parseBingResults(html, limit),
+  },
+  {
+    name: 'so', label: '360',
+    url: (q) => `https://www.so.com/s?q=${encodeURIComponent(q)}`,
+    parse: (html, limit) => parseSoResults(html, limit),
+  },
+]
+
+/**
+ * 真上网查一次。按引擎顺序试，结果不对题就换下一个；
+ * 都失败/全不对题 → { ok:false, error, results:[], tried:[...] }，不抛。
  * @param {string} query
  */
 export async function searchWeb(query, { limit = 4, timeoutMs = 15000, fetchImpl = globalThis.fetch } = {}) {
   const q = String(query ?? '').trim()
-  if (!q) return { ok: false, error: '空查询', query: q, results: [] }
-  if (typeof fetchImpl !== 'function') return { ok: false, error: '没有 fetch', query: q, results: [] }
-  const url = `https://www.bing.com/search?q=${encodeURIComponent(q)}&setlang=zh-cn&count=10`
-  try {
-    const res = await fetchImpl(url, {
-      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', 'accept-language': 'zh-CN,zh;q=0.9' },
-      signal: AbortSignal.timeout(timeoutMs),
-      redirect: 'follow',
-    })
-    if (!res.ok) return { ok: false, error: `HTTP ${res.status}`, query: q, results: [] }
-    const html = await res.text()
-    const results = parseBingResults(html, limit)
-    return { ok: results.length > 0, query: q, results, error: results.length > 0 ? '' : '没搜到结果' }
-  } catch (error) {
-    return { ok: false, error: String(error?.message ?? error), query: q, results: [] }
+  if (!q) return { ok: false, error: '空查询', query: q, results: [], tried: [] }
+  if (typeof fetchImpl !== 'function') return { ok: false, error: '没有 fetch', query: q, results: [], tried: [] }
+  const tried = []
+  let lastError = ''
+  for (const engine of SEARCH_ENGINES) {
+    try {
+      const res = await fetchImpl(engine.url(q), {
+        headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36', 'accept-language': 'zh-CN,zh;q=0.9' },
+        signal: AbortSignal.timeout(timeoutMs),
+        redirect: 'follow',
+      })
+      if (!res.ok) { tried.push({ engine: engine.name, ok: false, error: `HTTP ${res.status}` }); lastError = `HTTP ${res.status}`; continue }
+      const html = await res.text()
+      if (/安全验证|验证码/.test(html) && html.length < 6000) { tried.push({ engine: engine.name, ok: false, error: '要验证码' }); lastError = `${engine.label} 要验证码`; continue }
+      const results = engine.parse(html, limit)
+      if (results.length === 0) { tried.push({ engine: engine.name, ok: false, error: '没解析出结果' }); lastError = `${engine.label} 没解析出结果`; continue }
+      if (!resultsRelevant(q, results)) {
+        tried.push({ engine: engine.name, ok: false, error: '结果不对题', sample: results[0].title })
+        lastError = `${engine.label} 给的结果不对题`
+        continue
+      }
+      tried.push({ engine: engine.name, ok: true, count: results.length })
+      return { ok: true, query: q, results, engine: engine.name, engineLabel: engine.label, tried }
+    } catch (error) {
+      tried.push({ engine: engine.name, ok: false, error: String(error?.message ?? error) })
+      lastError = String(error?.message ?? error)
+    }
   }
+  const summary = tried.map((t) => `${t.engine === 'bing' ? 'Bing' : '360'} ${t.error || '失败'}`).join('；')
+  return { ok: false, query: q, results: [], error: summary ? `没搜到对题的结果（${summary}）` : (lastError || '没搜到结果'), tried }
 }
 
 /** 把查到的结果压成一小段给模型看的文字。 */

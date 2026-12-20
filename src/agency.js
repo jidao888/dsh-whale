@@ -105,14 +105,16 @@ export function careTick(life, now = Date.now(), opts = {}) {
   if (next.asleep) {
     const sleptMs = Math.max(0, now - (Number(next.sleepSince) || now))
     next = safeTick(next, now)
-    const pastWake = minutes >= wakeMin && minutes < bed
-    const wokeByTime = pastWake && sleptMs >= 60 * 60 * 1000
+    // 只在「睡过夜」时按起床点叫醒：睡觉时间必须在今天起床点之前（不然晚上 19:37 的午睡会被 20:46 的『已过 7 点』叫醒）
+    const wakeAt = new Date(d.getFullYear(), d.getMonth(), d.getDate(), Math.floor(wakeMin / 60), wakeMin % 60, 0, 0).getTime()
+    const sleptThroughNight = (Number(next.sleepSince) || now) < wakeAt && now >= wakeAt
+    const wokeByTime = sleptThroughNight && sleptMs >= 60 * 60 * 1000
     const wokeFull = sleptMs >= 8 * 3600 * 1000
     if (wokeByTime || wokeFull) {
       next = wakeUp ? wakeUp(next, now) : { ...next, asleep: false, sleepSince: 0, wokeAt: now }
       // 醒来吃了点东西（建模的日常，不是真吃）
       next.hunger = Math.min(Number(next.hunger) || 0, 2)
-      events.push('woke')
+      events.push(wokeByTime ? 'woke-morning' : 'woke-full')
     }
   } else {
     // 离线很久没人调 tick 时别一口气跳到 10：按最多 2 小时算

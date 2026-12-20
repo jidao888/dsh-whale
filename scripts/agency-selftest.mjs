@@ -70,6 +70,15 @@ console.log('=== 3. 真的会睡、会醒（不是数字一直 10）===')
   check('早上醒', morning.asleep === false && morning.wokeAt === at(7, 30, 21))
   check('醒来困倦回落', morning.sleepiness < night.sleepiness, `${night.sleepiness} → ${morning.sleepiness}`)
   check('醒来吃点东西：饿 ≤ 2', morning.hunger <= 2)
+  // 回归：19:37 午睡，20:46 不能因为「已过 7 点」被叫醒（旧 bug：一小时后醒）
+  {
+    const nap = careTick({ ...createLifeState(at(19, 37)), sleepiness: 9.6, hunger: 6, lastAt: at(19, 37) }, at(19, 37), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+    check('19:37 睡下', nap.asleep === true)
+    const later = careTick(nap, at(20, 46), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+    check('午睡一小时后不会被晚上叫醒', later.asleep === true, JSON.stringify({ asleep: later.asleep, ev: later.careEvents }))
+    const full = careTick(nap, at(3, 50, 21), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+    check('睡够 8 小时才自然醒', full.asleep === false && full.careEvents.includes('woke-full'))
+  }
   // 困到 9.5 也会提前睡（白天）
   let sleepy = { ...life, sleepiness: 9.6, lastAt: at(10) }
   check('困到 9.5 也睡', careTick(sleepy, at(10, 1), { tick: tickLife, sleep: goSleep, wake: wakeUp }).asleep === true)
@@ -92,6 +101,8 @@ console.log('=== 4. 被主人说话 = 被喂了一口 ===')
   check('不会低于 0', feedFromOwner({ hunger: 0.5 }, 10).hunger === 0)
   check('原文没被改', life.hunger === 8)
   check('QQ 收到消息时调用 feedFromOwner', /feedFromOwner\(stateStore\.value\.life/.test(src))
+  check('主动说话的 token 预算够写正文（不再 140 只剩半个字）', /maxTokens: 600, temperature: 0\.85/.test(src))
+  check('QQ 回复 token 也够', /maxTokens: 600, temperature: 0\.8/.test(src))
   check('维护节拍调 careTick', /careTick\(stateStore\.value\.life/.test(src))
 }
 
