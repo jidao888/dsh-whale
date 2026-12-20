@@ -2915,6 +2915,8 @@ export function apply(ctx, pluginConfig) {
       const intervalMs = Math.max(60, Number(s.autonomy.intervalSeconds) || 900) * 1000
       const last = Number(stateStore.value.autonomy.lastRunAt) || 0
       if (Date.now() - last < intervalMs) return
+      // 睡着了就不产生念头（真会睡：23:00 后或困到 9.5）
+      if (stateStore.value.life && stateStore.value.life.asleep) return
       const intent = produceIntent()
       if (intent === null) return
       log(`whale: 自主念头 [${intent.drive}] ${intent.text}`)
