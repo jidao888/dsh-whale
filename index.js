@@ -329,6 +329,29 @@ export function apply(ctx, pluginConfig) {
     if (removed > 0) log(`whale: 清掉自主念头模板噪音 ${removed} 条`)
   } catch {}
 
+  // 清残留：QQ 历史里那几条被当消息发出去的模板原句（旧 bug 留下的），删掉，
+  // 否则主人下次聊天时模型会以为「自己说过这些」，而且「没翻到记录」的对话也接不上。
+  try {
+    const h = stateStore.value.qqHistory
+    if (h && Array.isArray(h.messages)) {
+      const before = h.messages.length
+      h.messages = h.messages.filter((m) => !(m.role === 'assistant' && isTemplateLine(m.text)))
+      if (h.messages.length !== before) {
+        stateStore.schedule()
+        log(`whale: 清掉 QQ 历史里的念头模板 ${before - h.messages.length} 条`)
+      }
+    }
+  } catch {}
+
+  // 清残留：昨夜梦境片段里混进的自主念头模板（「（阿栖auto:intent）…」）——那是旧噪音，不是梦
+  try {
+    const d = stateStore.value.dreamLast
+    if (d && Array.isArray(d.fragments) && d.fragments.some((f) => String(f).includes('阿栖auto:intent'))) {
+      stateStore.value.dreamLast = null
+      stateStore.schedule()
+    }
+  } catch {}
+
   const pickModel = () => {
     try {
       const sel = ctx.agentDefaultModel?.currentSelection?.()
