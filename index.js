@@ -59,6 +59,13 @@ import {
   INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, buildMindSystem, buildMindPrompt,
   buildVoiceSystem, buildVoicePrompt, cleanVoice,
 } from './src/inner.js'
+import {
+  appendNotebook, thoughtEntry, saidEntry, growByEvent, growthEvents, careTick, feedFromOwner,
+  buildGroundedVoiceSystem, buildGroundedVoicePrompt, EVENT_GROWTH,
+} from './src/agency.js'
+import {
+  researchQuery, searchWeb, renderResearch, buildResearchPrompt, parseBingResults, buildQuestionPrompt, cleanQuestion,
+} from './src/research.js'
 import { rummage, renderRummage } from './src/rummage.js'
 import {
   atlasOf, renderAtlas, dream, renderDream, createMimosa, plantSeed, touchSeeds, renderMimosa,
@@ -111,6 +118,8 @@ const DEFAULT_SETTINGS = {
   contact: { enabled: true, maxPerWindow: 1, windowMinutes: 120, minGapMinutes: 60, unansweredLimit: 3, ownerActiveMinutes: 5, expressionEveryHours: 6 },
   // 人性六边形（七宗罪·五毒·六欲·四戒·四贼）：由当前情绪/驱动/生命状态算出
   human: { enabled: true },
+  // 自主的小日子：自己会睡会醒、会被喂；会自己上网查；每个真实事件记进成长
+  agency: { enabled: true, bedMinutes: 1380, wakeMinutes: 420, research: true },
   // 18 层记忆架构（星幻Annie）里能落地的那几层
   eighteen: { enabled: true, rummage: true, dream: true, atlas: true },
   learning: { enabled: true, maxPerTurn: 3 },
@@ -252,6 +261,8 @@ export function apply(ctx, pluginConfig) {
     qqHistory: { messages: [], updatedAt: 0 },
     qqStatus: null,
     inner: null,
+    notebook: [],
+    research: null,
     mindTree: { nodes: [] },
     autonomy: { lastRunAt: 0, runs: [], intents: [] },
   }, { log })
@@ -267,6 +278,7 @@ export function apply(ctx, pluginConfig) {
   if (!stateStore.value.emotion || typeof stateStore.value.emotion !== 'object') {
     stateStore.value.emotion = createEmotionState()
   }
+  if (!Array.isArray(stateStore.value.notebook)) stateStore.value.notebook = []
   if (!stateStore.value.mindTree || !Array.isArray(stateStore.value.mindTree.nodes)) {
     stateStore.value.mindTree = { nodes: [] }
   }
@@ -542,6 +554,7 @@ export function apply(ctx, pluginConfig) {
       if (!sent?.ok) { setQqStatus({ ok: false, error: String(sent?.error ?? '发送失败') }); log(`whale: QQ 回复发送失败（${String(sent?.error ?? '未知')}）`); return }
       pushQqHistory(qqHistory, 'assistant', reply, Date.now())
       try { memory.add({ sessionId: `qq-${item.userId ?? ''}`, seq: 0, time: Date.now(), role: 'assistant', text: reply }) } catch {}
+      try { growByEvent(stateStore.value.growth, 'reply', reply) } catch {}
       setQqStatus({ ok: true, error: '', elapsedMs: Date.now() - startedAt, last: reply.slice(0, 80) })
       log(`whale: QQ 回了 ${item.userId}（${Math.round((Date.now() - startedAt) / 1000)}s）：${reply.slice(0, 60)}`)
       try { influence({ source: 'chat', action: 'reply', detail: reply.slice(0, 120) }) } catch {}
@@ -579,6 +592,8 @@ export function apply(ctx, pluginConfig) {
         if (settings().contact?.enabled !== false) {
           try { if (!stateStore.value.contact) stateStore.value.contact = createContactState(); recordIncoming(stateStore.value.contact, Date.now()) } catch {}
         }
+        // 主人说话 = 喂了一口（她真的会饿，不是演）
+        try { if (settings().agency?.enabled !== false) stateStore.value.life = feedFromOwner(stateStore.value.life, 1.5) } catch {}
         if (pushInbox(qqInbox, item, Date.now())) {
           // 从收件箱里拿掉（QQ 通道自己回，不再让编程会话看到）
           qqInbox.items = (qqInbox.items ?? []).filter((x) => x.messageId !== item.messageId)
@@ -1031,10 +1046,8 @@ export function apply(ctx, pluginConfig) {
     if (!latest || typeof latest.text !== 'string') return ''
     const lines = [`你此刻自己冒出的念头（不必强行执行）：${latest.text}`]
     // 自己刚琢磨出来的想法：这才是「想说什么」时真正有内容的东西（念头模板只是由头）
-    const inner = stateStore.value.inner
-    if (inner && inner.kind === 'mind' && inner.ok && inner.text && Date.now() - Number(inner.at) < 3 * 3600 * 1000) {
-      lines.push(`你自己刚琢磨出来的（只给你自己看过）：${String(inner.text).slice(0, 400)}`)
-    }
+    const nb = (stateStore.value.notebook ?? []).filter((n) => n.kind === 'thought').slice(-2)
+    for (const n of nb) lines.push(`你自己之前琢磨出来的（只给你自己看过）：${String(n.text).slice(0, 300)}`)
     return lines.join('\n')
   }
 
@@ -2307,6 +2320,7 @@ export function apply(ctx, pluginConfig) {
           lastRunAt: stateStore.value.autonomy.lastRunAt,
           lastAct: stateStore.value.autonomy.lastAct ?? null,
           inner: stateStore.value.inner ?? null,
+          agency: { notebook: (stateStore.value.notebook ?? []).slice(-8), research: stateStore.value.research ?? null, events: growthEvents(stateStore.value.growth, 8), traits: { ...(stateStore.value.growth?.traits ?? {}) } },
           intents: (stateStore.value.autonomy.intents ?? []).slice(-5),
         },
         dataDir,
@@ -2797,28 +2811,54 @@ export function apply(ctx, pluginConfig) {
    * 结果只留在思维树和长期记忆里，绝不外发。
    */
   const thinkAboutIntent = async (intent) => {
+    const ag = settings().agency ?? {}
     const selection = pickModel()
+    if (!selection) return { ok: false, skipped: 'no-model' }
     let memories = []
     try {
       memories = memory.search(intent.text, { limit: 4, excludeSessionId: lastActiveSessionId, reinforceHits: false })
-        .filter((h) => h.sessionId !== 'whale:auto')
-        .map((h) => h.text)
+        .filter((h) => h.sessionId !== 'whale:auto').map((h) => h.text)
     } catch {}
-    if (!selection) return { ok: false, skipped: 'no-model', memories: memories.length }
     const timeoutMs = Math.max(10, Number(settings().chat?.replyTimeoutSeconds ?? 60)) * 1000
-    const messages = [{ role: 'user', content: [{ type: 'text', text: buildMindPrompt(intent, memories) }], source: { kind: 'user' } }]
-    const raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages, maxTokens: 260, temperature: 0.9, timeoutMs })
+    let prompt = buildMindPrompt(intent, memories)
+    let research = null
+    // 好奇的念头 → 先说出「具体想问什么」（模板壳没信息量），再真的上网查（Bing）
+    if (ag.research !== false && intent.drive === 'curiosity') {
+      let query = researchQuery(intent.text)
+      const notes = (stateStore.value.notebook ?? []).filter((n) => n.kind === 'thought').slice(-2)
+      const recent = (qqHistory.messages ?? []).slice(-3)
+      if (!query) {
+        // 让模型从真发生过的事里挑一个此刻真想弄明白的具体问题
+        try {
+          const qMessages = [{ role: 'user', content: [{ type: 'text', text: buildQuestionPrompt({ intent, notes, recent, memories }) }], source: { kind: 'user' } }]
+          const picked = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages: qMessages, maxTokens: 60, temperature: 0.9, timeoutMs })
+          query = cleanQuestion(picked)
+        } catch (error) { query = '' }
+      }
+      if (query) {
+        const res = await searchWeb(query, { limit: 4 })
+        research = { at: Date.now(), query, ok: !!res.ok, error: res.error || '', results: res.results ?? [] }
+        stateStore.value.research = research
+        prompt = buildResearchPrompt(intent, { query, results: research.results, error: research.error }, memories)
+      } else {
+        stateStore.value.research = { at: Date.now(), query: '', ok: false, error: '没想出具体要查什么', results: [] }
+      }
+    }
+    const messages = [{ role: 'user', content: [{ type: 'text', text: prompt }], source: { kind: 'user' } }]
+    const raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages, maxTokens: 300, temperature: 0.9, timeoutMs })
     const text = trimReply(raw, 300)
     if (!text || isTemplateLine(text)) return { ok: false, skipped: 'empty-thought' }
     addMindNode(`[自己琢磨·${intent.drive}] ${text}`, { kind: 'thought' })
     try { memory.add({ sessionId: 'whale:musings', seq: Date.now(), time: Date.now(), role: 'act', text: `（阿栖自己琢磨）${text}` }) } catch {}
+    stateStore.value.notebook = appendNotebook(stateStore.value.notebook, thoughtEntry(intent, text))
+    try { growByEvent(stateStore.value.growth, 'mind', text) } catch {}
     stateStore.schedule()
-    return { ok: true, text }
+    return { ok: true, text, ...(research ? { researched: research.query, results: research.results.length } : {}) }
   }
 
   /**
-   * 「真的想对主人说点什么」：表达/亲近的念头 → 让模型写出一条**要发出去的消息本身**。
-   * [不说]/空话/模板原句 → 不发。模板永远不出门。
+   * 「真的想对主人说点什么」：只说由**真发生过的事**引出来的具体话。
+   * 不再允许拿「饿/困」演话头（life 现在是真的：会睡、会被喂）。
    */
   const speakToOwner = async (intent) => {
     const s = settings()
@@ -2833,25 +2873,31 @@ export function apply(ctx, pluginConfig) {
     if (!selection) return { ok: false, skipped: 'no-model' }
     let memories = []
     try {
-      const query = intent.drive === 'connection' ? '主人 最近 怎么样' : '想法 事情 今天 告诉'
-      memories = memory.search(query, { limit: 4, excludeSessionId: lastActiveSessionId, reinforceHits: false }).filter((h) => h.sessionId !== 'whale:auto').map((h) => h.text)
+      memories = memory.search('今天 发生 事情 主人', { limit: 3, excludeSessionId: lastActiveSessionId, reinforceHits: false })
+        .filter((h) => h.sessionId !== 'whale:auto' && h.sessionId !== 'whale:musings').map((h) => h.text)
     } catch {}
+    const notes = (stateStore.value.notebook ?? []).filter((n) => n.kind === 'thought').slice(-2)
+    const recent = (qqHistory.messages ?? []).slice(-3)
+    const hasMaterial = notes.length > 0 || recent.some((m) => m.role === 'user') || memories.length > 0
+    if (!hasMaterial) return { ok: false, skipped: 'nothing-happened' }
     const timeoutMs = Math.max(10, Number(s.chat?.replyTimeoutSeconds ?? 60)) * 1000
-    const messages = [{ role: 'user', content: [{ type: 'text', text: buildVoicePrompt(intent, memories) }], source: { kind: 'user' } }]
-    const raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildVoiceSystem(selfParts()), messages, maxTokens: 160, temperature: 0.9, timeoutMs })
+    const messages = [{ role: 'user', content: [{ type: 'text', text: buildGroundedVoicePrompt({ intent, notes, recent, memories }) }], source: { kind: 'user' } }]
+    const raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildGroundedVoiceSystem({ persona: personaText(), growth: growthText(), mood: moodText() }), messages, maxTokens: 140, temperature: 0.85, timeoutMs })
     const message = cleanVoice(raw)
     if (!message) return { ok: false, skipped: 'nothing-to-say' }
     const opened = await getChatSession(platform)
     const sent = await opened.adapter.sendText(message)
     if (!sent || !sent.ok) return { ok: false, skipped: 'send-failed', error: String(sent && sent.error ? sent.error : '未发送成功') }
     if (s.contact?.enabled !== false) recordContactSent(stateStore.value.contact, Date.now())
-    // 主动发出去的话也是 QQ 对话的一部分（不然主人回一句她翻不到记录）
     try { pushQqHistory(qqHistory, 'assistant', message, Date.now()); stateStore.schedule() } catch {}
     try { memory.add({ sessionId: `qq-${s.chat?.onebot?.ownerId ?? ''}`, seq: Date.now(), time: Date.now(), role: 'assistant', text: message }) } catch {}
+    stateStore.value.notebook = appendNotebook(stateStore.value.notebook, saidEntry(message))
+    try { growByEvent(stateStore.value.growth, 'speak', message) } catch {}
+    stateStore.schedule()
     return { ok: true, platform, text: message }
   }
 
-  /** 处理一个念头：心里的事自己去想；真想说才写人话发出去。 */
+  /** 处理一个念头：心里的事自己去想（真上网查）；真想说才写人话发出去。 */
   const runIntent = async (intent) => {
     if (driveAction(intent.drive) === 'speak') {
       const r = await speakToOwner(intent)
@@ -2897,7 +2943,17 @@ export function apply(ctx, pluginConfig) {
     try {
       if (!settings().enabled) return
       // 时间往前走了：困倦/饿跟着涨（睡着时是回血）
-      stateStore.value.life = tickLife(stateStore.value.life ?? createLifeState(), Date.now())
+      {
+        const ag = settings().agency ?? {}
+        if (ag.enabled !== false) {
+          stateStore.value.life = careTick(stateStore.value.life ?? createLifeState(), Date.now(), { tick: tickLife, sleep: goSleep, wake: wakeUp, bedMinutes: ag.bedMinutes, wakeMinutes: ag.wakeMinutes })
+          const ev = stateStore.value.life.careEvents
+          delete stateStore.value.life.careEvents
+          if (Array.isArray(ev) && ev.length > 0) log(`whale: 小日子（${ev.join(',')}）困=${Math.round(stateStore.value.life.sleepiness)} 饿=${Math.round(stateStore.value.life.hunger)}`)
+        } else {
+          stateStore.value.life = tickLife(stateStore.value.life ?? createLifeState(), Date.now())
+        }
+      }
       // 18 层 · 梦境：深夜（23:00 后）或每天一次，只读地做一次离线反思（不写回记忆）
       try {
         if (settings().eighteen?.enabled !== false && settings().eighteen?.dream !== false) {

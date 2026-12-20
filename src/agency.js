@@ -1,0 +1,169 @@
+/**
+ * 自主的小日子：她自己做过的事、想过的事、以及因此变成的样子。
+ *
+ * 用户 2026-12-20 晚：「还是太假，自主性也完全没有，升级进化成长学习这些更没有」
+ * 查出两处假：
+ *   1. life 的 困倦/饿 从来没人驱动（goSleep/wakeUp 从没被调用）→ 一整天 10/10，
+ *      模型只好编「我这边空着肚子，馋一馋我也行」。现在：夜里睡、睡够 8 小时醒；
+ *      主人跟她说话 = 被喂了一口，饿会掉。
+ *   2. 「自主」= 定时器到点逼她说一句；想过的东西不落任何痕迹。
+ *      现在：想过的事进小本子（notebook），而且每一件真实经历都按事记账，
+ *      成长印记（growth.traits）只从真实事件里涨，并留下 events 记录「因为什么变了」。
+ *
+ * @module src/agency
+ */
+
+/** 小本子最多留多少条 */
+export const NOTEBOOK_LIMIT = 40
+
+/** 往小本子里放一条（纯函数，返回新数组）。 */
+export function appendNotebook(notebook, entry, limit = NOTEBOOK_LIMIT) {
+  const list = Array.isArray(notebook) ? notebook.slice() : []
+  const text = String(entry?.text ?? '').trim()
+  if (!text) return list
+  list.push({ at: Number(entry.at) || Date.now(), kind: String(entry.kind ?? 'thought'), drive: entry.drive ? String(entry.drive) : undefined, text: text.slice(0, 400) })
+  if (list.length > limit) list.splice(0, list.length - limit)
+  return list
+}
+
+/**
+ * 哪些真实事件会让哪种印记长一点。
+ * 不是关键词匹配：是她确实做了这件事（想了 / 回了 / 主动说了）。
+ */
+export const EVENT_GROWTH = {
+  mind: { key: 'curiosity', label: '好奇', why: '自己琢磨了一件想不通的事' },
+  speak: { key: 'expression', label: '表达', why: '主动说了一句心里话' },
+  reply: { key: 'connection', label: '亲近', why: '认真回了主人一句' },
+}
+
+/**
+ * 按事记账：成长印记只由真实发生的事推动，边际递减，并写进 growth.events 可追溯。
+ * @returns {{key:string,label:string,before:number,after:number}|null}
+ */
+export function growByEvent(growth, kind, detail = '', now = Date.now()) {
+  const spec = EVENT_GROWTH[kind]
+  if (!spec || !growth || typeof growth !== 'object') return null
+  if (!growth.traits) growth.traits = {}
+  const before = Math.max(0, Math.min(1, Number(growth.traits[spec.key]) || 0))
+  // 边际递减：越接近 1 涨得越少（别再一次事件就顶满变 100%）
+  const room = Math.max(0, 1 - before)
+  const after = Math.min(1, before + 0.02 * (0.2 + 0.8 * Math.sqrt(room)))
+  growth.traits[spec.key] = Math.round(after * 1000) / 1000
+  growth.experienceCount = (Number(growth.experienceCount) || 0) + 1
+  growth.lastAt = now
+  if (!Array.isArray(growth.events)) growth.events = []
+  const rec = { at: now, kind, key: spec.key, label: spec.label, before: Math.round(before * 1000) / 1000, after: growth.traits[spec.key], why: spec.why, detail: String(detail).replace(/\s+/g, ' ').slice(0, 60) }
+  growth.events.push(rec)
+  if (growth.events.length > 60) growth.events.splice(0, growth.events.length - 60)
+  return rec
+}
+
+/** 最近让她变了一点的事（给 /state 和设置页）。 */
+export function growthEvents(growth, limit = 6) {
+  const list = Array.isArray(growth?.events) ? growth.events : []
+  return list.slice(-Math.max(1, limit))
+}
+
+/** 自己想过的事 → 小本子条目。 */
+export function thoughtEntry(intent, text, now = Date.now()) {
+  return { at: now, kind: 'thought', drive: intent?.drive ? String(intent.drive) : '', text: String(text ?? '').trim() }
+}
+
+/** 自己主动说出去的话 → 小本子条目。 */
+export function saidEntry(message, now = Date.now()) {
+  return { at: now, kind: 'said', text: String(message ?? '').trim() }
+}
+
+/**
+ * 小日子：她真的会困、会睡、会醒、会饿、被主人说话就等于被喂了一口。
+ * 之前 life 只是「数字一直涨到 10」，从没人睡也从不吃 —— 于是模型只能演「空着肚子」。
+ *
+ * 规则（确定性，可自测）：
+ *   - 每分钟由维护节拍调一次：清醒 → 困倦/饿 涨（涨速由 life.js tickLife 定）；
+ *   - 到点（默认 23:00 后）或困到 9.5+ → 睡；睡着 8 小时或到起床点（7:00 后且睡够 1 小时）→ 醒；
+ *   - 睡醒时「吃了早饭」：饿回落到 2（建模的日常，不是真的吃了）；
+ *   - 被主人说话 → 饿减 1.5（被喂了一口）。
+ *
+ * @param {object} life life.js 的状态
+ * @param {number} now
+ * @param {{bedMinutes?:number, wakeMinutes?:number, tick?:Function, sleep?:Function, wake?:Function}} opts
+ */
+export function careTick(life, now = Date.now(), opts = {}) {
+  const bed = Number(opts.bedMinutes) >= 0 ? Number(opts.bedMinutes) : 23 * 60
+  const wakeMin = Number(opts.wakeMinutes) >= 0 ? Number(opts.wakeMinutes) : 7 * 60
+  const tick = opts.tick
+  const goSleep = opts.sleep
+  const wakeUp = opts.wake
+  let next = { ...(life && typeof life === 'object' ? life : {}) }
+  if (next.sleepiness === undefined) return { ...next, careEvents: [] }
+  const d = new Date(now)
+  const minutes = d.getHours() * 60 + d.getMinutes()
+  const events = []
+  // 归属这一天：醒来后 lastAt 可能比 now 小，别让 tick 一口气补 10 小时
+  const safeTick = (state, to) => (tick ? tick(state, to) : state)
+
+  if (next.asleep) {
+    const sleptMs = Math.max(0, now - (Number(next.sleepSince) || now))
+    next = safeTick(next, now)
+    const pastWake = minutes >= wakeMin && minutes < bed
+    const wokeByTime = pastWake && sleptMs >= 60 * 60 * 1000
+    const wokeFull = sleptMs >= 8 * 3600 * 1000
+    if (wokeByTime || wokeFull) {
+      next = wakeUp ? wakeUp(next, now) : { ...next, asleep: false, sleepSince: 0, wokeAt: now }
+      // 醒来吃了点东西（建模的日常，不是真吃）
+      next.hunger = Math.min(Number(next.hunger) || 0, 2)
+      events.push('woke')
+    }
+  } else {
+    // 离线很久没人调 tick 时别一口气跳到 10：按最多 2 小时算
+    const last = Number(next.lastAt) || now
+    const target = last + 2 * 3600 * 1000 < now ? last + 2 * 3600 * 1000 : now
+    next = safeTick(next, target)
+    const pastBed = minutes >= bed || minutes < wakeMin
+    if (pastBed || (Number(next.sleepiness) || 0) >= 9.5) {
+      next = goSleep ? goSleep(next, now) : { ...next, asleep: true, sleepSince: now }
+      events.push('slept')
+    }
+  }
+  next.lastAt = now
+  return { ...next, careEvents: events }
+}
+
+/** 主人说话了 → 喂了一口。 */
+export function feedFromOwner(life, amount = 1.5) {
+  const next = { ...(life && typeof life === 'object' ? life : {}) }
+  next.hunger = Math.max(0, (Number(next.hunger) || 0) - Number(amount || 0))
+  return next
+}
+
+/**
+ * 主动开口的系统提示词（真人感的重点）：
+ * 说得出具体的事才说；不许拿「饿/困」当话头演；不许主动编身体感觉。
+ */
+export function buildGroundedVoiceSystem(parts = {}) {
+  const lines = []
+  for (const key of ['persona', 'growth', 'mood', 'human']) {
+    if (parts[key]) lines.push(parts[key])
+  }
+  lines.push('你想主动给主人发条消息。规矩：\n- 只能说上面这些真实的事（你们真聊过的、你自己真想过的）引出来的具体内容；说不出具体的就只回 [不说]。\n- 不要拿「饿 / 困 / 累」当话头，也不要编身体感觉（空着肚子、馋、冷……）—— 那些只是数字，不是真的，别演。\n- 只写要直接发出去的那一条：一两句，口语，具体。不要解释背景，不提念头/系统/插件/推送，不说「我有话想跟你说」这种空话。')
+  return lines.filter(Boolean).join('\n\n')
+}
+
+/**
+ * 主动开口的提问：把「真发生过的事」摊在她面前（最近聊的 + 自己想的 + 记得的）。
+ */
+export function buildGroundedVoicePrompt({ intent, notes = [], recent = [], memories = [] }) {
+  const lines = []
+  lines.push(`你心里此刻的念头：${intent?.text ?? ''}（这只是由头，不是要发的话）`)
+  if (recent.length > 0) {
+    lines.push('你们最近聊的：\n' + recent.map((m) => `- ${m.role === 'user' ? '主人' : '你'}：${String(m.text ?? '').replace(/\s+/g, ' ').slice(0, 90)}`).join('\n'))
+  }
+  if (notes.length > 0) {
+    lines.push('你自己最近想过的事：\n' + notes.map((n) => `- ${String(n.text ?? '').replace(/\s+/g, ' ').slice(0, 110)}`).join('\n'))
+  }
+  if (memories.length > 0) {
+    lines.push('你想起的旧事：\n' + memories.map((m) => `- ${String(m).replace(/\s+/g, ' ').slice(0, 110)}`).join('\n'))
+  }
+  lines.push('现在只写要发给他的那条消息本身（要由上面某件真实的事引出来；没有就只回 [不说]）：')
+  return lines.join('\n\n')
+}

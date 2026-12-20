@@ -63,7 +63,7 @@ console.log('=== 4. index.js 接线：没有任何地方把模板当消息发出
   check('自己琢磨只留思维树+记忆（不外发）', /addMindNode\(`\[自己琢磨/.test(src) && /whale:musings/.test(src))
   check('念头不再写进长期记忆', /remember: false/.test(src) && /（阿栖auto:intent）/.test(src))
   check('/state 暴露 inner', /inner: stateStore\.value\.inner \?\? null/.test(src))
-  check('提示词带上自己刚琢磨出来的想法', /你自己刚琢磨出来的/.test(src) && /inner\.kind === 'mind'/.test(src))
+  check('提示词带上自己琢磨出来的想法（小本子）', /你自己之前琢磨出来的/.test(src) && /notebook/.test(src))
   const qqSrc = readFileSync(new URL('../src/qqchat.js', import.meta.url), 'utf8')
   check('qqchat 有共用 askModel', /export async function askModel/.test(qqSrc) && /askModel\(ctx\.llm/.test(src))
 }

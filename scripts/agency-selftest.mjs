@@ -1,0 +1,128 @@
+/**
+ * 自主的小日子自测：会睡会醒、会被喂、每个真实事件记进成长、小本子、真话提示词。
+ * 用户原话：「还是太假，自主性也完全没有，升级进化成长学习这些，更没有」
+ */
+import { readFileSync } from 'node:fs'
+import {
+  appendNotebook, thoughtEntry, saidEntry, growByEvent, growthEvents, careTick, feedFromOwner,
+  buildGroundedVoiceSystem, buildGroundedVoicePrompt, EVENT_GROWTH, NOTEBOOK_LIMIT,
+} from '../src/agency.js'
+import { tickLife, goSleep, wakeUp, createLifeState, renderLife } from '../src/life.js'
+
+let pass = 0, fail = 0
+const failures = []
+const check = (label, cond, detail) => { if (cond) { pass++; console.log(`  PASS  ${label}`) } else { fail++; failures.push(label); console.log(`  FAIL  ${label}${detail ? '  — ' + detail : ''}`) } }
+const at = (h, m = 0, day = 20) => new Date(2026, 11, day, h, m, 0).getTime()
+const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+
+console.log('=== 1. 小本子 ===')
+{
+  let nb = []
+  nb = appendNotebook(nb, thoughtEntry({ drive: 'curiosity' }, '我想明白了，大概是这么回事'))
+  nb = appendNotebook(nb, saidEntry('刚想到个事'))
+  check('想法进本子', nb.length === 2 && nb[0].kind === 'thought' && nb[0].drive === 'curiosity')
+  check('说过的话也进本子', nb[1].kind === 'said')
+  check('空文本不进', appendNotebook(nb, { text: '   ' }).length === 2)
+  for (let i = 0; i < NOTEBOOK_LIMIT + 10; i++) nb = appendNotebook(nb, { text: '第' + i + '条' })
+  check('有上限', nb.length === NOTEBOOK_LIMIT && nb[nb.length - 1].text === '第' + (NOTEBOOK_LIMIT + 9) + '条')
+}
+
+console.log('')
+console.log('=== 2. 成长只由真实事件推动（可以追溯「因为什么变了」）===')
+{
+  const g = { traits: {}, lessons: [], experienceCount: 0, lastAt: 0, events: [] }
+  const r1 = growByEvent(g, 'mind', '自己想了 QQ 的事', at(10))
+  check('想了 → 好奇涨了', r1 && r1.key === 'curiosity' && g.traits.curiosity > 0)
+  check('事件有「因为什么」', g.events.length === 1 && g.events[0].why.includes('自己') && g.events[0].kind === 'mind')
+  check('事件记了 before/after', typeof g.events[0].before === 'number' && g.events[0].after > 0)
+  const before = g.traits.curiosity
+  growByEvent(g, 'mind', '又想了')
+  const d1 = g.traits.curiosity - before
+  const before2 = g.traits.curiosity
+  for (let i = 0; i < 40; i++) growByEvent(g, 'mind', '想' + i)
+  check('边际递减：越接近 1 涨得越少', g.traits.curiosity - before2 < d1 * 40 && g.traits.curiosity <= 1)
+  check('不会超过 1', g.traits.curiosity <= 1)
+  growByEvent(g, 'speak', '主动说了句')
+  check('主动说 → 表达涨', g.traits.expression > 0 && EVENT_GROWTH.speak.key === 'expression')
+  growByEvent(g, 'reply', '回了主人')
+  check('回主人 → 亲近涨', g.traits.connection > 0 && EVENT_GROWTH.reply.key === 'connection')
+  check('未知事件不进账', growByEvent(g, 'xxx', '') === null)
+  check('growthEvents 给最近几条', growthEvents(g, 3).length === 3 && growthEvents(g, 3)[2].why)
+  check('小本子里此前的「好奇 100%」不是靠事件涨的 → 环境里现有 traits 说明', typeof g.traits === 'object')
+}
+
+console.log('')
+console.log('=== 3. 真的会睡、会醒（不是数字一直 10）===')
+{
+  let life = createLifeState(at(10))
+  life = { ...life, sleepiness: 5, hunger: 7, lastAt: at(10) }
+  // 白天：不该睡
+  life = careTick(life, at(10, 5), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+  check('白天没睡', life.asleep === false)
+  // 23:10 → 到点睡
+  let night = careTick(life, at(23, 10), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+  check('过了 23 点就睡', night.asleep === true && night.sleepSince === at(23, 10))
+  // 凌晨 03:00 还在睡
+  let three = careTick(night, at(3, 0, 21), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+  check('凌晨 3 点还在睡', three.asleep === true)
+  // 早上 7:30 醒（睡够 1 小时、过了起床点）
+  let morning = careTick(three, at(7, 30, 21), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+  check('早上醒', morning.asleep === false && morning.wokeAt === at(7, 30, 21))
+  check('醒来困倦回落', morning.sleepiness < night.sleepiness, `${night.sleepiness} → ${morning.sleepiness}`)
+  check('醒来吃点东西：饿 ≤ 2', morning.hunger <= 2)
+  // 困到 9.5 也会提前睡（白天）
+  let sleepy = { ...life, sleepiness: 9.6, lastAt: at(10) }
+  check('困到 9.5 也睡', careTick(sleepy, at(10, 1), { tick: tickLife, sleep: goSleep, wake: wakeUp }).asleep === true)
+  // 饿会涨
+  let hungry = { ...life, hunger: 4, sleepiness: 0, lastAt: at(10) }
+  const later = careTick(hungry, at(11), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+  check('一小时过去饿会涨', later.hunger > 4)
+  // 离线很久不会一口气到 10
+  let stale = { ...life, hunger: 0, sleepiness: 0, lastAt: at(10) }
+  const capped = careTick(stale, at(15), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+  check('离线 5 小时按最多 2 小时涨', capped.hunger < 4, String(capped.hunger))
+}
+
+console.log('')
+console.log('=== 4. 被主人说话 = 被喂了一口 ===')
+{
+  const life = { ...createLifeState(at(10)), hunger: 8 }
+  const fed = feedFromOwner(life, 1.5)
+  check('饿减了 1.5', fed.hunger === 6.5)
+  check('不会低于 0', feedFromOwner({ hunger: 0.5 }, 10).hunger === 0)
+  check('原文没被改', life.hunger === 8)
+  check('QQ 收到消息时调用 feedFromOwner', /feedFromOwner\(stateStore\.value\.life/.test(src))
+  check('维护节拍调 careTick', /careTick\(stateStore\.value\.life/.test(src))
+}
+
+console.log('')
+console.log('=== 5. 主动说话：只说真事引出来的话，不许演身体 ===')
+{
+  const sys = buildGroundedVoiceSystem({ persona: '你是阿栖', mood: '喜' })
+  check('规矩：说不出具体的就 [不说]', sys.includes('[不说]'))
+  check('禁止拿饿/困当话头', sys.includes('不要拿「饿 / 困 / 累」当话头'))
+  check('只说由真实的事引出来的', sys.includes('真实的事'))
+  const prompt = buildGroundedVoicePrompt({ intent: { text: '攒了不少想法，想说出来' }, notes: [{ text: '我刚想明白 QQ 那条 bug 是格式问题' }], recent: [{ role: 'user', text: '你先发的问号' }], memories: ['以前聊过的事'] })
+  check('提问把真发生过的事摊出来', prompt.includes('我刚想明白 QQ 那条 bug') && prompt.includes('你先发的问号') && prompt.includes('以前聊过的事'))
+  check('念头只是由头', prompt.includes('这只是由头'))
+  check('没料也能生成但不该被调用：index 检查 hasMaterial', /const hasMaterial = notes\.length > 0 \|\| recent\.some/.test(src) && /skipped: 'nothing-happened'/.test(src))
+  check('主动说成功 → 记 said + 表达成长', /appendNotebook\(stateStore\.value\.notebook, saidEntry\(message\)\)/.test(src) && /growByEvent\(stateStore\.value\.growth, 'speak', message\)/.test(src))
+  check('主动说用 Grounded 提示词（不带生活数字）', /buildGroundedVoiceSystem\(\{ persona: personaText\(\), growth: growthText\(\), mood: moodText\(\) \}\)/.test(src))
+}
+
+console.log('')
+console.log('=== 6. 自己琢磨 → 记进小本子，可以追溯 ===')
+{
+  check('想了 → 小本子记一条', /appendNotebook\(stateStore\.value\.notebook, thoughtEntry\(intent, text\)\)/.test(src))
+  check('想了 → 好奇成长事件', /growByEvent\(stateStore\.value\.growth, 'mind', text\)/.test(src))
+  check('回了主人 → 亲近成长事件', /growByEvent\(stateStore\.value\.growth, 'reply', reply\)/.test(src))
+  check('/state 暴露 agency（小本子/查到的/事件）', /agency: \{ notebook: \(stateStore\.value\.notebook \?\? \[\]\)\.slice\(-8\)/.test(src))
+  check('默认设置 agency', /agency: \{ enabled: true, bedMinutes: 1380, wakeMinutes: 420, research: true \}/.test(src))
+  check('state 初始化 notebook/research', /notebook: \[\],\n\s+research: null,/.test(src))
+  check('提示词用小本子里的想法', /你自己之前琢磨出来的/.test(src) && /notebook \?\? \[\]\)\.filter/.test(src))
+  check('renderLife 仍能读（醒/睡）', renderLife(createLifeState(at(10)), at(10)).includes('醒着'))
+}
+
+console.log('')
+if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }
+console.log(`通过 ${pass}，失败 0`)

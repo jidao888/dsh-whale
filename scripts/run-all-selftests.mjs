@@ -33,6 +33,8 @@ const order = [
   'stimulus-selftest.mjs',
   'influence-selftest.mjs',
   'security-selftest.mjs',
+  'agency-selftest.mjs',
+  'research-selftest.mjs',
   'inner-selftest.mjs',
   'human-selftest.mjs',
   'qqchat-selftest.mjs',
