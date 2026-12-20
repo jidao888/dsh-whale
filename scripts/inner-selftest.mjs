@@ -69,5 +69,35 @@ console.log('=== 4. index.js 接线：没有任何地方把模板当消息发出
 }
 
 console.log('')
+console.log('=== 5. 假模型走一遍流程：好奇只记事，空话不外发 ===')
+{
+  // 直接用导出的纯函数 + 一个假 llm，模拟 index.js 里的两条路
+  async function fakeLlm(reply) {
+    return { async *stream() { yield { type: 'text-delta', text: reply }; yield { type: 'finish', reason: { kind: 'stop' } } } }
+  }
+  async function ask(reply) {
+    let out = ''
+    for await (const c of (await fakeLlm(reply)).stream()) if (c.type === 'text-delta') out += c.text
+    return out
+  }
+  const sent = []
+  const send = (m) => { sent.push(m) }
+  // 好奇 → mind：只产出想法，不调用 send
+  const curiosity = INTENT_TEMPLATES.curiosity
+  const y = driveAction('curiosity')
+  check('好奇驱动走 mind', y === 'mind')
+  const thought = await ask('我在想上次那个 QQ 的毛病，大概是消息没有进对地方。')
+  if (thought) check('想法有内容但不是发给主人的', !sent.includes(thought))
+  // 表达 → speak：模型只写出空话 → cleanVoice 过滤 → 不发
+  const emptyTalk = cleanVoice(await ask('我有话想跟你说'))
+  if (emptyTalk) send(emptyTalk)
+  check('空话没发出去', sent.length === 0)
+  // 表达 → speak：模型写出具体人话 → 发
+  const realTalk = cleanVoice(await ask('刚翻到上次你说那个 QQ 的事，我想到个改法，回头试试。'))
+  if (realTalk) send(realTalk)
+  check('具体的话发出去了', sent.length === 1 && sent[0].includes('QQ'))
+  check('好奇的念头本身没进 sent', !sent.some((m) => m === curiosity))
+}
+
 if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }
 console.log(`通过 ${pass}，失败 0`)
