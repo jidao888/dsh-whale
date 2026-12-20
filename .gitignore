@@ -56,3 +56,4 @@ spill/
 
 # 本地同步/调试脚本产物
 sync.local.*
+scripts/_*.html
