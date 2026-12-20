@@ -119,6 +119,11 @@ window.__ModuleLoader__.load({
       svLog: '操作结果',
       tabChat: '聊天',
       chatHint: '聊天平台接入：QQ 走 OneBot 11（NapCat / LLOneBot / Lagrange 等协议端）。在设置里填 HTTP 地址、access token 和主人 QQ 号即可。微信已取消。',
+      onebotUrl: 'OneBot HTTP 地址',
+      onebotToken: 'Access Token（可空）',
+      onebotOwner: '主人 QQ 号',
+      onebotTokenHint: '协议端设置里填的 access token，没有就留空',
+      onebotOwnerHint: '你的 QQ 号，用来发私聊',
       chatOpen: '打开网页版',
       chatLogin: '检查登录',
       chatRead: '读消息',
@@ -309,6 +314,11 @@ window.__ModuleLoader__.load({
       svLog: 'Result',
       tabChat: 'Chat',
       chatHint: 'Chat platform bridge. Needs WeChat/QQ web logged in locally. Selectors are unverified; unsupported actions report the real reason instead of pretending. Desktop clients have no DOM and cannot be driven over CDP.',
+      onebotUrl: 'OneBot HTTP URL',
+      onebotToken: 'Access token (optional)',
+      onebotOwner: 'Owner QQ number',
+      onebotTokenHint: 'access token configured in the protocol side, empty if none',
+      onebotOwnerHint: 'your QQ number for private chat',
       chatOpen: 'Open web',
       chatLogin: 'Check login',
       chatRead: 'Read messages',
@@ -1425,6 +1435,30 @@ window.__ModuleLoader__.load({
                 onChange: (value) => saveSettings({ chat: { enabled: value } }),
               }),
             ),
+            // QQ 走 OneBot 11：填 NapCat / LLOneBot 暴露的 HTTP 端地址、access token、主人 QQ 号
+            (() => {
+              const ob = chat.onebot || {}
+              return h('div', {},
+                h(Field, { label: t('onebotUrl') },
+                  h('input', {
+                    style: C.input, placeholder: 'http://127.0.0.1:3000', value: ob.baseURL || '',
+                    onChange: (event) => saveSettings({ chat: { onebot: { baseURL: event.target.value } } }),
+                  }),
+                ),
+                h(Field, { label: t('onebotToken') },
+                  h('input', {
+                    style: C.input, placeholder: t('onebotTokenHint'), value: ob.accessToken || '',
+                    onChange: (event) => saveSettings({ chat: { onebot: { accessToken: event.target.value } } }),
+                  }),
+                ),
+                h(Field, { label: t('onebotOwner') },
+                  h('input', {
+                    style: C.input, placeholder: t('onebotOwnerHint'), value: ob.ownerId || '',
+                    onChange: (event) => saveSettings({ chat: { onebot: { ownerId: event.target.value } } }),
+                  }),
+                ),
+              )
+            })(),
             h('div', { style: { ...C.row, marginTop: 10 } },
               h('label', { style: C.label }, t('svPlatform')),
               h('select', {

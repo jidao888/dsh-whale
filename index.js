@@ -47,6 +47,12 @@ import {
   pendingConcerns, renderConcerns, OTHER_LABELS,
 } from './src/affect.js'
 import { phaseOf, phaseText, isQuietHour, renderPhase } from './src/rhythm.js'
+import { rummage, renderRummage } from './src/rummage.js'
+import {
+  atlasOf, renderAtlas, dream, renderDream, createMimosa, plantSeed, touchSeeds, renderMimosa,
+  pickSeed, mimosaSummary,
+} from './src/mindgarden.js'
+import { createLoci, recordLoci, advanceLoci, renderLoci, lociSummary, LOCI_STAGE_LABELS } from './src/loci.js'
 import {
   createProjects, addProject, startStage, completeStage, reviewStage, renderProjects,
   dueForReview, projectStats, setProjectStatus, currentStage, PROJECT_DEFAULTS,
@@ -91,6 +97,8 @@ const DEFAULT_SETTINGS = {
   // 跨日自主项目 + 主动联系协调 + 自我表达（对照上游）
   projects: { enabled: true, maxActive: 2, maxStages: 3, reviewAfterHours: 24 },
   contact: { enabled: true, maxPerWindow: 1, windowMinutes: 120, minGapMinutes: 60, unansweredLimit: 3, ownerActiveMinutes: 5, expressionEveryHours: 6 },
+  // 18 层记忆架构（星幻Annie）里能落地的那几层
+  eighteen: { enabled: true, rummage: true, dream: true, atlas: true },
   learning: { enabled: true, maxPerTurn: 3 },
   // 免费模型 API 额度：填在「模型」里（DSH 的模型设置），不在本插件里另设模型池。
   freeApi: {
@@ -217,6 +225,9 @@ export function apply(ctx, pluginConfig) {
     growth: createGrowth(),
     projects: { items: [], updatedAt: 0 },
     contact: null,
+    mimosa: { seeds: [], updatedAt: 0 },
+    loci: { items: [], updatedAt: 0 },
+    dreamLast: null,
     mindTree: { nodes: [] },
     autonomy: { lastRunAt: 0, runs: [], intents: [] },
   }, { log })
@@ -250,6 +261,12 @@ export function apply(ctx, pluginConfig) {
   }
   if (!stateStore.value.contact || typeof stateStore.value.contact !== 'object') {
     stateStore.value.contact = createContactState()
+  }
+  if (!stateStore.value.mimosa || !Array.isArray(stateStore.value.mimosa.seeds)) {
+    stateStore.value.mimosa = createMimosa()
+  }
+  if (!stateStore.value.loci || !Array.isArray(stateStore.value.loci.items)) {
+    stateStore.value.loci = createLoci()
   }
   // 模型池已整个移除（用户要求），把旧 state 里残留的 pool 数据清掉，别留一个死字段。
   if (stateStore.value.pool !== undefined) {
@@ -490,6 +507,14 @@ export function apply(ctx, pluginConfig) {
         } catch (error) {
           log(`whale: 联系记录失败（${String(error && error.message)}）`)
         }
+      }
+      // 18 层 · 含羞草：用户这句话碰到之前种下的未完成灵感了吗（只标记 touched，不推给用户）
+      if (settings().eighteen?.enabled !== false) {
+        try {
+          if (!stateStore.value.mimosa) stateStore.value.mimosa = createMimosa()
+          const hit = touchSeeds(stateStore.value.mimosa, text, Date.now())
+          if (hit.length > 0) stateStore.schedule()
+        } catch {}
       }
     } else {
       // assistant 的消息照常进记忆（用于跨会话回忆）
@@ -733,6 +758,43 @@ export function apply(ctx, pluginConfig) {
     return lines.length > 1 ? lines.join('\n') : ''
   }
 
+  /**
+   * 18 层里能落地的那几层（星幻Annie）：
+   *  - 第 9 层「碰一碰」：从召回里挑最多 3 条备选、去重（不是唯一答案）
+   *  - 第 13 层「含羞草」：被碰响的未完成灵感（只在下面冒头）
+   *  - 第 14 层「星云地图」：多分辨率的日子概览（只读）
+   *  - 第 7 层「梦境」：最近一次离线反思的只读结果
+   *  - 第 18 层「洛希记录」：还在过程中的变化（记录→观察→试用→再验证→落地）
+   */
+  const gardenText = (query) => {
+    const s = settings()
+    if (!s.enabled || s.eighteen?.enabled === false) return ''
+    const lines = []
+    if (s.eighteen?.rummage !== false && query && query.trim().length > 0) {
+      try {
+        const raw = memory.search(query, { limit: 8, excludeSessionId: lastActiveSessionId, reinforceHits: false })
+        const r = rummage(raw, { limit: 3 })
+        if (r.candidates.length > 0) lines.push(renderRummage(r))
+      } catch {}
+    }
+    if (s.eighteen?.atlas !== false) {
+      try { const a = renderAtlas(atlasOf(memory.chunks, Date.now())); if (a) lines.push(a) } catch {}
+    }
+    if (s.eighteen?.dream !== false) {
+      try {
+        const d = stateStore.value.dreamLast
+        const out = renderDream(d)
+        if (out) lines.push(out)
+      } catch {}
+    }
+    try {
+      const m = renderMimosa(stateStore.value.mimosa, { now: Date.now() })
+      if (m) lines.push(m)
+    } catch {}
+    try { const l = renderLoci(stateStore.value.loci, Date.now()); if (l) lines.push(l) } catch {}
+    return lines.join('\n')
+  }
+
   const intentText = () => {
     const s = settings()
     if (!s.enabled || !s.autonomy.think) return ''
@@ -794,6 +856,17 @@ export function apply(ctx, pluginConfig) {
   disposers.push(ctx.systemPrompt.context({ name: 'whale/affect', order: 130, text: () => affectText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/rhythm', order: 135, text: () => rhythmText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/lifecycle', order: 170, text: () => lifecycleText() }))
+  disposers.push(ctx.systemPrompt.context({
+    name: 'whale/garden',
+    order: 165,
+    text: (assemblyContext) => {
+      let sessionId = ''
+      const candidates = [assemblyContext?.agent?.session?.id, assemblyContext?.session?.id, assemblyContext?.sessionId]
+      for (const c of candidates) if (typeof c === 'string' && c.length > 0) { sessionId = c; break }
+      if (!sessionId) sessionId = lastActiveSessionId
+      return gardenText(lastUserBySession.get(sessionId) ?? '')
+    },
+  }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/mood', order: 140, text: () => moodText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/life', order: 150, text: () => lifeText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/memory', order: 160, text: (assemblyContext) => memoryText(assemblyContext) }))
@@ -1794,6 +1867,75 @@ export function apply(ctx, pluginConfig) {
   })
 
   registerTool({
+    name: 'whale_garden',
+    description: '18 层记忆架构里的小花园：含羞草（种下/查看/摘掉未完成灵感种子）、梦境（只读离线反思）、星云地图（多分辨率日子概览）、洛希记录（策略变化的 记录→观察→试用→再验证→落地）。',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['seed', 'seeds', 'pick', 'touch', 'dream', 'atlas', 'loci_list', 'loci_add', 'loci_advance'], description: '动作' },
+        text: { type: 'string', description: 'seed 的灵感文本 / touch 的话 / loci_add 的内容' },
+        id: { type: 'string', description: 'pick 或 loci_advance 的条目 id' },
+        status: { type: 'string', description: 'loci_advance 的目标状态：observed/testing/verified/landed/rejected' },
+        note: { type: 'string', description: 'loci_add 的 why 或 loci_advance 的备注' },
+        kind: { type: 'string', description: 'loci_add 的类型' },
+      },
+      required: ['action'],
+    },
+    output: toolOutput({ ok: true }),
+    execute: async (args) => {
+      const action = String(args?.action ?? 'seeds')
+      const s = settings()
+      const now = Date.now()
+      const mimosa = stateStore.value.mimosa ?? (stateStore.value.mimosa = createMimosa())
+      const loci = stateStore.value.loci ?? (stateStore.value.loci = createLoci())
+      if (action === 'seed') {
+        const seed = plantSeed(mimosa, args?.text, { now })
+        if (!seed) return { ok: false, error: '文本太短（<4 字）或已经有了' }
+        stateStore.schedule()
+        return { ok: true, seed, summary: mimosaSummary(mimosa, now) }
+      }
+      if (action === 'seeds') {
+        return { ok: true, summary: mimosaSummary(mimosa, now), seeds: mimosa.seeds.slice(-10) }
+      }
+      if (action === 'pick') {
+        const ok = pickSeed(mimosa, String(args?.id ?? ''), now)
+        if (ok) stateStore.schedule()
+        return ok ? { ok: true, summary: mimosaSummary(mimosa, now) } : { ok: false, error: '找不到这颗种子' }
+      }
+      if (action === 'touch') {
+        const hit = touchSeeds(mimosa, args?.text, now)
+        if (hit.length > 0) stateStore.schedule()
+        return { ok: true, hit: hit.map((h) => ({ id: h.id, text: h.text, touched: h.touched })) }
+      }
+      if (action === 'dream') {
+        const d = dream(memory.chunks, { now })
+        stateStore.value.dreamLast = d
+        stateStore.schedule()
+        return { ok: true, dream: d }
+      }
+      if (action === 'atlas') {
+        return { ok: true, atlas: atlasOf(memory.chunks, now) }
+      }
+      if (action === 'loci_list') {
+        return { ok: true, summary: lociSummary(loci), items: loci.items.slice(-20), labels: LOCI_STAGE_LABELS }
+      }
+      if (action === 'loci_add') {
+        const item = recordLoci(loci, { text: args?.text, why: args?.note, kind: args?.kind }, now)
+        if (!item) return { ok: false, error: '内容太短（<4 字）' }
+        stateStore.schedule()
+        return { ok: true, item }
+      }
+      if (action === 'loci_advance') {
+        const item = advanceLoci(loci, String(args?.id ?? ''), args?.status, args?.note, now)
+        if (!item) return { ok: false, error: '找不到条目或状态不合法/不能倒退' }
+        stateStore.schedule()
+        return { ok: true, item }
+      }
+      return { ok: false, error: `未知动作: ${action}` }
+    },
+  })
+
+  registerTool({
     name: 'whale_status',
     description: '查看大肥鱼阿栖自身状态：记忆规模与回填报告、情绪、生命状态、成长印记、自主记录、数据目录。',
     parameters: { type: 'object', properties: {}, required: [] },
@@ -1873,6 +2015,15 @@ export function apply(ctx, pluginConfig) {
         // 跨日项目 + 联系协调 + 自我表达
         projects: { enabled: settings().projects?.enabled !== false, stats: projectStats(stateStore.value.projects, Date.now()), items: (stateStore.value.projects?.items ?? []).slice(-4), due: dueForReview(stateStore.value.projects, Date.now()).map((p) => p.title) },
         contact: { enabled: settings().contact?.enabled !== false, ...contactSummary(stateStore.value.contact, Date.now(), settings().contact) },
+        // 18 层记忆架构：含羞草 / 星云地图 / 梦境 / 洛希记录
+        eighteen: {
+          enabled: settings().eighteen?.enabled !== false,
+          mimosa: mimosaSummary(stateStore.value.mimosa, Date.now()),
+          atlas: atlasOf(memory.chunks, Date.now()),
+          dream: stateStore.value.dreamLast ?? null,
+          loci: lociSummary(stateStore.value.loci),
+          seeds: (stateStore.value.mimosa?.seeds ?? []).slice(-6),
+        },
         life: renderLife(stateStore.value.life),
         // 数字版生命状态，给设置页的 HUD 仪表盘用（困倦/饿/睡没睡）
         lifeState: stateStore.value.life ?? null,
@@ -2209,6 +2360,8 @@ export function apply(ctx, pluginConfig) {
       const body = await readBody(req)
       if (!body || typeof body !== 'object') { sendJson(res, 400, { ok: false, error: '需要 JSON 对象' }); return }
       stateStore.value.settings = withDefaults(settings(), body)
+      // 改了聊天连接配置（OneBot 地址/token/ownerId）→ 丢掉旧会话缓存，下次用新配置重连
+      try { chatSessions.clear() } catch {}
       stateStore.schedule()
       sendJson(res, 200, { ok: true, settings: settings() })
       return
@@ -2466,6 +2619,19 @@ export function apply(ctx, pluginConfig) {
       if (!settings().enabled) return
       // 时间往前走了：困倦/饿跟着涨（睡着时是回血）
       stateStore.value.life = tickLife(stateStore.value.life ?? createLifeState(), Date.now())
+      // 18 层 · 梦境：深夜（23:00 后）或每天一次，只读地做一次离线反思（不写回记忆）
+      try {
+        if (settings().eighteen?.enabled !== false && settings().eighteen?.dream !== false) {
+          const now = Date.now()
+          const last = stateStore.value.dreamLast
+          const lastDay = last ? new Date(last.at).toISOString().slice(0, 10) : ''
+          const today = new Date(now).toISOString().slice(0, 10)
+          if (lastDay !== today && (phaseOf(now).key === 'night' || phaseOf(now).key === 'rest' || now - (Number(last?.at) || 0) > 24 * 3600000)) {
+            stateStore.value.dreamLast = dream(memory.chunks, { now, days: 3 })
+            stateStore.schedule()
+          }
+        }
+      } catch {}
       selfCheck()
     } catch (error) {
       log(`whale: 自我维护异常（${String(error && error.message)}）`)

@@ -11,6 +11,18 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.19.0] — 2026-12-20
+
+### 18 层记忆架构落地（星幻Annie）：碰一碰 · 含羞草 · 星云地图 · 梦境 · 洛希记录
+
+- **第 9 层「碰一碰」** `src/rummage.js`：召回时挑最多 **3 条备选**记忆，bigram Jaccard 去重（相似度 ≥0.72 合并）；只读，**不强化**（reinforceHits:false）
+- **第 13 层「含羞草」** `src/mindgarden.js`：未完成灵感种子（plantSeed / touchSeeds / pickSeed）——用户提到关键词就「碰响」（touched），只在 AI 侧 prompt 冒头，不推给用户
+- **第 14 层「星云地图」**：按 今天/一周/一月/一季/一年 5 个分辨率统计条数 + 主题词（越远字越少，mipmap 思路）
+- **第 7 层「梦境」**：只读离线反思——最近 3 天的主题词 + 几句「梦里又想起」，**不写记忆、不强化**；深夜/每天一次自动做
+- **第 18 层「洛希记录」** `src/loci.js`：记录→观察→试用→再验证→落地（或 rejected），不能倒退
+- 新增 **`whale_garden`** 工具（seed/seeds/pick/touch/dream/atlas/loci_list/loci_add/loci_advance）；提示词新增 `whale/garden`（order 165）；`/state` 返回 `eighteen`（含羞草/星云/梦境/洛希）
+- 设置页 QQ 页签补 OneBot 配置输入：HTTP 地址 / Access Token / 主人 QQ 号（中英字典对齐 192）
+- 新增 `scripts/eighteen-selftest.mjs`（55 项）；全套 **22 个自测**通过
 ## [0.18.0] — 2026-12-20
 
 ### QQ 接入改走 OneBot 11；微信功能移除
