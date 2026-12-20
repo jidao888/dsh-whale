@@ -473,6 +473,9 @@ export function apply(ctx, pluginConfig) {
       const system = buildQqSystem(parts)
       // 3) 历史：把这条用户消息先塞进历史，再一起给模型
       pushQqHistory(qqHistory, 'user', item.text, startedAt)
+      // QQ 的对话也进记忆索引（独立 session id，主会话召回时能看到「主人从 QQ 说过什么」）
+      try { memory.add({ sessionId: `qq-${item.userId ?? ''}`, seq: 0, time: startedAt, role: 'user', text: String(item.text ?? '') }) } catch {}
+      try { if (settings().mood?.enabled !== false) stateStore.value.emotion = applyStimulus(stateStore.value.emotion, String(item.text ?? '')) } catch {}
       const messages = toModelMessages({ messages: qqHistory.messages.slice(0, -1) }, item.text, { provider, model })
       // 4) 流式调用（带超时保护）
       if (!ctx.llm || typeof ctx.llm.stream !== 'function') { setQqStatus({ ok: false, error: 'ctx.llm 不可用' }); log('whale: QQ 无法回复——ctx.llm 不可用'); return }
@@ -509,6 +512,7 @@ export function apply(ctx, pluginConfig) {
       const sent = await opened.adapter.sendText(reply, item.userId)
       if (!sent?.ok) { setQqStatus({ ok: false, error: String(sent?.error ?? '发送失败') }); log(`whale: QQ 回复发送失败（${String(sent?.error ?? '未知')}）`); return }
       pushQqHistory(qqHistory, 'assistant', reply, Date.now())
+      try { memory.add({ sessionId: `qq-${item.userId ?? ''}`, seq: 0, time: Date.now(), role: 'assistant', text: reply }) } catch {}
       setQqStatus({ ok: true, error: '', elapsedMs: Date.now() - startedAt, last: reply.slice(0, 80) })
       log(`whale: QQ 回了 ${item.userId}（${Math.round((Date.now() - startedAt) / 1000)}s）：${reply.slice(0, 60)}`)
       try { influence({ source: 'chat', action: 'reply', detail: reply.slice(0, 120) }) } catch {}
@@ -2811,6 +2815,8 @@ export function apply(ctx, pluginConfig) {
           if (sent && sent.ok) {
             if (s.contact?.enabled !== false) recordContactSent(stateStore.value.contact, Date.now())
             recordAct({ how: 'chat', ok: true, platform })
+            // 自己主动发到 QQ 的话也要进 QQ 对话历史，不然主人回一句「你先发的问号」她翻不到记录
+            try { pushQqHistory(qqHistory, 'assistant', intent.text, Date.now()); stateStore.schedule() } catch {}
             log(`whale: 自主开口 → ${platform}：${intent.text}`)
             try { influence({ source: 'auto', action: 'spoke', detail: `主动找主人说了句：${intent.text}` }) } catch {}
           } else {
