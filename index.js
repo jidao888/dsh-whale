@@ -594,6 +594,8 @@ export function apply(ctx, pluginConfig) {
         }
         // 主人说话 = 喂了一口（她真的会饿，不是演）
         try { if (settings().agency?.enabled !== false) stateStore.value.life = feedFromOwner(stateStore.value.life, 1.5) } catch {}
+        // 主人跟她说话，睡着也会被叫醒
+        try { if (stateStore.value.life?.asleep && settings().agency?.enabled !== false) { stateStore.value.life = wakeUp(stateStore.value.life, Date.now()); if (stateStore.value.life.hunger > 2) stateStore.value.life.hunger = 2 } } catch {}
         if (pushInbox(qqInbox, item, Date.now())) {
           // 从收件箱里拿掉（QQ 通道自己回，不再让编程会话看到）
           qqInbox.items = (qqInbox.items ?? []).filter((x) => x.messageId !== item.messageId)
