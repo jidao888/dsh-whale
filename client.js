@@ -613,7 +613,16 @@ window.__ModuleLoader__.load({
     function TextField(props) {
       const [draft, setDraft] = React.useState(props.value ?? '')
       const [focused, setFocused] = React.useState(false)
+      const commitRef = React.useRef(props.onCommit)
+      commitRef.current = props.onCommit
       React.useEffect(() => { if (!focused) setDraft(props.value ?? '') }, [props.value, focused])
+      // 停手 700ms 自动存一次（不整页 reload，草稿不会被冲掉）——打完字直接切页/关页也不会丢
+      React.useEffect(() => {
+        if (!focused) return undefined
+        if (draft === (props.value ?? '')) return undefined
+        const timer = setTimeout(() => { const fn = commitRef.current; if (fn) fn(draft) }, 700)
+        return () => clearTimeout(timer)
+      }, [draft, focused])
       const commit = () => {
         if (draft !== (props.value ?? '')) props.onCommit(draft)
       }
