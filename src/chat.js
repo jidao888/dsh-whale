@@ -1,12 +1,11 @@
 /**
- * 聊天平台接入层：微信 / QQ。
+ * 聊天平台接入层：QQ（OneBot 11 协议，见 src/onebot.js）。微信已取消。
  *
  * 为什么是「适配器」而不是「写死一套动作」：
- * - 本机没装微信/QQ，也连不上它们的服务，这里能交付的只有接口与语义。
- * - 各平台网页版 DOM 每年都在变，把差异收进 CHAT_PLATFORMS 表 + Adapter 子类，
- *   用户登录后照着实测结果改选择器即可，不用动动作逻辑。
- * - 桌面端（WeChat.exe / QQ.exe）根本不是网页，CDP 接不进去。这里只留 web 通道，
- *   桌面端由使用者自行提供 UI 自动化桥（Windows UIA 之类）后替换 page 适配层。
+ * - 各端的连接方式不同（网页版 DOM / 协议端 HTTP），统一收进 CHAT_PLATFORMS + 适配器；
+ * - QQ 现在走 OneBot 11：由 NapCat / LLOneBot / Lagrange 等协议端把 QQ 能力暴露成
+ *   HTTP API（get_login_info / send_private_msg …），插件只调这些 API；
+ * - 网页版选择器只留给历史参考，不再作为 QQ 的主路径。
  *
  * 设计原则（与 shortvideo.js 一致）：
  * 1. 所有动作返回结构化结果 { ok, ... }，失败时带 error 说真实原因。
@@ -17,6 +16,7 @@
  */
 
 import { delay } from './browser.js'
+import { createOneBotAdapter } from './onebot.js'
 
 /**
  * 平台表：每个平台的选择器与入口地址。改版后只动这里。
@@ -29,83 +29,19 @@ import { delay } from './browser.js'
  * 候选值，登录后必须用 probeSelectors() 校准。selectorStatus 就是用来提醒这件事的。
  */
 export const CHAT_PLATFORMS = {
-  wechat: {
-    label: '微信',
-    // 网页版。注意：微信网页版对多数账号已关闭登录入口，能否扫码取决于账号灰度。
-    kind: 'web',
-    webUrl: 'https://wx.qq.com/',
-    // 桌面端（WeChat.exe）不是网页，无法通过 CDP 连接。留空表示未接入。
-    desktopEntry: '',
-    selectorStatus: 'unverified',
-    selectors: {
-      // 输入区：老版网页微信是 contenteditable 的 #editArea。
-      input: '#editArea, div[contenteditable="true"], textarea[placeholder*="输入"]',
-      // 发送按钮：老版是 a.btn_send，新版结构未知，故并列给一个按文本兜底的入口。
-      sendButton: 'a.btn_send, button[class*="send"]',
-      sendButtonText: '发送',
-      // 语音：网页版微信默认不提供「按住说话」，这里保留选择器位，未实测。
-      voiceButton: '',
-      // 表情：老版是 .btn_emoji。
-      stickerButton: '.btn_emoji, [class*="emoji"]',
-      stickerItem: '[class*="emoji"] img, .emotion img, [data-emoji]',
-      stickerPanel: '.emoji_panel, [class*="emoji-panel"]',
-      // 消息列表：老版聊天区是 .chat_bd。
-      messageList: '.chat_bd .message, .message_list .message, [class*="message-item"]',
-      messageText: '.js_message_plain, [class*="message-text"], .content',
-      messageSender: '.title_name, [class*="nickname"]',
-      messageTime: '.message_sys .time, .time, [class*="time"]',
-      messageInputState: '.chat_list, .chatList, .chat_bd',
-      // 引用回复按钮：网页版微信基本没有，留空则 replyLast 退化为 @发送者。
-      replyButton: '',
-      // 通话入口：网页版没有，必须由子类覆盖 startVoiceCall。
-      voiceCallButton: '',
-      videoCallButton: '',
-      // 朋友圈：网页版微信从来没有「发布朋友圈」入口（朋友圈只能在手机/桌面客户端里发）。
-      // 四项全留空，postMoments 会如实返回「该平台未提供朋友圈发布入口」。
-      // 想支持得靠桌面端 UI 自动化桥（Windows UIA），不是改选择器能解决的。
-      momentsEntry: '',
-      momentsInput: '',
-      momentsSubmit: '',
-      momentsList: '',
-      // 可选：图文发布时的图片选择控件。留空 = 不支持随文发图，postMoments 会如实拒绝。
-      momentsImageInput: '',
-    },
-  },
   qq: {
-    label: 'QQ',
-    // web2.qq.com 是历史网页版入口；im.qq.com 是下载页，不是网页客户端。
-    kind: 'web',
-    webUrl: 'https://web2.qq.com/',
-    desktopEntry: '',
-    selectorStatus: 'unverified',
-    selectors: {
-      // 网页 QQ 输入区历史上是 #chat_input / .chat-input，具体以实测为准。
-      input: '#chat_input, .chat-input, div[contenteditable="true"], textarea[placeholder*="输入"]',
-      sendButton: '.chat-btn-send, button[class*="send"]',
-      sendButtonText: '发送',
-      // 网页 QQ 曾支持按住说话；2026 年结构未知，置空待校准。
-      voiceButton: '',
-      stickerButton: '[class*="face"], [class*="emoji"]',
-      stickerItem: '[class*="face"] img, .face img, [data-emoji]',
-      stickerPanel: '.face-panel, [class*="face-panel"]',
-      messageList: '.chat-message, [class*="message-item"], li[class*="msg"]',
-      messageText: '.msg-content, [class*="message-text"], .content',
-      messageSender: '.msg-name, [class*="nickname"]',
-      messageTime: '.msg-time, .time, [class*="time"]',
-      messageInputState: '.chat-list, .chatList, [class*="chat-main"]',
-      // 网页 QQ 右键菜单里有「回复」，但依赖上下文菜单，DOM 未实测，先留空。
-      replyButton: '',
-      voiceCallButton: '',
-      videoCallButton: '',
-      // QQ 空间：网页版（qzone.qq.com）确实有说说发布，但需要单独导航到空间站，
-      // 不是 web2.qq.com 聊天页的一部分。2026 年结构未实测，四项留空待校准。
-      momentsEntry: '',
-      momentsInput: '',
-      momentsSubmit: '',
-      momentsList: '',
-      // 可选：图文发布时的图片选择控件。留空 = 不支持随文发图，postMoments 会如实拒绝。
-      momentsImageInput: '',
+    label: 'QQ（OneBot 11）',
+    // 不靠网页版/UI 自动化：走 OneBot 11 协议的 HTTP 端（NapCat / LLOneBot / Lagrange 等协议端暴露）。
+    // 常见部署：本机跑 NapCat（NTQQ 插件）或 LLOneBot；在它们的设置里开 HTTP 服务器（默认 http://127.0.0.1:3000），
+    // 再在插件这里填 baseURL / accessToken / 主人 QQ 号。
+    kind: 'onebot',
+    selectorStatus: 'onebot-http',
+    onebot: {
+      baseURL: 'http://127.0.0.1:3000',
+      accessToken: '',
+      ownerId: '',
     },
+    selectors: {},
   },
 }
 
@@ -910,16 +846,10 @@ export class ChatAdapter {
   }
 }
 
-/** 微信适配器：只填微信自己的选择器，动作逻辑全部继承。 */
-export class WeChatAdapter extends ChatAdapter {
-  static platformKey = 'wechat'
-
-  constructor(page, opts = {}) {
-    super(page, 'wechat', opts)
-  }
-}
-
-/** QQ 适配器。网页 QQ 的结构未实测，选择器为候选值。 */
+/**
+ * QQ 适配器（网页通道保留未用，真正接入走 OneBot：见 src/onebot.js）。
+ * 这里保留类只为兼容旧的 import；实际 createAdapter 会把 OneBot 协议端接进来。
+ */
 export class QQAdapter extends ChatAdapter {
   static platformKey = 'qq'
 
@@ -930,46 +860,48 @@ export class QQAdapter extends ChatAdapter {
 
 /**
  * 工厂：按平台键造适配器。
+ * QQ 走 OneBot 11（不依赖浏览器）；微信已取消。
  * 未知平台直接抛错并列出可选值——静默返回 null 只会让调用方更困惑。
  */
 export function createAdapter(page, platformKey, opts = {}) {
   const key = String(platformKey ?? '').trim()
-  if (key === 'wechat') return new WeChatAdapter(page, opts)
-  if (key === 'qq') return new QQAdapter(page, opts)
+  if (key === 'qq') {
+    // 传入 onebot 配置就造 OneBot 适配器（无需 page）
+    if (opts && opts.onebot) return createOneBotAdapter({ ...opts.onebot, log: opts.log })
+    return new QQAdapter(page, opts)
+  }
   throw new Error(
     `未知聊天平台: ${key || '(空)'}，可选 ${Object.keys(CHAT_PLATFORMS).join(' / ')}`,
   )
 }
 
 /**
- * 打开网页版并返回适配器。
- * 只负责导航和登录态初查；不做任何发送动作，也不会替你点任何按钮。
+ * 打开聊天适配器并做登录态初查。
+ * QQ 现在走 OneBot 11：不再打开网页，只探协议端（get_login_info）。
  */
-export async function openChat(bridge, platformKey, { log } = {}) {
+export async function openChat(bridge, platformKey, { log, onebot } = {}) {
   const key = String(platformKey ?? '').trim()
   const spec = CHAT_PLATFORMS[key]
   if (!spec) {
     throw new Error(`未知聊天平台: ${key || '(空)'}，可选 ${Object.keys(CHAT_PLATFORMS).join(' / ')}`)
   }
-  if (spec.kind === 'desktop' || !spec.webUrl) {
-    throw new Error(
-      `平台 ${spec.label} 是桌面端客户端，不是网页，CDP 无法接入；` +
-      '需用户自行提供 UI 自动化桥（如 Windows UIA）后再接',
-    )
+  if (spec.kind === 'onebot') {
+    const conf = { ...(spec.onebot ?? {}), ...(onebot ?? {}) }
+    const adapter = createOneBotAdapter({ ...conf, log })
+    const login = await adapter.checkLogin()
+    return { adapter, login, platform: key, url: conf.baseURL, selectorStatus: spec.selectorStatus }
   }
-  const logger = log ?? (() => {})
-  logger(`打开 ${spec.label} 网页版: ${spec.webUrl}`)
-  const page = await bridge.open(spec.webUrl, `chat:${key}`)
-  const adapter = createAdapter(page, key, { log: logger })
-  await adapter.page.waitFor('document.readyState === "complete"', { timeoutMs: 15000 }).catch(() => {})
-  const login = await adapter.checkLogin()
-  return { adapter, login, platform: key, url: spec.webUrl, selectorStatus: spec.selectorStatus }
+  throw new Error(`平台 ${spec.label} 当前不支持`)
 }
 
-/** 供文档/上层展示用的能力矩阵（平台 × 能力），基于选择器配置计算。 */
+/** 供文档/上层展示用的能力矩阵（平台 × 能力）。 */
 export function capabilityMatrix() {
   return Object.keys(CHAT_PLATFORMS).map((key) => {
     const spec = CHAT_PLATFORMS[key]
+    if (spec.kind === 'onebot') {
+      const a = createOneBotAdapter(spec.onebot ?? {})
+      return a.capabilities()
+    }
     const sel = spec.selectors ?? {}
     return {
       platform: key,

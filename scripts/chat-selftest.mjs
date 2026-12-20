@@ -1,7 +1,7 @@
 /**
  * 聊天平台适配层自测（不需要真账号、不需要浏览器）。
  *
- * 本机没有微信/QQ 客户端，所以聊天模块的成功路径无法实测。
+ * 微信已取消；QQ 走 OneBot 11（NapCat/LLOneBot/Lagrange 等协议端）。
  * 这份自测守住的是它的**失败诚实性**：
  *   - 未登录 / 探测失败时，不许返回 loggedIn:true 或假 ok:true
  *   - 没配选择器时，各能力如实报「不支持」而不是假装发出去
@@ -35,7 +35,7 @@ function fakePage(evalImpl) {
 console.log('=== 1. 能力矩阵如实反映选择器 ===')
 {
   const matrix = capabilityMatrix()
-  check('矩阵含 wechat 与 qq', matrix.some((m) => m.platform === 'wechat') && matrix.some((m) => m.platform === 'qq'))
+  check('矩阵只剩 QQ（OneBot）', matrix.some((m) => m.platform === 'qq') && !matrix.some((m) => m.platform === 'wechat'))
   for (const row of matrix) {
     // 网页版没有语音通话/朋友圈 → 必须标 false
     if (row.voiceCall === true || row.videoCall === true || row.moments === true) {
@@ -51,7 +51,7 @@ console.log('=== 1. 能力矩阵如实反映选择器 ===')
 console.log('')
 console.log('=== 2. 未配置的能力必须如实报错（不是假成功）===')
 {
-  const adapter = createAdapter(fakePage(), 'wechat', {})
+  const adapter = createAdapter(fakePage(), 'qq', {})
   const moments = await adapter.postMoments({ text: '测试' })
   check('postMoments 如实报不支持', moments.ok === false && /未提供社交圈/.test(moments.error || ''), JSON.stringify(moments).slice(0, 120))
   const vc = await adapter.startVoiceCall()
@@ -63,22 +63,22 @@ console.log('=== 2. 未配置的能力必须如实报错（不是假成功）===
 console.log('')
 console.log('=== 3. 登录态探测：探测失败不许报 ok:true ===')
 {
-  const broken = createAdapter(fakePage(async () => false), 'wechat', {})
+  const broken = createAdapter(fakePage(async () => false), 'qq', {})
   const r = await broken.checkLogin()
   check('探测没返回对象时 ok=false', r.ok === false, `ok=${r.ok}`)
   check('探测没返回对象时 loggedIn=false', r.loggedIn === false, `loggedIn=${r.loggedIn}`)
   check('探测失败带原因', typeof r.hint === 'string' && r.hint.length > 0, r.hint)
 
-  const blank = createAdapter(fakePage(async () => ({ needLogin: false, ready: false, input: false, href: 'https://x/' })), 'wechat', {})
+  const blank = createAdapter(fakePage(async () => ({ needLogin: false, ready: false, input: false, href: 'https://x/' })), 'qq', {})
   const b = await blank.checkLogin()
   check('页面上没输入框时 loggedIn=false', b.loggedIn === false, JSON.stringify(b).slice(0, 120))
   check('未登录时给出提示', typeof b.hint === 'string' && b.hint.length > 0)
 
-  const wall = createAdapter(fakePage(async () => ({ needLogin: true, ready: false, input: false, href: 'https://x/' })), 'wechat', {})
+  const wall = createAdapter(fakePage(async () => ({ needLogin: true, ready: false, input: false, href: 'https://x/' })), 'qq', {})
   const w = await wall.checkLogin()
   check('登录墙时 loggedIn=false', w.loggedIn === false)
 
-  const authed = createAdapter(fakePage(async () => ({ needLogin: false, ready: true, input: true, href: 'https://x/' })), 'wechat', {})
+  const authed = createAdapter(fakePage(async () => ({ needLogin: false, ready: true, input: true, href: 'https://x/' })), 'qq', {})
   const a = await authed.checkLogin()
   check('有输入框且无登录提示 → loggedIn=true', a.loggedIn === true, JSON.stringify(a).slice(0, 120))
   check('已登录时 hint 为空', (a.hint || '') === '')
@@ -87,7 +87,7 @@ console.log('=== 3. 登录态探测：探测失败不许报 ok:true ===')
 console.log('')
 console.log('=== 4. 需要登录的写操作：未登录时不许假装发出 ===')
 {
-  const adapter = createAdapter(fakePage(), 'wechat', {})
+  const adapter = createAdapter(fakePage(), 'qq', {})
   // sendText 在找不到输入框时必须失败
   const sent = await adapter.sendText('你好')
   check('找不到输入框时 sendText 不报成功', sent.ok === false, JSON.stringify(sent).slice(0, 140))
@@ -95,8 +95,8 @@ console.log('=== 4. 需要登录的写操作：未登录时不许假装发出 ==
 
 console.log('')
 console.log('=== 5. 平台清单 ===')
-check('CHAT_PLATFORMS 有 wechat 和 qq', Boolean(CHAT_PLATFORMS.wechat) && Boolean(CHAT_PLATFORMS.qq))
-for (const key of ['wechat', 'qq']) {
+check('CHAT_PLATFORMS 只有 qq（微信已取消）', !CHAT_PLATFORMS.wechat && Boolean(CHAT_PLATFORMS.qq))
+for (const key of ['qq']) {
   const spec = CHAT_PLATFORMS[key]
   check(`${key} 标明 selectorStatus`, typeof spec.selectorStatus === 'string')
 }

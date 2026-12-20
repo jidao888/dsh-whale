@@ -32,6 +32,7 @@ const order = [
   'stimulus-selftest.mjs',
   'influence-selftest.mjs',
   'security-selftest.mjs',
+  'onebot-selftest.mjs',
   'chat-selftest.mjs',
   'sv-selftest.mjs',
   'video-selftest.mjs',

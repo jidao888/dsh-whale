@@ -11,6 +11,21 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.18.0] — 2026-12-20
+
+### QQ 接入改走 OneBot 11；微信功能移除
+
+- 用户指示：微信的功能取消；QQ 去学别人怎么做的（开源主流：NapCat / LLOneBot / Lagrange 都是 OneBot 11 协议端）
+- 新增 `src/onebot.js`：OneBotAdapter（`get_login_info` 看登录、`send_private_msg` 发私聊、`send_group_msg` 发群、`get_friend_list` 找人、`seekOwner`）；带 Bearer token、超时、失败如实报错、message_id 核对
+- `src/chat.js`：移除 wechat 平台与 WeChatAdapter；QQ 平台改为 `kind:'onebot'`（baseURL / accessToken / ownerId）；`openChat` 不再开网页，只探协议端
+- `index.js`：chat.defaultPlatform → 'qq'；默认 `chat.onebot = { baseURL:'http://127.0.0.1:3000', accessToken:'', ownerId:'' }`；getChatSession 把 onebot 配置传进去
+- 新增 `scripts/onebot-selftest.mjs`（18 项，假 fetch 驱动）；chat-selftest 改测 QQ 网页类的失败诚实性（22 项）；全套 **21 个自测**通过
+- 注意：本机 QQ 是桌面端（E:\QQ.exe），没有 OneBot 协议端在跑 → 需要在 NapCat/LLOneBot 里开 HTTP 服务后，把 baseURL/ownerId 填进设置才真能发
+
+### 研究：抖音「18 层永久记忆架构」（星幻Annie）
+
+- 新增 `docs/research-18层记忆架构.md`：18 层全表（地基 12 层 + 升级 6 层）、升级对照、作者描述原文摘要、与我们插件的差距清单
+- 原始材料归档：`docs/research-18层-ocr.txt` + `docs/research-18层-frames/`（21 张逐时间点截帧）
 ## [0.17.0] — 2026-12-20
 
 ### 修复：开了自主却没反应（深夜被吞 + 主动开口发不出去）

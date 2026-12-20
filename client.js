@@ -118,7 +118,7 @@ window.__ModuleLoader__.load({
       svOutDirPlaceholder: '留空则用数据目录下的 videos/',
       svLog: '操作结果',
       tabChat: '聊天',
-      chatHint: '聊天平台接入：本机需先装好微信/QQ 网页版并登录。选择器未经实机校准，未适配的动作会如实报错。桌面客户端不是网页，CDP 接不进去。',
+      chatHint: '聊天平台接入：QQ 走 OneBot 11（NapCat / LLOneBot / Lagrange 等协议端）。在设置里填 HTTP 地址、access token 和主人 QQ 号即可。微信已取消。',
       chatOpen: '打开网页版',
       chatLogin: '检查登录',
       chatRead: '读消息',
@@ -1409,7 +1409,7 @@ window.__ModuleLoader__.load({
         if (tab === 'chat') {
           const chat = settings.chat || {}
           const chatState = state.chat || {}
-          const platforms = (chatState.platforms || ['wechat', 'qq'])
+          const platforms = (chatState.platforms || ['qq'])
           const caps = chatState.capabilities || []
           const simple = [
             ['open', t('chatOpen')],
@@ -1429,7 +1429,7 @@ window.__ModuleLoader__.load({
               h('label', { style: C.label }, t('svPlatform')),
               h('select', {
                 style: { ...C.input, flex: '0 0 140px' },
-                value: chat.defaultPlatform || 'wechat',
+                value: chat.defaultPlatform || 'qq',
                 onChange: (event) => saveSettings({ chat: { defaultPlatform: event.target.value } }),
               }, platforms.map((key) => h('option', { key, value: key }, key))),
             ),
@@ -1465,7 +1465,7 @@ window.__ModuleLoader__.load({
                 onClick: () => run(async () => {
                   const data = await call(`/chat/${action}`, {
                     method: 'POST',
-                    body: JSON.stringify({ platform: chat.defaultPlatform || 'wechat', count: 20 }),
+                    body: JSON.stringify({ platform: chat.defaultPlatform || 'qq', count: 20 }),
                   })
                   setChatResult(JSON.stringify(data, null, 2))
                 }),
@@ -1485,7 +1485,7 @@ window.__ModuleLoader__.load({
                 onClick: () => run(async () => {
                   const data = await call('/chat/send', {
                     method: 'POST',
-                    body: JSON.stringify({ platform: chat.defaultPlatform || 'wechat', text: chatText }),
+                    body: JSON.stringify({ platform: chat.defaultPlatform || 'qq', text: chatText }),
                   })
                   setChatResult(JSON.stringify(data, null, 2))
                 }),
@@ -1495,7 +1495,7 @@ window.__ModuleLoader__.load({
                 onClick: () => run(async () => {
                   const data = await call('/chat/reply', {
                     method: 'POST',
-                    body: JSON.stringify({ platform: chat.defaultPlatform || 'wechat', text: chatText }),
+                    body: JSON.stringify({ platform: chat.defaultPlatform || 'qq', text: chatText }),
                   })
                   setChatResult(JSON.stringify(data, null, 2))
                 }),
@@ -1505,7 +1505,7 @@ window.__ModuleLoader__.load({
                 onClick: () => run(async () => {
                   const data = await call('/chat/voice', {
                     method: 'POST',
-                    body: JSON.stringify({ platform: chat.defaultPlatform || 'wechat', seconds: 2 }),
+                    body: JSON.stringify({ platform: chat.defaultPlatform || 'qq', seconds: 2 }),
                   })
                   setChatResult(JSON.stringify(data, null, 2))
                 }),
@@ -1515,7 +1515,7 @@ window.__ModuleLoader__.load({
                 onClick: () => run(async () => {
                   const data = await call('/chat/sticker', {
                     method: 'POST',
-                    body: JSON.stringify({ platform: chat.defaultPlatform || 'wechat', name: chatText }),
+                    body: JSON.stringify({ platform: chat.defaultPlatform || 'qq', name: chatText }),
                   })
                   setChatResult(JSON.stringify(data, null, 2))
                 }),
@@ -1525,7 +1525,7 @@ window.__ModuleLoader__.load({
                 onClick: () => run(async () => {
                   const data = await call('/chat/seek', {
                     method: 'POST',
-                    body: JSON.stringify({ platform: chat.defaultPlatform || 'wechat', text: chatText }),
+                    body: JSON.stringify({ platform: chat.defaultPlatform || 'qq', text: chatText }),
                   })
                   setChatResult(JSON.stringify(data, null, 2))
                 }),
@@ -1535,7 +1535,7 @@ window.__ModuleLoader__.load({
                 onClick: () => run(async () => {
                   const data = await call('/chat/moments', {
                     method: 'POST',
-                    body: JSON.stringify({ platform: chat.defaultPlatform || 'wechat', text: chatText }),
+                    body: JSON.stringify({ platform: chat.defaultPlatform || 'qq', text: chatText }),
                   })
                   setChatResult(JSON.stringify(data, null, 2))
                 }),

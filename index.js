@@ -117,12 +117,15 @@ const DEFAULT_SETTINGS = {
   },
   chat: {
     enabled: false,
-    defaultPlatform: 'wechat',
+    // QQ 走 OneBot 11（NapCat / LLOneBot / Lagrange 等协议端暴露的 HTTP）；微信已取消。
+    defaultPlatform: 'qq',
     allowVoice: false,
     allowSticker: false,
     allowCall: false,
     seekOwner: false,
     ownerOnlineWindowMinutes: 5,
+    // OneBot HTTP 端（默认本机 3000）。accessToken 对应协议端设置的 access token。
+    onebot: { baseURL: 'http://127.0.0.1:3000', accessToken: '', ownerId: '' },
   },
 }
 
@@ -358,15 +361,16 @@ export function apply(ctx, pluginConfig) {
 
   const getChatSession = async (platformKey) => {
     if (!settings().chat.enabled) throw new Error('聊天模块未启用，请先在设置里打开')
-    const key = String(platformKey ?? settings().chat.defaultPlatform ?? 'wechat')
+    const key = String(platformKey ?? settings().chat.defaultPlatform ?? 'qq')
     if (!CHAT_PLATFORMS[key]) {
       throw new Error(`未知聊天平台: ${key}，可选 ${Object.keys(CHAT_PLATFORMS).join(' / ')}`)
     }
     const cached = chatSessions.get(key)
     if (cached) return cached
-    const opened = await openChat(getBridge(), key, { log })
+    // QQ 走 OneBot：每次新开会话时把最新的 baseURL/accessToken/ownerId 传进去
+    const opened = await openChat(getBridge(), key, { log, onebot: settings().chat.onebot })
     chatSessions.set(key, opened)
-    log(`whale: 聊天会话已打开 ${key}`)
+    log(`whale: 聊天会话已打开 ${key}（${opened.selectorStatus ?? ''}）`)
     return opened
   }
 
@@ -1587,7 +1591,7 @@ export function apply(ctx, pluginConfig) {
 
   registerTool({
     name: 'whale_chat',
-    description: '接入聊天平台（网页版微信/QQ）：发文字、发涂音、发表情、读消息、回复、主动找主人。本机未安装微信/QQ 时无法实测，适配器选择器需登录后校准，未适配的动作会如实报错而不是假装成功。',
+    description: '接入 QQ（OneBot 11 协议端，如 NapCat / LLOneBot / Lagrange）：发私聊文字、发群消息、看登录态、主动找主人。需要在设置里填 OneBot 的 HTTP 地址与主人 QQ 号。',
     parameters: {
       type: 'object',
       properties: {
@@ -1596,7 +1600,7 @@ export function apply(ctx, pluginConfig) {
           enum: ['platforms', 'capabilities', 'open', 'send', 'voice', 'sticker', 'read', 'reply', 'seek', 'moments', 'login'],
           description: 'platforms/capabilities 查看支持情况；open 打开网页版；send 发文字；voice 发语音；sticker 发表情；read 读消息；reply 回复最后一条；seek 主动找主人；moments 发社交圈',
         },
-        platform: { type: 'string', description: 'wechat / qq' },
+        platform: { type: 'string', description: 'qq（OneBot 11）' },
         text: { type: 'string', description: 'send / reply / seek 的正文' },
         name: { type: 'string', description: 'sticker 的表情名' },
         seconds: { type: 'number', description: 'voice 录制秒数' },
@@ -2411,7 +2415,7 @@ export function apply(ctx, pluginConfig) {
         })
         return
       }
-      // 2) 没有活跃 agent → 自己发到已登录的聊天平台（QQ/微信）
+      // 2) 没有活跃 agent → 自己发到已登录的聊天平台（QQ，走 OneBot）
       //    深夜/休息（安静时段）不打扰；主动联系协调门禁照常生效。
       if (s.rhythm?.enabled !== false && isQuietHour(Date.now())) {
         recordAct({ how: 'chat', ok: false, skipped: 'quiet-hour' })
@@ -2425,7 +2429,7 @@ export function apply(ctx, pluginConfig) {
           return
         }
       }
-      const platform = String(s.chat?.defaultPlatform ?? 'wechat')
+      const platform = String(s.chat?.defaultPlatform ?? 'qq')
       if (!s.chat?.enabled) {
         recordAct({ how: 'chat', ok: false, skipped: 'chat-disabled' })
         return
