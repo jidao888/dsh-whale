@@ -1636,7 +1636,9 @@ export function apply(ctx, pluginConfig) {
         const u = stateStore.value.upgrades ?? createUpgrades()
         const everyMs = Math.max(1, Number(settings().upgrade?.checkEveryHours ?? 6)) * 3600 * 1000
         const lastCheck = Number(u.upstream?.at) || 0
-        if (Date.now() - lastCheck >= everyMs && !u._pulling) {
+        // 上次检查失败（没找到 git / 网络错）→ 10 分钟后再试，别等 6 小时
+        const retryMs = u.upstream && u.upstream.ok === false ? 10 * 60 * 1000 : everyMs
+        if (Date.now() - lastCheck >= retryMs && !u._pulling) {
           u._pulling = true
           stateStore.value.upgrades = u
           Promise.resolve().then(async () => {
