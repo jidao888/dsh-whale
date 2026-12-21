@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.27.2] — 2026-12-21（夜）
+
+查「QQ 让主人去登、网页打不开」「短视频说我没启用」两件事时顺手修的：
+
+- **把睡觉误报成「自主节拍卡死」**：`autonomy-runs` 探针只看 `lastRunAt` 距今超 180 分钟就开单；可 `autonomyTick` 第一行就是「睡着就 return」，她 18:56 睡着后 22:10 被开了张假单。现在 `life.asleep === true` 时算达标（证据写「正在睡觉，暂停正常」）。+1 自测。
+- **短视频没说没启用**：state 里 `shortvideo.enabled=true`、`commentReply=true`、`publishEnabled=true`、`makeEnabled=true`、`shareEnabled=true`；默认关闭的 `dmEnabled` 才是 false。之前回你的「短视频模块未启用」是贴了历史报错文案，不代表现状，这里更正。
+- **抖音**：`whale_sv login` 实测 `loggedIn:true`（cookie sessionid/sid_tt 在），`open` 能读到推荐页第一条视频标题/作者 → 短视频功能是通的（写操作没验）。
+- **QQ**：NapCat WebUI **不是打不开**——6099 在本机/局域网都回 200（127.0.0.1 与 http://192.168.3.39:6099/webui 都通）；它要 `/webui/?token=…`（直接 /webui 会 302）。W21 真因：WebUI 的 `QQLogin/CheckLoginStatus` 当时报 isLogin:true，而 OneBot `send_private_msg` 回 1006514 身份验证失败 → 登录态不一致。已通过 WebUI API 的 `RestartNapCat` 重启 QQ，重启后 `CheckLoginStatus` 如实显示 waiting_qrcode；试了 `SetQuickLogin` → 「你的用户身份已失效，请重新登录」，**快速登录走不通，只能扫码**。已把当前二维码存到工作区 `qq-login-qr.png`（扫它就行，不用开网页）。
 ## [0.27.1] — 2026-12-21（晚上）
 
 用户：「设置页里一堆东西点了没反应，思维树也不知作用」「非得我发现了才弄？」
