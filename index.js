@@ -1022,7 +1022,9 @@ export function apply(ctx, pluginConfig) {
     const nodeExe = process.execPath
     // 用异步 execFile，别在 HTTP 处理里同步阻塞整个宿主（拉代码 + 跑 32 套自测要几十秒）
     const run = (cmd, args, opts) => new Promise((resolve, reject) => {
-      execFile(cmd, args, { encoding: 'utf8', timeout: 300000, maxBuffer: 8 * 1024 * 1024, ...(opts || {}) }, (error, stdout, stderr) => {
+      // 把 'git' 换成找到的那个 git 可执行文件（否则还是 ENOENT）
+      const realCmd = cmd === 'git' ? git : cmd
+      execFile(realCmd, args, { encoding: 'utf8', timeout: 300000, maxBuffer: 8 * 1024 * 1024, ...(opts || {}) }, (error, stdout, stderr) => {
         if (error) { const e = new Error(String(stderr || error.message || error).slice(-300)); e.code = error.code; reject(e); return }
         resolve(String(stdout ?? ''))
       })
