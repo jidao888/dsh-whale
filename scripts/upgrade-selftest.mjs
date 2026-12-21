@@ -65,6 +65,7 @@ console.log('=== 2. 达标了自动划掉（不用人提醒） ===')
   check('有成功 send-failed=0 → 达标', m.REQUIREMENTS.find((x) => x.id === 'reach-owner').probe({ failures: { counts: {} }, qqStatus: { ok: true } }).met === true)
   check('没发成功过 → 不达标', m.REQUIREMENTS.find((x) => x.id === 'reach-owner').probe({ failures: { counts: {} }, qqStatus: { ok: false } }).met === false)
   check('自主节拍 200 分钟没动 → 不达标', m.REQUIREMENTS.find((x) => x.id === 'autonomy-runs').probe({ autonomy: { lastRunAt: 1000 } }, 1000 + 200 * 60000).met === false)
+  check('睡觉时停掉不算卡死（假警报）', m.REQUIREMENTS.find((x) => x.id === 'autonomy-runs').probe({ autonomy: { lastRunAt: 1000 }, life: { asleep: true, sleepSince: 2000 } }, 1000 + 240 * 60000).met === true)
 }
 
 console.log('')

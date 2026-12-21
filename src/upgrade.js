@@ -74,7 +74,15 @@ export const REQUIREMENTS = [
       const last = Number(st.autonomy?.lastRunAt) || 0
       if (!last) return { met: false, evidence: '从没跑过自主节拍' }
       const ageMin = Math.round((now - last) / 60000)
-      if (ageMin > 180) return { met: false, evidence: `自主节拍 ${ageMin} 分钟没动了` }
+      // 她在睡觉时自主节拍本来就停（autonomyTick 第一行就 return）——别把正常睡觉当成「卡死」
+      if (st.life && st.life.asleep === true) {
+        const since = Number(st.life.sleepSince) || 0
+        const sleepMin = since ? Math.max(0, Math.round((now - since) / 60000)) : 0
+        if (ageMin <= 180 || (since && now - last < (now - since) + 180 * 60000)) {
+          return { met: true, evidence: `正在睡觉（已睡 ${Math.floor(sleepMin / 60)} 小时 ${sleepMin % 60} 分），自主节拍暂停是正常的；上次在 ${ageMin} 分钟前` }
+        }
+      }
+      if (ageMin > 180) return { met: false, evidence: `自主节拍 ${ageMin} 分钟没动了（醒着）` }
       return { met: true, evidence: `最近一次自主节拍在 ${ageMin} 分钟前` }
     },
     next: '检查 autonomyTimer 是否被 enabled/think/睡着挡掉，或模型调用一直在失败',
