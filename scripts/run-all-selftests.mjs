@@ -39,6 +39,7 @@ const order = [
   'reliability-selftest.mjs',
   'agency-selftest.mjs',
   'research-selftest.mjs',
+  'upgrade-selftest.mjs',
   'inner-selftest.mjs',
   'human-selftest.mjs',
   'qqchat-selftest.mjs',

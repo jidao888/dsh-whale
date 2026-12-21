@@ -187,6 +187,16 @@ window.__ModuleLoader__.load({
       failureTitle: '失败账本 / 兜底',
       quietTitle: '为什么上次没开口',
       heartbeatTitle: '心跳',
+    upgradeTitle: '自主升级（自己检查哪里没达标 · 自己修 · 自己能拉新版本）',
+    upgradeNone: '暂时没发现不达标的地方',
+    upgradeResolved: '已达标',
+    upgradeNext: '怎么补',
+    upgradeCheck: '立刻自查',
+    upgradePull: '拉新版本（跑自测，失败回退）',
+    upgradeUpstream: '上游版本',
+    upgradeSame: '已是最新',
+    upgradeBehind: '上游有新版',
+    upgradeNoGit: '没找到 git 或上游',
       voicePass: '放行',
       voiceBlock: '拦下',
       statusOpen: '开着',
@@ -406,6 +416,16 @@ window.__ModuleLoader__.load({
       failureTitle: 'Failure ledger / safety net',
       quietTitle: 'Why she last stayed quiet',
       heartbeatTitle: 'Heartbeat',
+    upgradeTitle: 'Self-upgrade (self-check gaps · self-fix · pull new version)',
+    upgradeNone: 'Nothing below par found',
+    upgradeResolved: 'Resolved',
+    upgradeNext: 'What to do',
+    upgradeCheck: 'Check now',
+    upgradePull: 'Pull new version (runs tests, rolls back on fail)',
+    upgradeUpstream: 'Upstream',
+    upgradeSame: 'up to date',
+    upgradeBehind: 'new version upstream',
+    upgradeNoGit: 'git or upstream unavailable',
       voicePass: 'sent',
       voiceBlock: 'blocked',
       statusOpen: 'open',
@@ -1228,6 +1248,25 @@ window.__ModuleLoader__.load({
                 ...(fails.last || []).slice(-4).map((f, i) => h('div', { key: 'f' + i, style: line }, `${new Date(f.at).toLocaleTimeString()}  [${f.where}] ${f.reason} — ${f.detail}`)),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('heartbeatTitle')),
                 h('div', { style: line }, Object.entries(hb.beats || {}).map(([k, v]) => `${k}: ${v.agoSec}s 前`).join('   ') || t('none')),
+                (() => {
+                  const up = ag.upgrades || {}
+                  const items = up.items || []
+                  const done = up.resolved || []
+                  const upstream = up.upstream
+                  return h('div', { style: { marginTop: 12, borderTop: '1px solid rgba(255,255,255,.08)', paddingTop: 8 } },
+                    h('div', { style: { ...C.label, marginBottom: 4 } }, t('upgradeTitle')),
+                    items.length === 0
+                      ? h('div', { style: line }, t('upgradeNone'))
+                      : items.map((it, i) => h('div', { key: 'up' + i, style: line }, '● ' + it.title + '\n   证据：' + it.evidence + '\n   ' + t('upgradeNext') + '：' + (it.next || ''))),
+                    done.length > 0 ? h('div', { style: line }, t('upgradeResolved') + '：' + done.map((d) => d.title).join('；')) : null,
+                    upstream && upstream.ok ? h('div', { style: line }, t('upgradeUpstream') + '：' + String(upstream.local || '').slice(0, 8) + ' · ' + (upstream.behind ? t('upgradeBehind') : t('upgradeSame'))) : null,
+                    upstream && !upstream.ok ? h('div', { style: line }, t('upgradeNoGit') + '：' + (upstream.error || '')) : null,
+                    h('div', { style: { ...C.row, marginTop: 6 } },
+                      h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(() => call('/upgrades/check', { method: 'POST' }), '自查完成') }, t('upgradeCheck')),
+                      h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(() => call('/upgrades/pull', { method: 'POST' }), '拉取完成') }, t('upgradePull')),
+                    ),
+                  )
+                })(),
               )
             })(),
           )

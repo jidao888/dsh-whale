@@ -17,11 +17,13 @@
  */
 
 import fs from 'node:fs'
+import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 import { JsonStore, resolveDshHome, DATA_DIR_NAME } from './src/store.js'
 import { withDefaults } from './src/settings.js'
+import { createUpgrades, selfCheckUpgrade, autoFixUpgrades, pendingUpgrades, renderUpgrades, checkUpstream, pullUpstream } from './src/upgrade.js'
 import { MemoryIndex } from './src/memory.js'
 import { BrowserBridge } from './src/browser.js'
 import { PLATFORMS, openPlatform } from './src/shortvideo.js'
@@ -128,6 +130,8 @@ const DEFAULT_SETTINGS = {
   human: { enabled: true },
   // 自主的小日子：自己会睡会醒、会被喂；会自己上网查；每个真实事件记进成长
   agency: { enabled: true, bedMinutes: 1380, wakeMinutes: 420, research: true },
+  // 自主升级：自己检查哪里不达标、自己开升级单；
+  upgrade: { enabled: true, pull: true, checkEveryHours: 6 },
   // 18 层记忆架构（星幻Annie）里能落地的那几层
   eighteen: { enabled: true, rummage: true, dream: true, atlas: true },
   learning: { enabled: true, maxPerTurn: 3 },
@@ -272,6 +276,7 @@ export function apply(ctx, pluginConfig) {
     notebook: [],
     research: null,
     agenda: createAgenda(),
+    upgrades: createUpgrades(),
     failures: { events: [], counts: {} },
     heartbeat: {},
     voiceAudit: [],
@@ -292,6 +297,7 @@ export function apply(ctx, pluginConfig) {
   }
   if (!Array.isArray(stateStore.value.notebook)) stateStore.value.notebook = []
   if (!stateStore.value.agenda || !Array.isArray(stateStore.value.agenda.items)) stateStore.value.agenda = createAgenda()
+  if (!stateStore.value.upgrades || typeof stateStore.value.upgrades !== 'object') stateStore.value.upgrades = createUpgrades()
   if (!stateStore.value.failures || typeof stateStore.value.failures !== 'object') stateStore.value.failures = { events: [], counts: {} }
   if (!Array.isArray(stateStore.value.failures.events)) stateStore.value.failures.events = []
   if (!Array.isArray(stateStore.value.voiceAudit)) stateStore.value.voiceAudit = []
@@ -974,6 +980,75 @@ export function apply(ctx, pluginConfig) {
     return lines.join('\n')
   }
 
+  /** 找得到 git 就用它（DSH 的进程 PATH 里可能没有 git；候选路径从环境/数据目录推出来，不写死盘符）。 */
+  const resolveGit = () => {
+    const pf = process.env.ProgramFiles || ''
+    const cands = [
+      process.env.DSH_GIT,
+      settings().upgrade?.gitPath,
+      path.join(dataDir, '..', 'git', 'cmd', 'git.exe'),
+      pf ? path.join(pf, 'Git', 'cmd', 'git.exe') : '',
+      pf ? path.join(pf, 'Git', 'bin', 'git.exe') : '',
+    ]
+    for (const c of cands) if (c && fs.existsSync(c)) return c
+    return 'git'
+  }
+
+  /** 自主升级摘要（/state 和设置页用）。 */
+  const upgradeView = () => {
+    const u = stateStore.value.upgrades ?? createUpgrades()
+    const open = pendingUpgrades(u)
+    return {
+      enabled: settings().upgrade?.enabled !== false,
+      autoPull: settings().upgrade?.pull === true,
+      checkedAt: u.checkedAt || 0,
+      version: u.version || 0,
+      items: open.slice(-8).map((x) => ({ id: x.id, title: x.title, evidence: x.evidence, next: x.next, since: x.since || x.openedAt, attempts: x.attempts || 0 })),
+      resolved: u.items.filter((x) => x.status === 'resolved').slice(-6).map((x) => ({ id: x.id, title: x.title, resolvedAt: x.resolvedAt, why: x.resolvedWhy })),
+      history: (u.history ?? []).slice(-10),
+      upstream: u.upstream ?? null,
+      lastPull: u.lastPull ?? null,
+    }
+  }
+
+  /**
+   * 真去拉一次上游新版本（gate: settings.upgrade.pull 为 true 才允许网络+合并）。
+   * 拉完跑全套自测，失败自动回退；结果写进 state.upgrades.upstream / lastPull。
+   */
+  const runUpgradePull = async () => {
+    const u = stateStore.value.upgrades ?? createUpgrades()
+    if (settings().upgrade?.pull !== true) return { ok: true, skipped: 'pull-disabled', note: '自动拉取未开（设置 → 自主 → 自动拉取新版本）' }
+    const git = resolveGit()
+    const nodeExe = process.execPath
+    // 用异步 execFile，别在 HTTP 处理里同步阻塞整个宿主（拉代码 + 跑 32 套自测要几十秒）
+    const run = (cmd, args, opts) => new Promise((resolve, reject) => {
+      execFile(cmd, args, { encoding: 'utf8', timeout: 300000, maxBuffer: 8 * 1024 * 1024, ...(opts || {}) }, (error, stdout, stderr) => {
+        if (error) { const e = new Error(String(stderr || error.message || error).slice(-300)); e.code = error.code; reject(e); return }
+        resolve(String(stdout ?? ''))
+      })
+    })
+    try {
+      const up = await checkUpstream({ repoDir: dataDir, run, now: Date.now() })
+      u.upstream = up
+      if (!up.ok) { u.lastPull = { at: Date.now(), upgraded: false, error: up.error }; stateStore.value.upgrades = u; stateStore.schedule(); return up }
+      if (!up.behind) { u.lastPull = { at: Date.now(), upgraded: false, note: '已经是最新' }; stateStore.value.upgrades = u; stateStore.schedule(); return u.lastPull }
+      const pull = await pullUpstream({ repoDir: dataDir, run, testCmd: nodeExe, testArgs: ['scripts/run-all-selftests.mjs'] })
+      u.lastPull = { at: Date.now(), ...pull }
+      u.version = (Number(u.version) || 0) + 1
+      stateStore.value.upgrades = u
+      stateStore.schedule()
+      if (pull.upgraded) log(`whale: 自主升级：拉到新版本 ${String(pull.from).slice(0, 8)} → ${String(pull.to).slice(0, 8)}，自测通过`)
+      if (pull.rolledBack) log(`whale: 自主升级：新版本自测没过，已回退（${pull.error}）`)
+      return u.lastPull
+    } catch (error) {
+      const err = String(error?.message ?? error).slice(0, 200)
+      u.lastPull = { at: Date.now(), upgraded: false, error: err }
+      stateStore.value.upgrades = u
+      stateStore.schedule()
+      return u.lastPull
+    }
+  }
+
   /** 设置页/状态接口用的成长摘要。 */
   const growthView = () => {
     const g = stateStore.value.growth || createGrowth()
@@ -1536,6 +1611,43 @@ export function apply(ctx, pluginConfig) {
       stats: report.stats,
     }
     stateStore.schedule()
+
+    // 6.5 自主升级：对照要求自查 → 开升级单 → 白名单自愈；更新版本信息
+    try {
+      if (settings().upgrade?.enabled !== false) {
+        const prev = stateStore.value.upgrades ?? createUpgrades()
+        prev.version = (Number(prev.version) || 0) + 1
+        const check = selfCheckUpgrade(prev, stateStore.value, Date.now())
+        if (check.opened.length > 0) log(`whale: 自主升级自查 → 新发现 ${check.opened.length} 条不足：${check.opened.map((x) => x.id).join(',')}`)
+        if (check.resolved.length > 0) log(`whale: 自主升级自查 → ${check.resolved.length} 条已达标：${check.resolved.map((x) => x.id).join(',')}`)
+        const fx = autoFixUpgrades(prev, stateStore.value, Date.now())
+        for (const f of fx.fixed) log(`whale: 自主升级自动修好：${f}`)
+        check.opened.forEach((it) => { it.code = 'needsCode'; it.human = it.id === 'reach-owner' })
+        stateStore.value.upgrades = prev
+        stateStore.schedule()
+      }
+    } catch (error) { log(`whale: 自主升级自查异常（${String(error && error.message)}）`) }
+
+    // 6.6 自主升级 · 定时看上游：到点了就查一次；有新版且开了 pull → 后台拉（不阻塞维护节拍）
+    try {
+      if (settings().upgrade?.enabled !== false) {
+        const u = stateStore.value.upgrades ?? createUpgrades()
+        const everyMs = Math.max(1, Number(settings().upgrade?.checkEveryHours ?? 6)) * 3600 * 1000
+        const lastCheck = Number(u.upstream?.at) || 0
+        if (Date.now() - lastCheck >= everyMs && !u._pulling) {
+          u._pulling = true
+          stateStore.value.upgrades = u
+          Promise.resolve().then(async () => {
+            try { await runUpgradePull() } finally {
+              const uu = stateStore.value.upgrades ?? u
+              uu._pulling = false
+              stateStore.value.upgrades = uu
+              stateStore.schedule()
+            }
+          }).catch((error) => log(`whale: 自主升级·拉上游异常（${String(error && error.message)}）`))
+        }
+      }
+    } catch (error) { log(`whale: 自主升级·定时检查异常（${String(error && error.message)}）`) }
 
     // 7. 自我维护本身也是"做了事"：推动情绪、留痕。
     //    收拾干净了 → 掌控感上升；一堆警告 → 有点慌。这是真实感受，不是装饰。
@@ -2376,7 +2488,7 @@ export function apply(ctx, pluginConfig) {
           lastRunAt: stateStore.value.autonomy.lastRunAt,
           lastAct: stateStore.value.autonomy.lastAct ?? null,
           inner: stateStore.value.inner ?? null,
-          agency: { notebook: (stateStore.value.notebook ?? []).slice(-8), research: stateStore.value.research ?? null, events: growthEvents(stateStore.value.growth, 8), traits: { ...(stateStore.value.growth?.traits ?? {}) }, agenda: agendaView(stateStore.value.agenda ?? { items: [] }).slice(-6), voiceAudit: (stateStore.value.voiceAudit ?? []).slice(-6), failures: failureSummary(stateStore.value.failures), heartbeat: heartbeatSummary(stateStore.value.heartbeat), quietReason: explainQuiet(stateStore.value.failures) },
+          agency: { notebook: (stateStore.value.notebook ?? []).slice(-8), research: stateStore.value.research ?? null, events: growthEvents(stateStore.value.growth, 8), traits: { ...(stateStore.value.growth?.traits ?? {}) }, agenda: agendaView(stateStore.value.agenda ?? { items: [] }).slice(-6), voiceAudit: (stateStore.value.voiceAudit ?? []).slice(-6), failures: failureSummary(stateStore.value.failures), heartbeat: heartbeatSummary(stateStore.value.heartbeat), quietReason: explainQuiet(stateStore.value.failures), upgrades: upgradeView() },
           intents: (stateStore.value.autonomy.intents ?? []).slice(-5),
         },
         dataDir,
@@ -2423,6 +2535,30 @@ export function apply(ctx, pluginConfig) {
       let defaultModel
       try { defaultModel = ctx.agentDefaultModel.currentSelection() } catch {}
       sendJson(res, 200, { ok: true, settings: settings(), defaultModel })
+      return
+    }
+
+    if (method === 'GET' && route === '/upgrades') {
+      sendJson(res, 200, { ok: true, ...upgradeView() })
+      return
+    }
+
+    // 立刻自查一次（设置页按钮）
+    if (method === 'POST' && route === '/upgrades/check') {
+      const u = stateStore.value.upgrades ?? createUpgrades()
+      u.version = (Number(u.version) || 0) + 1
+      const check = selfCheckUpgrade(u, stateStore.value, Date.now())
+      const fx = autoFixUpgrades(u, stateStore.value, Date.now())
+      stateStore.value.upgrades = u
+      stateStore.schedule()
+      sendJson(res, 200, { ok: true, opened: check.opened.map((x) => x.title), resolved: check.resolved.map((x) => x.title), fixed: fx.fixed, ...upgradeView() })
+      return
+    }
+
+    // 真去拉上游新版本（拉完跑自测，失败回退）
+    if (method === 'POST' && route === '/upgrades/pull') {
+      const r = await runUpgradePull()
+      sendJson(res, 200, { ok: !r.error || r.upgraded === true, pull: r, ...upgradeView() })
       return
     }
 
@@ -2900,6 +3036,10 @@ export function apply(ctx, pluginConfig) {
     } catch {}
     const timeoutMs = Math.max(10, Number(settings().chat?.replyTimeoutSeconds ?? 60)) * 1000
     let prompt = buildMindPrompt(intent, memories)
+    try {
+      const upText = renderUpgrades(stateStore.value.upgrades, 3)
+      if (upText) prompt += '\n\n' + upText + '\n想想这几块怎么补：哪块你自己能动手，就记一条具体做法；要主人做的，说清要他做什么。'
+    } catch {}
     let research = null
     let agenda = pickAgenda()
 

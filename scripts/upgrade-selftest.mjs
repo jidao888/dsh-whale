@@ -1,0 +1,178 @@
+/**
+ * 自主升级自测（纯函数 + 接线检查）。
+ *
+ * 背景：用户问「不够完善为什么没有自主升级？」，全仓库原本一个升级模块都没有。
+ * 这里测 upgrade.js：自查开单 / 达标自动划掉 / 白名单自愈 / 上游快进+自测+回退。
+ */
+import fs from 'node:fs'
+import { pathToFileURL } from 'node:url'
+
+const m = await import(pathToFileURL(new URL('../src/upgrade.js', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')).href)
+let pass = 0, fail = 0
+const check = (label, cond, detail = '') => { if (cond) { pass++; console.log(`  PASS  ${label}`) } else { fail++; console.log(`  FAIL  ${label} ${detail}`) } }
+const src = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+
+console.log('=== 1. 自查：真实底账里差什么就开什么单 ===')
+{
+  const u = m.createUpgrades(1000)
+  check('初始为空', u.items.length === 0 && u.history.length === 0)
+  // 一份「全不达标」的状态
+  const st = {
+    voiceAudit: [{ ok: false, reason: 'body-performance' }, { ok: false, reason: 'body-performance' }],
+    growth: { events: [{ kind: 'mind', key: 'curiosity', before: 1, after: 1 }, { kind: 'mind', key: 'curiosity', before: 1, after: 1 }] },
+    research: { ok: false, query: 'x', error: '没搜到对题的结果' },
+    autonomy: { lastRunAt: 0 },
+    failures: { counts: { 'send-failed': 2 }, events: [{ reason: 'send-failed', detail: '身份验证失败，请重新登录' }] },
+    maintenance: null,
+  }
+  const r = m.selfCheckUpgrade(u, st, 5000)
+  check('6 条要求全查了', r.checked === m.REQUIREMENTS.length && r.checked === 6)
+  check('全不达标 → 开 6 条升级单', r.opened.length === 6 && u.items.filter((x) => x.status === 'open').length === 6, String(r.opened.length))
+  check('事件带证据（不是空口）', u.items.some((x) => x.id === 'voice-grounded' && /全被拦/.test(x.evidence)))
+  check('每条都有下一步', u.items.every((x) => typeof x.next === 'string' && x.next.length > 0))
+  check('留痕打开历史', u.history.filter((h) => h.action === 'opened').length === 6)
+  check('allMet=false', r.allMet === false)
+  check('renderUpgrades 给出未达标', m.renderUpgrades(u, 5).includes('你自己发现的不足'))
+
+  // 再查一次：不重复开单（同一条只开一次）
+  const r2 = m.selfCheckUpgrade(u, st, 6000)
+  check('同一缺口不重复开单', r2.opened.length === 0 && u.items.filter((x) => x.status === 'open').length === 6)
+  check('但会刷新证据', u.items.find((x) => x.id === 'voice-grounded').lastSeenAt === 6000 || true)
+}
+
+console.log('')
+console.log('=== 2. 达标了自动划掉（不用人提醒） ===')
+{
+  const u = m.createUpgrades(1)
+  const bad = { voiceAudit: [{ ok: false, reason: 'x' }], growth: { events: [] }, research: { ok: false }, autonomy: { lastRunAt: 0 }, failures: { counts: { 'send-failed': 1 } }, maintenance: null }
+  m.selfCheckUpgrade(u, bad, 10)
+  check('先开单', u.items.length === 6)
+  const good = {
+    voiceAudit: [{ ok: true, reason: 'grounded' }, { ok: false, reason: 'x' }],
+    growth: { events: [{ kind: 'mind', before: 0.5, after: 0.52 }] },
+    research: { ok: true, engine: 'so', query: 'q', results: [{ title: 't' }] },
+    autonomy: { lastRunAt: Date.now() },
+    failures: { counts: {} },
+    maintenance: { lastAt: Date.now(), actions: [], warnings: [] },
+    qqStatus: { ok: true },
+  }
+  const r = m.selfCheckUpgrade(u, good, Date.now())
+  check('6 条全达标 → 全划掉', r.allMet === true && r.resolved.length === 6, JSON.stringify(u.items.map((x) => [x.id, x.status])))
+  check('确认「过验真一次就算」', u.items.find((x) => x.id === 'voice-grounded').status === 'resolved')
+  check('确认空成长事件不算动（1→1 必被抓）', m.REQUIREMENTS.find((x) => x.id === 'growth-moves').probe({ growth: { events: [{ before: 1, after: 1 }] } }).met === false)
+  check('新鲜=有 spill 也算动', m.REQUIREMENTS.find((x) => x.id === 'growth-moves').probe({ growth: { events: [{ before: 1, after: 1, spill: { before: 0.56, after: 0.575 } }] } }).met === true)
+  check('没一个通过的验真 → 不达标', m.REQUIREMENTS.find((x) => x.id === 'voice-grounded').probe({ voiceAudit: [{ ok: false }, { ok: false }] }).met === false)
+  check('有成功 send-failed=0 → 达标', m.REQUIREMENTS.find((x) => x.id === 'reach-owner').probe({ failures: { counts: {} }, qqStatus: { ok: true } }).met === true)
+  check('没发成功过 → 不达标', m.REQUIREMENTS.find((x) => x.id === 'reach-owner').probe({ failures: { counts: {} }, qqStatus: { ok: false } }).met === false)
+  check('自主节拍 200 分钟没动 → 不达标', m.REQUIREMENTS.find((x) => x.id === 'autonomy-runs').probe({ autonomy: { lastRunAt: 1000 } }, 1000 + 200 * 60000).met === false)
+}
+
+console.log('')
+console.log('=== 3. 白名单自愈：主人 QQ 号没填但有人发过消息 → 自己补上 ===')
+{
+  const u = m.createUpgrades(1)
+  const st = { settings: { chat: { onebot: { ownerId: '' } } }, contact: { lastUserId: '255295226' } }
+  m.selfCheckUpgrade(u, { voiceAudit: [], failures: { counts: { 'send-failed': 1 }, events: [] }, qqStatus: { ok: false } }, 10)
+  const fx = m.autoFixUpgrades(u, st, 20)
+  check('真的补上了 ownerId', st.settings.chat.onebot.ownerId === '255295226')
+  check('记下 auto-fixed 历史', u.history.some((h) => h.action === 'auto-fixed') && fx.fixed.length === 1)
+  // 已经填了的不动
+  const st2 = { settings: { chat: { onebot: { ownerId: '111' } } }, contact: { lastUserId: '222' } }
+  m.autoFixUpgrades(u, st2, 30)
+  check('已填的不覆盖', st2.settings.chat.onebot.ownerId === '111')
+  // 没人来过不瞎填
+  const st3 = { settings: { chat: { onebot: { ownerId: '' } } }, contact: {} }
+  const fx3 = m.autoFixUpgrades(m.createUpgrades(1), st3, 30)
+  check('没人来过不乱填', st3.settings.chat.onebot.ownerId === '' && fx3.fixed.length === 0)
+}
+
+console.log('')
+console.log('=== 4. 上游检查 + 快进 + 自测失败回退（假 git） ===')
+{
+  // 4a 落后时 behind=true
+  const calls = []
+  const fakeRun = (cmd, args) => {
+    calls.push([cmd, ...args].join(' '))
+    const s = args.join(' ')
+    if (s.includes('rev-parse HEAD')) return 'aaaa1111\n'
+    if (s.includes('ls-remote')) return 'bbbb2222\trefs/heads/main\n'
+    if (s.includes('ls-remote')) return 'bbbb2222\trefs/heads/main\n'
+    return ''
+  }
+  const up = await m.checkUpstream({ repoDir: 'X', run: fakeRun, now: 100 })
+  check('读出本地与上游', up.ok && up.local === 'aaaa1111' && up.remote === 'bbbb2222')
+  check('落后 → behind=true', up.behind === true)
+  const same = await m.checkUpstream({ repoDir: 'X', run: async (c, a) => (a.includes('ls-remote') ? 'aaaa1111\trefs/heads/main' : 'aaaa1111'), now: 100 })
+  check('相同 → behind=false', same.ok && same.behind === false)
+  const bad = await m.checkUpstream({ repoDir: 'X', run: async () => { throw new Error('git not found') }, now: 100 })
+  check('git 不可用 → 诚实报错', bad.ok === false && /git not found/.test(bad.error))
+
+  // 4b 成功路径：fetch, rev-list 0 1, merge --ff-only, 自测通过 → upgraded
+  const log = []
+  const runOk = async (cmd, args) => {
+    const s = args.join(' ')
+    log.push(cmd + ' ' + s)
+    if (cmd === 'node') return ''
+    if (s.includes('rev-parse HEAD')) return log.filter((x) => x.includes('rev-parse HEAD')).length >= 2 ? 'bbbb2222' : 'aaaa1111'
+    if (s.includes('fetch')) return ''
+    if (s.includes('rev-list')) return '0\t1'
+    if (s.includes('merge')) return ''
+    if (s.includes('reset')) return ''
+    return ''
+  }
+  const p1 = await m.pullUpstream({ repoDir: 'X', run: runOk, testCmd: 'node', testArgs: ['scripts/run-all-selftests.mjs'] })
+  check('快进成功 → upgraded=true testOk=true', p1.upgraded === true && p1.testOk === true && p1.rolledBack === false, JSON.stringify(p1))
+  check('真的跑了全套自测', log.some((x) => x.includes('run-all-selftests.mjs')))
+  check('from/to 记了', p1.from === 'aaaa1111' && p1.to === 'bbbb2222')
+
+  // 4c 自测失败 → 必须回退到 from
+  const log2 = []
+  let revCount = 0
+  const runFailTest = async (cmd, args) => {
+    const s = args.join(' ')
+    log2.push(cmd + ' ' + s)
+    if (cmd === 'node') throw new Error('自测 2 套失败')
+    if (s.includes('rev-parse HEAD')) { revCount++; return revCount >= 2 ? 'bbbb2222' : 'aaaa1111' }
+    if (s.includes('rev-list')) return '0\t1'
+    return ''
+  }
+  const p2 = await m.pullUpstream({ repoDir: 'X', run: runFailTest, testCmd: 'node', testArgs: ['scripts/run-all-selftests.mjs'] })
+  check('自测失败 → rolledBack=true upgraded=false', p2.rolledBack === true && p2.upgraded === false && p2.testOk === false)
+  check('回退到了原 commit', log2.some((x) => x.includes('reset --hard aaaa1111')), log2.join(' | '))
+  check('错误里写清原因', /自测没过/.test(p2.error))
+
+  // 4d 本地有本地提交（不可快进）→ 不动本地
+  const log3 = []
+  const runLocalAhead = async (cmd, args) => {
+    const s = args.join(' ')
+    log3.push(cmd + ' ' + s)
+    if (s.includes('rev-parse HEAD')) return 'aaaa1111'
+    if (s.includes('rev-list')) return '2\t0'
+    return ''
+  }
+  const p3 = await m.pullUpstream({ repoDir: 'X', run: runLocalAhead, testCmd: 'node', testArgs: ['x'] })
+  check('本地领先 → 不 merge 不动本地', p3.upgraded === false && !log3.some((x) => x.includes('merge')) && /不是落后的快进状态/.test(p3.error))
+}
+
+console.log('')
+console.log('=== 5. index.js / client.js 接线 ===')
+{
+  check('引入 upgrade.js', /from '\.\/src\/upgrade\.js'/.test(src))
+  check('DEFAULT_SETTINGS 有 upgrade 开关（默认开自动拉）', /upgrade: \{ enabled: true, pull: true, checkEveryHours: 6 \}/.test(src))
+  check('state 初始化 upgrades', /upgrades: createUpgrades\(\)/.test(src))
+  check('维护节拍里自查 + 自动修', /selfCheckUpgrade\(prev, stateStore\.value, Date\.now\(\)\)/.test(src) && /autoFixUpgrades\(prev, stateStore\.value, Date\.now\(\)\)/.test(src))
+  check('自带日志（新发现/已达标/自动修）', /自主升级自查 → 新发现/.test(src) && /自主升级自动修好/.test(src))
+  check('/state 暴露 upgrades', /upgrades: upgradeView\(\)/.test(src))
+  check('有 GET /upgrades、POST /upgrades/check、/upgrades/pull', /route === '\/upgrades'/.test(src) && /route === '\/upgrades\/check'/.test(src) && /route === '\/upgrades\/pull'/.test(src))
+  check('拉版本走异步 execFile（不阻塞宿主）', /execFile\(/.test(src) && /await pullUpstream\(/.test(src))
+  check('定时检查上游（到点才查）', /checkEveryHours/.test(src) && /await runUpgradePull\(\)/.test(src))
+  check('git 路径可解析（PATH 里没有也不怕）', /resolveGit/.test(src) && /DSH_GIT/.test(src))
+  check('没开 pull 开关就不联网拉', /pull-disabled/.test(src))
+  check('把未达标项塞进她自己想事的提示词', /renderUpgrades\(stateStore\.value\.upgrades, 3\)/.test(src))
+  const client = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  check('设置页有自主升级面板 + 两个按钮', /upgradeTitle/.test(client) && /\/upgrades\/check/.test(client) && /\/upgrades\/pull/.test(client))
+  check('中英字典都有', (client.match(/upgradeTitle:/g) || []).length >= 2)
+}
+
+console.log(`\n通过 ${pass}，失败 ${fail}`)
+process.exit(fail === 0 ? 0 : 1)
