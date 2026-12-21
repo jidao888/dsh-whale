@@ -188,6 +188,13 @@ window.__ModuleLoader__.load({
       quietTitle: '为什么上次没开口',
       heartbeatTitle: '心跳',
     upgradeTitle: '自主升级（自己检查哪里没达标 · 自己修 · 自己能拉新版本）',
+    actionDone: '✓ 已执行',
+    actionWorking: '执行中…',
+    mindParentBtn: '接在这条后面想',
+    mindRoot: '新起一枝（不接上面）',
+    mindParentNow: '接在：',
+    mindDepth: '层级',
+    mindUsed: '思维树里最近想过的事（给你的提示词会带上）',
     upgradeNone: '暂时没发现不达标的地方',
     upgradeResolved: '已达标',
     upgradeNext: '怎么补',
@@ -417,6 +424,13 @@ window.__ModuleLoader__.load({
       quietTitle: 'Why she last stayed quiet',
       heartbeatTitle: 'Heartbeat',
     upgradeTitle: 'Self-upgrade (self-check gaps · self-fix · pull new version)',
+    actionDone: '✓ done',
+    actionWorking: 'working…',
+    mindParentBtn: 'Branch from this',
+    mindRoot: 'New branch (no parent)',
+    mindParentNow: 'after:',
+    mindDepth: 'depth',
+    mindUsed: 'Recent mind-tree notes (also fed to her prompt)',
     upgradeNone: 'Nothing below par found',
     upgradeResolved: 'Resolved',
     upgradeNext: 'What to do',
@@ -801,6 +815,7 @@ window.__ModuleLoader__.load({
         const [memoText, setMemoText] = React.useState('')
         const [mindText, setMindText] = React.useState('')
         const [mindNodes, setMindNodes] = React.useState([])
+        const [mindParent, setMindParent] = React.useState(null)
         const [svText, setSvText] = React.useState('')
         const [svResult, setSvResult] = React.useState('')
         const [svIndex, setSvIndex] = React.useState(0)
@@ -832,8 +847,8 @@ window.__ModuleLoader__.load({
           setError('')
           setNotice('')
           try {
-            await fn()
-            if (message) setNotice(message)
+            const out = await fn()
+            setNotice(message || (typeof out === 'string' && out) || t('actionDone'))
             await load()
           } catch (caught) {
             setError(String(caught.message || caught))
@@ -892,6 +907,21 @@ window.__ModuleLoader__.load({
             onClick: () => setTab(key),
           }, label)),
         )
+        // 回执条：钉在页签下面（原来只在顶部 header，长页签里点了按钮根本看不到）
+        const feedback = (busy || error || notice)
+          ? h('div', {
+              style: {
+                position: 'sticky', top: 0, zIndex: 5, marginBottom: 10, padding: '8px 12px', borderRadius: 8,
+                fontSize: 13, lineHeight: 1.5,
+                border: '1px solid ' + (error ? 'rgba(255,120,120,.55)' : neatLine()),
+                background: error ? 'rgba(80,20,26,.92)' : 'rgba(10,28,44,.92)',
+                color: error ? '#ffd6d6' : '#d9f1ff',
+              },
+            },
+              busy ? t('actionWorking') : (error ? t('error') + ': ' + error : notice),
+            )
+          : null
+        function neatLine() { return 'rgba(90,209,255,.35)' }
 
         let body = null
 
@@ -1283,13 +1313,15 @@ window.__ModuleLoader__.load({
                 onChange: (event) => setMindText(event.target.value),
               }),
               h('button', {
-                type: 'button', style: C.button, disabled: busy,
+                type: 'button', style: C.button, disabled: busy || mindText.trim().length === 0,
                 onClick: () => run(async () => {
-                  await call('/think', { method: 'POST', body: JSON.stringify({ text: mindText }) })
+                  const res = await call('/think', { method: 'POST', body: JSON.stringify({ text: mindText, parent: mindParent }) })
                   setMindText('')
+                  setMindParent(null)
                   const data = await call('/mindtree')
                   setMindNodes(data.nodes || [])
-                }, t('saved')),
+                  return res && res.node ? `${t('actionDone')} · #${String(res.node.id).slice(-4)}` : undefined
+                }, ''),
               }, t('addNode')),
               h('button', {
                 type: 'button', style: C.button, disabled: busy,
@@ -1299,14 +1331,32 @@ window.__ModuleLoader__.load({
                 }),
               }, t('reload')),
             ),
+            mindParent
+              ? h('div', { style: { ...C.row, marginTop: 6 } },
+                  h('span', { style: C.label }, t('mindParentNow')),
+                  h('span', { style: { fontSize: 12, color: THEME.accent } }, (mindNodes.find((n) => n.id === mindParent)?.text || mindParent).slice(0, 40)),
+                  h('button', { type: 'button', style: C.button, onClick: () => setMindParent(null) }, t('mindRoot')),
+                )
+              : null,
             h('div', { style: C.list },
               mindNodes.length === 0
                 ? h('div', { style: C.item }, t('empty'))
-                : mindNodes.slice().reverse().map((node) => h('div', { key: node.id, style: C.item },
-                  h('div', { style: C.label }, `${new Date(node.at).toLocaleString()}  ${node.kind}`),
-                  node.text,
-                )),
+                : (() => {
+                    const byId = new Map(mindNodes.map((n) => [n.id, n]))
+                    const depthOf = (n) => { let d = 0, cur = n; const seen = new Set(); while (cur && cur.parent && byId.has(cur.parent) && !seen.has(cur.id) && d < 30) { seen.add(cur.id); cur = byId.get(cur.parent); d += 1 } return d }
+                    return mindNodes.slice().reverse().map((node) => {
+                      const d = depthOf(node)
+                      return h('div', { key: node.id, style: { ...C.item, marginLeft: Math.min(d, 8) * 14, borderLeft: d > 0 ? '2px solid rgba(90,209,255,.35)' : '1px solid rgba(255,255,255,.08)', paddingLeft: 8 } },
+                        h('div', { style: { ...C.row, justifyContent: 'space-between' } },
+                          h('div', { style: C.label }, `${new Date(node.at).toLocaleString()}  ·  ${node.kind}  ·  ${t('mindDepth')} ${d}`),
+                          h('button', { type: 'button', style: { ...C.button, padding: '2px 8px', fontSize: 11 }, onClick: () => setMindParent(node.id) }, t('mindParentBtn')),
+                        ),
+                        node.text,
+                      )
+                    })
+                  })(),
             ),
+            h('div', { style: { ...C.label, marginTop: 10 } }, t('mindUsed')),
           )
         }
 
@@ -1929,6 +1979,7 @@ window.__ModuleLoader__.load({
           h(WhaleHud, { state, t }),
           inviteBanner,
           tabBar,
+          feedback,
           body,
         )
       }

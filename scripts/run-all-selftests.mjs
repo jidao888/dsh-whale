@@ -27,6 +27,7 @@ const order = [
   'health-selftest.mjs',
   'life-selftest.mjs',
   'render-selftest.mjs',
+  'ui-contract-selftest.mjs',
   'input-selftest.mjs',
   'settings-selftest.mjs',
   'portability-selftest.mjs',

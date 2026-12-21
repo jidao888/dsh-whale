@@ -571,6 +571,7 @@ export function apply(ctx, pluginConfig) {
         if (ag) qqExtra += (qqExtra ? '\n' : '') + ag
         const nb = (stateStore.value.notebook ?? []).filter((n) => n.kind === 'thought').slice(-2)
         if (nb.length > 0) qqExtra += (qqExtra ? '\n' : '') + '你自己最近琢磨出来的：' + nb.map((n) => String(n.text).slice(0, 120)).join('；')
+        const mt = renderMindTree(3); if (mt) qqExtra += (qqExtra ? '\n' : '') + mt
       } catch {}
       const system = buildQqSystem(chatParts(qqExtra))
       // 3) 历史：把这条用户消息先塞进历史，再一起给模型
@@ -1049,6 +1050,14 @@ export function apply(ctx, pluginConfig) {
       stateStore.schedule()
       return u.lastPull
     }
+  }
+
+  /** 思维树里最近想过的事（给她的提示词用——之前思维树只写不读，等于摆设）。 */
+  const renderMindTree = (limit = 4) => {
+    const nodes = stateStore.value.mindTree?.nodes ?? []
+    const recent = nodes.slice(-Math.min(limit * 2, 80)).filter((n) => String(n.text ?? '').trim().length > 0).slice(-limit)
+    if (recent.length === 0) return ''
+    return '你之前在思维树里自己想过的事（接着想，别重复）：\n' + recent.map((n) => `- [${new Date(n.at).toLocaleDateString('zh-CN')}] ${String(n.text).replace(/\s+/g, ' ').slice(0, 120)}`).join('\n')
   }
 
   /** 设置页/状态接口用的成长摘要。 */
@@ -1684,15 +1693,18 @@ export function apply(ctx, pluginConfig) {
   }
 
   // ---------------------------------------------------------------- 思维树
-  const addMindNode = (text, { parent = null, kind = 'thought' } = {}) => {
+  const addMindNode = (text, { parent = null, kind = 'thought', source = '' } = {}) => {
     const nodes = stateStore.value.mindTree.nodes
     const node = {
       id: `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
       at: Date.now(),
-      parent: parent === null ? (nodes.length > 0 ? nodes[nodes.length - 1].id : null) : parent,
+      // parent === null 是「新起一枝」；调用方想接上上一条，要显式传
+      parent: parent === null || parent === undefined ? null : String(parent),
       kind: String(kind),
+      ...(source ? { source: String(source) } : {}),
       text: String(text ?? '').slice(0, 2000),
     }
+    if (node.parent && !nodes.some((n) => n.id === node.parent)) node.parent = null
     nodes.push(node)
     if (nodes.length > 2000) nodes.splice(0, nodes.length - 2000)
     stateStore.schedule()
@@ -1701,7 +1713,9 @@ export function apply(ctx, pluginConfig) {
 
   const mindTreeView = ({ limit = 200 } = {}) => {
     const nodes = stateStore.value.mindTree.nodes
-    return nodes.slice(-limit)
+    const byId = new Map(nodes.map((n) => [n.id, n]))
+    const depthOf = (n) => { let d = 0, cur = n, guard = 0; while (cur && cur.parent && byId.has(cur.parent) && guard < 50) { cur = byId.get(cur.parent); d += 1; guard += 1 } return d }
+    return nodes.slice(-limit).map((n) => ({ ...n, depth: depthOf(n) }))
   }
 
   // ---------------------------------------------------------------- 自主念头
@@ -2868,7 +2882,7 @@ export function apply(ctx, pluginConfig) {
       const body = await readBody(req)
       const text = String(body?.text ?? '').trim()
       if (text.length === 0) { sendJson(res, 400, { ok: false, error: '文本为空' }); return }
-      const node = addMindNode(text, { kind: body?.kind ? String(body.kind) : 'thought' })
+      const node = addMindNode(text, { kind: body?.kind ? String(body.kind) : 'thought', parent: body?.parent ?? null, source: body?.source ? String(body.source) : 'manual' })
       sendJson(res, 200, { ok: true, node })
       return
     }
@@ -3040,6 +3054,7 @@ export function apply(ctx, pluginConfig) {
     } catch {}
     const timeoutMs = Math.max(10, Number(settings().chat?.replyTimeoutSeconds ?? 60)) * 1000
     let prompt = buildMindPrompt(intent, memories)
+    try { const mt = renderMindTree(4); if (mt) prompt += '\n\n' + mt } catch {}
     try {
       const upText = renderUpgrades(stateStore.value.upgrades, 3)
       if (upText) prompt += '\n\n' + upText + '\n想想这几块怎么补：哪块你自己能动手，就记一条具体做法；要主人做的，说清要他做什么。'
@@ -3088,7 +3103,11 @@ export function apply(ctx, pluginConfig) {
     }
     const text = trimReply(raw, 300)
     if (!text || isTemplateLine(text)) { noteFail('think', FAIL.EMPTY, '想完了但模型吐空'); return { ok: false, skipped: 'empty-thought' } }
-    addMindNode(`[自己琢磨·${intent.drive}] ${text}`, { kind: 'thought' })
+    // 她自己琢磨的记录也进思维树，并接上最近一条自己琢磨的（同一枝长下去，而不是一串孤立的点）
+    {
+      const prior = [...stateStore.value.mindTree.nodes].reverse().find((n) => n.source === 'self' && n.kind === 'thought')
+      addMindNode(`[自己琢磨·${intent.drive}] ${text}`, { kind: 'thought', parent: prior ? prior.id : null, source: 'self' })
+    }
     try { memory.add({ sessionId: 'whale:musings', seq: Date.now(), time: Date.now(), role: 'act', text: `（阿栖自己琢磨）${text}` }) } catch {}
     stateStore.value.notebook = appendNotebook(stateStore.value.notebook, thoughtEntry(intent, text))
     try { growByEvent(stateStore.value.growth, 'mind', text) } catch {}
