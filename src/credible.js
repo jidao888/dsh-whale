@@ -13,7 +13,16 @@
  */
 
 /** 身体表演的句子（拿身体状态当话头演）。 */
-const BODY_CUES = /(空着肚子|饿得|饿着|我这边.*饿|馋一馋|馋死|想吃|好困|困得|累得|好累|冷得|好冷|好疼)/
+const BODY_CUES = /(空着肚子|饿着|我这边.*饿|馋一馋|馋死|好困|累得|好累|冷得|好冷|好疼)/
+
+/**
+ * 第一人称「我很饿/我很困」的表演：直接说自己身体怎样、还拿它当由头。
+ * 之前正则里带「想吃/困得」等词，把她认真追问「困到不行反而更想吃」的研究问题也当成表演拦了
+ * （2026-12-21 早 7 点到下午 3 点连续 14 次「在演身体感觉」）。
+ * 现在只拦「拿自己身体当话头」的说法；聊到「困和食欲的关系」这种真实话题放行，交给来由校验。
+ */
+const SELF_BODY = /(我(?:这边|现在|此刻)?(?:有点|好|很|特别|真|太)?(?:饿|困|累|冷|疼)(?:得|了|着|不行|坏了|死了|哈哈|啊|呀|。|，|！|？|\s|$)|(?:空着肚子|馋一馋|馋死|饿得不行|困得睁不开|好累啊|好冷啊))/
+
 
 /** 空话/客服腔。 */
 const EMPTY_TALK = [
@@ -68,8 +77,10 @@ export function verifyVoice(text, sources = {}) {
   if (!t) return { ok: false, reason: 'empty', evidence: '' }
   if (t.length > 200) return { ok: false, reason: 'too-long', evidence: '' }
 
-  // 1) 身体表演：整句靠身体感觉撑着 → 不算
+  // 1) 身体表演：拿自己身体感觉当话头 → 不算。
+  //    只认「说自己在饿/困/累」或明显的表演词；「困和食欲有没有关系」这种真讨论不拦
   if (BODY_CUES.test(t)) return { ok: false, reason: 'body-performance', evidence: '' }
+  if (SELF_BODY.test(t) && !/(为什么|是不是|会不会|有没有关系|研究|论文|激素|食欲素|机制|原因)/.test(t)) return { ok: false, reason: 'body-performance', evidence: '' }
 
   // 2) 空话/客服腔
   for (const re of EMPTY_TALK) if (re.test(t)) return { ok: false, reason: 'empty-talk', evidence: '' }
