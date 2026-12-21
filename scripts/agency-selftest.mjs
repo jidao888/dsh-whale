@@ -49,6 +49,22 @@ console.log('=== 2. 成长只由真实事件推动（可以追溯「因为什么
   check('未知事件不进账', growByEvent(g, 'xxx', '') === null)
   check('growthEvents 给最近几条', growthEvents(g, 3).length === 3 && growthEvents(g, 3)[2].why)
   check('小本子里此前的「好奇 100%」不是靠事件涨的 → 环境里现有 traits 说明', typeof g.traits === 'object')
+  // 回归 2026-12-21：好奇已经 100%，22 条 mind 事件全是 1→1，成长成了摆设 → 满了要溢出到掌控/新鲜
+  {
+    const g2 = { traits: { curiosity: 1, control: 0.5, novelty: 0.5, expression: 0.4, connection: 0.1 }, events: [] }
+    const r = growByEvent(g2, 'mind', '琢磨了一件一直想不通的事', at(11))
+    check('好奇满了：mind 事件溢出到掌控', r && r.spill && r.spill.key === 'control' && g2.traits.control > 0.5, JSON.stringify(r))
+    check('溢出写进事件可追溯', r.spill.before === 0.5 && r.spill.after === g2.traits.control && r.spill.label === '掌控')
+    const before = g2.traits.control
+    growByEvent(g2, 'mind', '又琢磨了一件')
+    check('溢出的那一项也在涨', g2.traits.control > before)
+    const g3 = { traits: { curiosity: 1, control: 1, novelty: 0.2, expression: 0.4, connection: 0.1 }, events: [] }
+    const r3 = growByEvent(g3, 'mind', '再琢磨')
+    check('掌控也满了 → 溢出到新鲜', r3.spill && r3.spill.key === 'novelty' && g3.traits.novelty > 0.2, JSON.stringify(r3))
+    const g4 = { traits: { curiosity: 0.2, control: 0.5 }, events: [] }
+    growByEvent(g4, 'mind', '刚开始')
+    check('没满不溢出', g4.traits.control === 0.5 && g4.traits.curiosity > 0.2, JSON.stringify(g4.traits))
+  }
 }
 
 console.log('')

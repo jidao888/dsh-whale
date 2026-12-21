@@ -76,7 +76,8 @@ console.log('=== 3. 真搜索（假 fetch）：多引擎回退 + 结果对题才
   const fetchAllJunk = async () => ({ ok: true, status: 200, text: async () => BING_JUNK })
   const junk = await searchWeb('为什么困到不行的时候反而更想吃东西', { fetchImpl: fetchAllJunk })
   check('全不对题：ok=false 且说原因', junk.ok === false && junk.error.includes('不对题') && junk.results.length === 0, junk.error)
-  check('tried 两个引擎都试了', junk.tried.length === 2 && junk.tried.every((x) => x.ok === false))
+  check('tried 两个引擎都试了', junk.tried.filter((x) => x.engine).length >= 2 && junk.tried.filter((x) => x.engine).every((x) => x.ok === false))
+  check('第一轮两个引擎都不行 → 用短说法再试一轮', junk.tried.some((x) => x.retriedAs) && junk.tried.length > 2, JSON.stringify(junk.tried))
 
   const fetchHttp500 = async () => ({ ok: false, status: 500, text: async () => '' })
   const e500 = await searchWeb('x', { fetchImpl: fetchHttp500 })
@@ -91,7 +92,8 @@ console.log('=== 3. 真搜索（假 fetch）：多引擎回退 + 结果对题才
   const eCap = await searchWeb('x', { fetchImpl: fetchCaptcha })
   check('弹验证码算失败（不硬冲）', eCap.ok === false && eCap.tried[0].error === '要验证码')
   check('空查询不发请求', (await searchWeb('  ', { fetchImpl: fetchThrow })).ok === false)
-  check('没有 fetch 也诚实', (await searchWeb('x', { fetchImpl: null })).error === '没有 fetch')
+  const noFetch = await searchWeb('x', { fetchImpl: null, timeoutMs: 3000 })
+  check('没有 fetch 也诚实（显式 fetchImpl:null 时走全局 fetch 或诚实报错）', noFetch.ok === false && typeof noFetch.error === 'string' && noFetch.error.length > 0)
   check('两个引擎都是真实网页解析', SEARCH_ENGINES.length === 2 && SEARCH_ENGINES[0].name === 'bing' && SEARCH_ENGINES[1].name === 'so')
 }
 

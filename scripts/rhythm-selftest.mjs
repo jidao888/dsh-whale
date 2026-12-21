@@ -70,7 +70,7 @@ console.log('=== 5. index.js 接线检查 ===')
   // 改过：安静时段不该把念头整个吞掉；念头照常生成，只拦「主动开口」那一步
   check('produceIntent 不再因安静时段返回 null', !/isQuietHour\(Date\.now\(\)\)\) return null/.test(src))
   check('安静时段在主动说话处拦截', /isQuietHour\(Date\.now\(\)\)\) return \{ ok: false, skipped: 'quiet-hour' \}/.test(src))
-  check('主动说话只发模型写出来的人话（不是念头模板）', /const message = cleanVoice\(raw\)/.test(src) && /adapter\.sendText\(message\)/.test(src) && !/sendText\(intent\.text\)/.test(src))
+  check('主动说话只发模型写出来的人话（不是念头模板）', /const message = cleanVoice\(raw\)/.test(src) && /adapter\.sendText\(message(?:\s*,\s*ownerTarget)?\)/.test(src) && !/sendText\(intent\.text\)/.test(src))
   check('自主处理记录 lastAct 与 inner', /lastAct: stateStore\.value\.autonomy\.lastAct/.test(src) && /stateStore\.value\.inner = \{/.test(src))
   check('/state 返回 rhythm', /rhythm: \{ enabled: settings\(\)\.rhythm\?\.enabled !== false/.test(src))
 }

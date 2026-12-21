@@ -116,7 +116,37 @@ export const SEARCH_ENGINES = [
  * 都失败/全不对题 → { ok:false, error, results:[], tried:[...] }，不抛。
  * @param {string} query
  */
-export async function searchWeb(query, { limit = 4, timeoutMs = 15000, fetchImpl = globalThis.fetch } = {}) {
+/**
+ * 长问句被搜索引擎切碎时（Bing 给「为」字词典、360 直接空白页），
+ * 剥掉疑问词和口水，只留实词搭配再搜一次。
+ */
+export function simplifyQuery(query) {
+  let q = String(query ?? '').trim()
+  if (!q) return ''
+  q = q.replace(/[，。？！、：；,.?!:;（）()「」“”"'\n]/g, ' ')
+  q = q.replace(/为什么|怎么样|怎么|是不是|会不会|有没有|能不能|要不要|该不该|如何|什么|哪个|哪里|多少/g, ' ')
+  q = q.replace(/(^|\s)(的|了|吗|呢|吧|啊|呀|哦|嗯|和|与|跟|及|或|就|都|也|还|又|很|太|我|你|他|她|它|们|这|那|把|被|给|让|在|到|从|对|向|用|拿|说|是|有|要|会|能|可以|一下|一个|这个|那个|那种|这种)(?=\s|$)/g, ' ')
+  q = q.replace(/\s+/g, ' ').trim()
+  // 太长再留下前 40 字左右，避免又一次被切碎
+  return q.length > 48 ? q.split(' ').filter(Boolean).slice(0, 6).join(' ') : q
+}
+
+/** 由长问句派生的几个短搜索词（先试精简句，再试只留短关键词）。 */
+export function queryCandidates(query) {
+  const q = String(query ?? '').trim()
+  const out = []
+  const sim = simplifyQuery(q)
+  if (sim && sim !== q) out.push(sim)
+  const toks = (sim || q).split(' ').filter(Boolean)
+  const short = toks.slice(0, 4).join(' ')
+  if (short && short !== q && !out.includes(short)) out.push(short)
+  // 只留像实词的短 token（2~6 字、无虚字）
+  const keywords = toks.filter((t) => /^[\u4e00-\u9fffA-Za-z0-9]{2,8}$/.test(t)).slice(0, 4).join(' ')
+  if (keywords && keywords !== q && !out.includes(keywords)) out.push(keywords)
+  return out
+}
+
+async function searchOnce(query, { limit = 4, timeoutMs = 15000, fetchImpl = globalThis.fetch } = {}) {
   const q = String(query ?? '').trim()
   if (!q) return { ok: false, error: '空查询', query: q, results: [], tried: [] }
   if (typeof fetchImpl !== 'function') return { ok: false, error: '没有 fetch', query: q, results: [], tried: [] }
@@ -148,6 +178,26 @@ export async function searchWeb(query, { limit = 4, timeoutMs = 15000, fetchImpl
   }
   const summary = tried.map((t) => `${t.engine === 'bing' ? 'Bing' : '360'} ${t.error || '失败'}`).join('；')
   return { ok: false, query: q, results: [], error: summary ? `没搜到对题的结果（${summary}）` : (lastError || '没搜到结果'), tried }
+}
+
+/**
+ * 真上网查一次。先原句搜；两个引擎都不行、且能剥出一个更短的实词搭配，就用它再搜一轮。
+ * 返回 { ok, query, results, engine, engineLabel, tried, triedQueries? }，不抛。
+ */
+export async function searchWeb(query, opts = {}) {
+  const q = String(query ?? '').trim()
+  if (!q) return { ok: false, error: '空查询', query: q, results: [], tried: [] }
+  if (typeof opts.fetchImpl !== 'function' && typeof globalThis.fetch !== 'function') return { ok: false, error: '没有 fetch', query: q, results: [], tried: [] }
+  const first = await searchOnce(q, opts)
+  if (first.ok) return first
+  let tried = [...(first.tried || [])]
+  for (const short of queryCandidates(q)) {
+    tried.push({ retriedAs: short })
+    const next = await searchOnce(short, opts)
+    tried = tried.concat(next.tried || [])
+    if (next.ok) return { ...next, query: q, searchedAs: short, tried }
+  }
+  return { ...first, tried, error: first.error + '；换个短说法也没查到' }
 }
 
 /** 把查到的结果压成一小段给模型看的文字。 */

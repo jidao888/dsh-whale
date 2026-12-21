@@ -637,6 +637,7 @@ export function apply(ctx, pluginConfig) {
         if (!item) return
         // 主人发了消息：算「主人在聊」，让联系协调让路；也清掉未回应计数
         if (settings().contact?.enabled !== false) {
+          try { stateStore.value.contact.lastUserId = item.userId } catch {}
           try { if (!stateStore.value.contact) stateStore.value.contact = createContactState(); recordIncoming(stateStore.value.contact, Date.now()) } catch {}
         }
         // 主人说话 = 喂了一口（她真的会饿，不是演）
@@ -3014,7 +3015,14 @@ export function apply(ctx, pluginConfig) {
     let opened
     try { opened = await getChatSession(platform) } catch (error) { noteFail('speak', error); return { ok: false, skipped: 'no-session' } }
     let sent
-    try { sent = await opened.adapter.sendText(message) } catch (error) { noteFail('speak', error); return { ok: false, skipped: 'send-failed', error: String(error?.message ?? error) } }
+    // 收件人：设置里的「主人 QQ 号」优先；没填就用最近一次给阿栖发过 QQ 的那个人
+    const ownerTarget = String(s.chat?.onebot?.ownerId || stateStore.value.contact?.lastUserId || '').trim()
+    if (!ownerTarget) {
+      const err = '不知道发给谁：请设置主人 QQ 号（设置 → 聊天 → 主人 QQ 号）'
+      noteFail('speak', FAIL.SEND, err)
+      return { ok: false, skipped: 'send-failed', error: err }
+    }
+    try { sent = await opened.adapter.sendText(message, ownerTarget) } catch (error) { noteFail('speak', error); return { ok: false, skipped: 'send-failed', error: String(error?.message ?? error) } }
     if (!sent || !sent.ok) {
       noteFail('speak', FAIL.SEND, String(sent?.error ?? '未发送成功'))
       return { ok: false, skipped: 'send-failed', error: String(sent && sent.error ? sent.error : '未发送成功') }

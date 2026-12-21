@@ -49,10 +49,25 @@ export function growByEvent(growth, kind, detail = '', now = Date.now()) {
   const room = Math.max(0, 1 - before)
   const after = Math.min(1, before + 0.02 * (0.2 + 0.8 * Math.sqrt(room)))
   growth.traits[spec.key] = Math.round(after * 1000) / 1000
+  // 2026-12-21：好奇已经 100%，之后 22 条事件全是 1→1 —— 成长成了摆设。
+  // 这一项满了就把这次经历「溢出」到同类能力的下一项，并记进事件（spill）。
+  const SPILL = { mind: ['control', 'novelty'], speak: ['novelty', 'control'], reply: ['expression', 'control'] }
+  const SPILL_LABELS = { curiosity: '好奇', novelty: '新鲜', expression: '表达', connection: '亲近', rest: '休息', control: '掌控' }
+  let spill = null
+  if (after - before < 0.002) {
+    for (const key of SPILL[kind] ?? []) {
+      const b = Math.max(0, Math.min(1, Number(growth.traits[key]) || 0))
+      if (1 - b < 0.02) continue
+      const a = Math.min(1, b + 0.02 * (0.2 + 0.8 * Math.sqrt(1 - b)))
+      growth.traits[key] = Math.round(a * 1000) / 1000
+      spill = { key, label: SPILL_LABELS[key] || key, before: Math.round(b * 1000) / 1000, after: growth.traits[key] }
+      break
+    }
+  }
   growth.experienceCount = (Number(growth.experienceCount) || 0) + 1
   growth.lastAt = now
   if (!Array.isArray(growth.events)) growth.events = []
-  const rec = { at: now, kind, key: spec.key, label: spec.label, before: Math.round(before * 1000) / 1000, after: growth.traits[spec.key], why: spec.why, detail: String(detail).replace(/\s+/g, ' ').slice(0, 60) }
+  const rec = { at: now, kind, key: spec.key, label: spec.label, before: Math.round(before * 1000) / 1000, after: growth.traits[spec.key], why: spec.why, detail: String(detail).replace(/\s+/g, ' ').slice(0, 60), ...(spill ? { spill } : {}) }
   growth.events.push(rec)
   if (growth.events.length > 60) growth.events.splice(0, growth.events.length - 60)
   return rec

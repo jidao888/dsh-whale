@@ -59,7 +59,7 @@ console.log('=== 4. index.js 接线：没有任何地方把模板当消息发出
   check('没有 sendText(intent.text)', !/sendText\(intent\.text\)/.test(src))
   check('没有 followup 递念头', !/followup\([^)]*intent\.text/.test(src))
   check('有 thinkAboutIntent / speakToOwner / runIntent', /const thinkAboutIntent = async/.test(src) && /const speakToOwner = async/.test(src) && /const runIntent = async/.test(src))
-  check('只发 cleanVoice 写出来的人话', /const message = cleanVoice\(raw\)/.test(src) && /adapter\.sendText\(message\)/.test(src))
+  check('只发 cleanVoice 写出来的人话', /const message = cleanVoice\(raw\)/.test(src) && /adapter\.sendText\(message(?:\s*,\s*ownerTarget)?\)/.test(src))
   check('自己琢磨只留思维树+记忆（不外发）', /addMindNode\(`\[自己琢磨/.test(src) && /whale:musings/.test(src))
   check('念头不再写进长期记忆', /remember: false/.test(src) && /（阿栖auto:intent）/.test(src))
   check('/state 暴露 inner', /inner: stateStore\.value\.inner \?\? null/.test(src))
