@@ -1407,7 +1407,21 @@ export function apply(ctx, pluginConfig) {
       if (typeof candidate === 'string' && candidate.length > 0) { sessionId = candidate; break }
     }
     if (sessionId.length === 0) sessionId = lastActiveSessionId
-    const query = lastUserBySession.get(sessionId) ?? ''
+    let query = lastUserBySession.get(sessionId) ?? ''
+    if (query.trim().length === 0 && sessionId) {
+      // 重载后内存里的 lastUserBySession 是空的：从索引里找这个会话最后一条用户消息当查询。
+      // 不补这一步的话，重载后到下次真人说话之前，召回一直是空的（哪怕记忆库里全是相关的东西）。
+      let latest = null
+      for (const c of memory.chunks) {
+        if (c.s !== sessionId || c.r !== 'user') continue
+        if (!latest || (Number(c.t) || 0) > (Number(latest.t) || 0)) latest = c
+      }
+      const lastText = latest && typeof latest.x === 'string' ? latest.x.trim() : ''
+      if (lastText.length > 0) {
+        query = lastText.slice(0, 240)
+        lastUserBySession.set(sessionId, query)
+      }
+    }
     if (query.trim().length === 0) return ''
     const hits = memory.search(query, {
       limit: Number(s.memory.recallLimit) || 6,

@@ -163,5 +163,13 @@ console.log('=== 8. 老版本翻过但没记的那次，启动后补记 ===')
 }
 
 console.log('')
+console.log('=== 9. 重载后 lastUserBySession 是空的：查询要从索引里捞该会话最后一条用户消息 ===')
+{
+  check('重载后 query 为空时会从 memory.chunks 找回', idx.includes('重载后内存里的 lastUserBySession 是空的') && idx.includes("if (c.s !== sessionId || c.r !== 'user') continue"))
+  check('取时间最新的那条用户消息', idx.includes('(Number(c.t) || 0) > (Number(latest.t) || 0)'))
+  check('捞回来会写回 lastUserBySession 并截断到 240 字', idx.includes('query = lastText.slice(0, 240)') && idx.includes('lastUserBySession.set(sessionId, query)'))
+  check('还是找不到就不召回（不拿别人会话的话凑）', /if \(query\.trim\(\)\.length === 0\) return ''/.test(idx))
+}
+console.log('')
 if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }
 console.log(`通过 ${pass}，失败 0`)
