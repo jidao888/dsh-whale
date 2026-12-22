@@ -10,10 +10,14 @@
  * @module src/memory.js
  */
 
-import {
+import { statSync } from 'node:fs'
+// 带 mtime 的动态 import：改了 brain.js（衰减/巩固/遗忘参数）后重载插件也能立刻生效，
+// 不会被 ESM 的模块缓存钉在旧版。
+const srcQuery = (file) => { try { return '?v=' + Math.trunc(statSync(new URL(file, import.meta.url)).mtimeMs).toString(36) } catch { return '' } }
+const {
   BRAIN_DEFAULTS, ensureBrainFields, activationOf, reinforce, sweep, revive,
   linkChunks, brainStats, initialStrength,
-} from './brain.js'
+} = await import(new URL('./brain.js' + srcQuery('./brain.js'), import.meta.url).href)
 
 /** 单块最大字符数：更长的消息切成多块，避免一条长回复吃掉整个配额。 */
 const MAX_CHUNK_CHARS = 1200

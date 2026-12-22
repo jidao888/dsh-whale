@@ -15,8 +15,11 @@
  * 依赖：只用 node 内置能力 + ./browser.js 的 Page/delay，无 npm 依赖。
  */
 
-import { delay } from './browser.js'
-import { createOneBotAdapter } from './onebot.js'
+import { statSync } from 'node:fs'
+// 带 mtime 的动态 import：只改 browser.js / onebot.js 时，重载插件也会重新读它们（静态 import 会被 ESM 缓存钉在旧版）。
+const srcQuery = (file) => { try { return '?v=' + Math.trunc(statSync(new URL(file, import.meta.url)).mtimeMs).toString(36) } catch { return '' } }
+const { delay } = await import(new URL('./browser.js' + srcQuery('./browser.js'), import.meta.url).href)
+const { createOneBotAdapter } = await import(new URL('./onebot.js' + srcQuery('./onebot.js'), import.meta.url).href)
 
 /**
  * 平台表：每个平台的选择器与入口地址。改版后只动这里。

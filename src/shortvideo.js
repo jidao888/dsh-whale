@@ -9,7 +9,11 @@
  *    特征，而真实用户不会那样点。仍然会被识别——风险由使用者承担。
  */
 
-import { delay } from './browser.js'
+import { statSync } from 'node:fs'
+// 静态 import 会被 ESM 按 URL 缓存：只改 browser.js 后重载插件，用的还是旧模块。
+// 带上它的 mtime 再加载，改了才会重新读（与 index.js 的 loadSrc 一个道理）。
+const srcQuery = (file) => { try { return '?v=' + Math.trunc(statSync(new URL(file, import.meta.url)).mtimeMs).toString(36) } catch { return '' } }
+const { delay } = await import(new URL('./browser.js' + srcQuery('./browser.js'), import.meta.url).href)
 import fs from 'node:fs'
 
 /**

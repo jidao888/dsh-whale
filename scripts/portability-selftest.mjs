@@ -96,6 +96,40 @@ const storeText = read('src/store.js')
 check('数据目录支持 DSH_HOME 或等价环境变量', /DSH_HOME|DSH_DATA|homedir/.test(storeText))
 
 console.log('')
+console.log('=== 5. 模块之间不许写死静态 import：改了被依赖的文件，重载插件用的还是旧模块 ===')
+{
+  // 背景：index.js 用 mtime 动态加载 src/ 入口；但 chat.js→browser.js/onebot.js、shortvideo.js→browser.js、
+  // memory.js→brain.js 仍是 `import … from './x.js'`，ESM 按 URL 缓存 —— 只改被依赖文件再重载，用的还是旧版。
+  // 走 forbid（只抓真代码，注释里的 import 示例不算）。
+  const srcFiles = fs.readdirSync(path.join(ROOT, 'src')).filter((n) => n.endsWith('.js'))
+  const bad = []
+  for (const f of srcFiles) {
+    const lines = read('src/' + f).split(/\r?\n/)
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i]
+      if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue
+      if (/^\s*(import|export)[\s\S]*\bfrom\s+['"]\.{1,2}\//.test(line)) bad.push(f + ':' + (i + 1))
+      // 静态 import 的裸副作用写法：import './x.js'
+      if (/^\s*import\s+['"]\.{1,2}\/[^'"]+['"]/.test(line)) bad.push(f + ':' + (i + 1))
+    }
+  }
+  check('src/ 里没有静态相对 import（全部走带 mtime 的动态 import）', bad.length === 0, bad.join(', '))
+  const sv = read('src/shortvideo.js')
+  check('shortvideo.js 带 mtime 动态加载 browser.js 的 delay', sv.includes("await import(new URL('./browser.js' + srcQuery('./browser.js'), import.meta.url).href)") && sv.includes('const { delay } = '))
+  const ch = read('src/chat.js')
+  check('chat.js 带 mtime 动态加载 browser.js 的 delay', ch.includes("await import(new URL('./browser.js' + srcQuery('./browser.js'), import.meta.url).href)"))
+  check('chat.js 带 mtime 动态加载 onebot.js 的 createOneBotAdapter', ch.includes("await import(new URL('./onebot.js' + srcQuery('./onebot.js'), import.meta.url).href)") && ch.includes('const { createOneBotAdapter } = '))
+  const me = read('src/memory.js')
+  check('memory.js 带 mtime 动态加载 brain.js 的那 9 个函数', me.includes("await import(new URL('./brain.js' + srcQuery('./brain.js'), import.meta.url).href)") && me.includes('BRAIN_DEFAULTS, ensureBrainFields') && me.includes('initialStrength,'))
+  const idxText = read('index.js')
+  check('index.js 的 loadSrc 也是拿 mtime 当查询串', idxText.includes("statSync(new URL('./src/' + file, import.meta.url)).mtimeMs") && idxText.includes("'?v='"))
+  // 三处改过的文件里 srcQuery 只有一处定义（不重复、不冲突）
+  for (const [label, text] of [['shortvideo.js', sv], ['chat.js', ch], ['memory.js', me]]) {
+    check(label + ' 的 srcQuery 只定义一次', (text.match(/const srcQuery = /g) || []).length === 1)
+  }
+}
+
+console.log('')
 if (fail > 0) {
   console.log(`失败 ${fail} 项：`)
   for (const f of failures) console.log('  - ' + f)
