@@ -108,7 +108,7 @@ console.log('=== 7. index.js 接线 ===')
   check('QQ 回复失败也记账', /where: 'qq-reply', reason: FAIL\.NO_MODEL/.test(src) && /where: 'qq-reply', reason: FAIL\.EMPTY/.test(src) && /where: 'qq-reply', reason: FAIL\.SEND/.test(src))
   check('成功清失败计数', /clearFail\(stateStore\.value\.failures, FAIL\.NO_MODEL\)/.test(src) && /okClear\('timeout'\); okClear\('empty'\)/.test(src))
   check('心跳：自主/维护/QQ', /beat\(stateStore\.value\.heartbeat, 'autonomy'/.test(src) && /beat\(stateStore\.value\.heartbeat, 'maintain'/.test(src) && /beat\(stateStore\.value\.heartbeat, 'qq'/.test(src))
-  check('/state 有 failures/heartbeat/quietReason', /failures: failureSummary\(stateStore\.value\.failures\)/.test(src) && /heartbeat: heartbeatSummary\(stateStore\.value\.heartbeat\)/.test(src) && /quietReason: explainQuiet\(stateStore\.value\.failures\)/.test(src))
+  check('/state 有 failures/heartbeat/quietReason', /failures: (?:safeCall\(\(\) => )?failureSummary\(stateStore\.value\.failures\)/.test(src) && /heartbeat: (?:safeCall\(\(\) => )?heartbeatSummary\(stateStore\.value\.heartbeat\)/.test(src) && /quietReason: (?:safeCall\(\(\) => )?explainQuiet\(stateStore\.value\.failures\)/.test(src))
 }
 
 console.log('')

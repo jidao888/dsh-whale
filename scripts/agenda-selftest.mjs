@@ -105,7 +105,7 @@ console.log('=== 6. index.js 接线 ===')
   check('想完推进线索：thought 或 done', /stepAgenda\(stateStore\.value\.agenda, agenda\.id, \{ kind: 'thought'/.test(src) && /kind: 'done'/.test(src))
   check('每次节拍归档太久没动的', /archiveStale\(stateStore\.value\.agenda/.test(src))
   check('提示词带线索', /renderAgenda\(stateStore\.value\.agenda, 2\)/.test(src))
-  check('/state 暴露 agenda', /agenda: agendaView\(stateStore\.value\.agenda/.test(src))
+  check('/state 暴露 agenda', /agenda: (?:safeCall\(\(\) => )?agendaView\(stateStore\.value\.agenda/.test(src))
 }
 
 console.log('')

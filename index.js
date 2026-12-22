@@ -998,6 +998,9 @@ export function apply(ctx, pluginConfig) {
     return 'git'
   }
 
+  /** /state 各段的保险：一段算错就退成 null，别让整个设置页跟着陪葬。 */
+  const safeCall = (fn, fallback = null) => { try { return fn() } catch (error) { try { log('whale: /state 某段算错（已隔离，不影响整页）：' + String(error?.message ?? error).slice(0, 120)) } catch {} return fallback } }
+
   /** 自主升级摘要（/state 和设置页用）。 */
   const upgradeView = () => {
     const u = stateStore.value.upgrades ?? createUpgrades()
@@ -2415,7 +2418,7 @@ export function apply(ctx, pluginConfig) {
         sessionSample,
         emotion: emotionAt(),
         life: renderLife(stateStore.value.life),
-        growth: growthView(),
+        growth: safeCall(() => growthView(), null),
         autonomy: stateStore.value.autonomy,
         mindTree: { total: stateStore.value.mindTree.nodes.length },
         settings: settings(),
@@ -2430,6 +2433,7 @@ export function apply(ctx, pluginConfig) {
     const method = req.method ?? 'GET'
 
     if (method === 'GET' && route === '/state') {
+      try {
       const emotion = decayState(stateStore.value.emotion)
       sendJson(res, 200, {
         ok: true,
@@ -2509,12 +2513,43 @@ export function apply(ctx, pluginConfig) {
           lastRunAt: stateStore.value.autonomy.lastRunAt,
           lastAct: stateStore.value.autonomy.lastAct ?? null,
           inner: stateStore.value.inner ?? null,
-          agency: { notebook: (stateStore.value.notebook ?? []).slice(-8), research: stateStore.value.research ?? null, events: growthEvents(stateStore.value.growth, 8), traits: { ...(stateStore.value.growth?.traits ?? {}) }, agenda: agendaView(stateStore.value.agenda ?? { items: [] }).slice(-6), voiceAudit: (stateStore.value.voiceAudit ?? []).slice(-6), failures: failureSummary(stateStore.value.failures), heartbeat: heartbeatSummary(stateStore.value.heartbeat), quietReason: explainQuiet(stateStore.value.failures), upgrades: upgradeView() },
+          agency: { notebook: (stateStore.value.notebook ?? []).slice(-8), research: stateStore.value.research ?? null, events: safeCall(() => growthEvents(stateStore.value.growth, 8), []), traits: { ...(stateStore.value.growth?.traits ?? {}) }, agenda: safeCall(() => agendaView(stateStore.value.agenda ?? { items: [] }).slice(-6), []), voiceAudit: (stateStore.value.voiceAudit ?? []).slice(-6), failures: safeCall(() => failureSummary(stateStore.value.failures), { counts: {}, last: [], events: [] }), heartbeat: safeCall(() => heartbeatSummary(stateStore.value.heartbeat), { beats: {}, ago: {} }), quietReason: safeCall(() => explainQuiet(stateStore.value.failures), ''), upgrades: safeCall(() => upgradeView(), null) },
           intents: (stateStore.value.autonomy.intents ?? []).slice(-5),
         },
         dataDir,
       })
       return
+      } catch (error) {
+        // 兜底：整段挂了也不给前端 500——返回一份最小但结构齐全的 state，并写明错误，页面能渲染出问题在哪
+        try { log('whale: /state 组装失败（降级返回）：' + String(error?.message ?? error).slice(0, 200)) } catch {}
+        const st0 = stateStore.value
+        const e = st0.emotion
+        let mood = ''
+        try { mood = renderMood(e) } catch {}
+        sendJson(res, 200, {
+          ok: true, degraded: true, error: String(error?.message ?? error).slice(0, 240),
+          settings: st0.settings || {},
+          emotion: e, emotionLabels: EMOTION_LABELS, driveLabels: DRIVE_LABELS, emotions: EMOTIONS, drives: DRIVES,
+          dominantEmotion: dominantEmotion(e), dominantDrive: dominantDrive(e), mood,
+          growth: { enabled: true, traits: {}, lessons: [], experienceCount: 0, lastAt: 0, text: '', lessonEvery: 3 },
+          growthLabels: GROWTH_LABELS,
+          affect: { enabled: settings().affect?.enabled !== false, other: st0.affect?.other ?? null, otherLabels: OTHER_LABELS },
+          human: null, concerns: { total: 0, pending: [], items: [] },
+          rhythm: { enabled: true, phase: 'day', rendered: '', quiet: false },
+          projects: { enabled: true, stats: {}, items: [], due: [] },
+          contact: { enabled: true },
+          eighteen: { enabled: true, mimosa: null, atlas: null, dream: null, loci: { total: 0 }, seeds: [], moonlamp: { summary: '', text: '' } },
+          life: '', lifeState: st0.life ?? null, memory: { chunks: 0, sessions: 0, brain: {}, layers: null },
+          mindTree: { total: (st0.mindTree?.nodes || []).length },
+          learning: { enabled: true, total: 0, lastAt: 0 },
+          influence: { total: 0, byKey: {}, last: null },
+          shortvideo: { enabled: Boolean(settings().shortvideo?.enabled), defaultPlatform: 'douyin', platforms: Object.keys(PLATFORMS), openSessions: [] },
+          chat: { enabled: Boolean(settings().chat?.enabled), defaultPlatform: 'qq', platforms: Object.keys(CHAT_PLATFORMS), capabilities: [], openSessions: [], inbound: { connected: false, url: '', lastError: '' }, qq: { busy: false, queued: 0, status: null, timeoutSeconds: 60 }, inbox: { total: 0, unread: 0, items: [] } },
+          autonomy: { lastRunAt: 0, lastAct: null, inner: null, agency: { notebook: [], research: null, events: [], traits: {}, agenda: [], voiceAudit: [], failures: { counts: {}, last: [], events: [] }, heartbeat: { beats: {}, ago: {} }, quietReason: '', upgrades: { enabled: true, autoPull: false, checkedAt: 0, version: 0, items: [], resolved: [], history: [], upstream: null, lastPull: null } }, intents: [] },
+          dataDir,
+        })
+        return
+      }
     }
 
     if (method === 'GET' && route === '/diag') {
