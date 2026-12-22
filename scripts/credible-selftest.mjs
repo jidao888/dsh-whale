@@ -62,7 +62,7 @@ console.log('=== 3. explainVoice / tokens ===')
 console.log('')
 console.log('=== 4. index.js 接线：验真才发、没过的不发并留证 ===')
 {
-  check('import credible', src.includes("from './src/credible.js'"))
+  check('import credible', (src.includes("from './src/credible.js'") || src.includes("loadSrc('credible.js')")))
   check('发之前验真', /const check = verifyVoice\(message, sources\)/.test(src) && /if \(!check\.ok\) \{/.test(src))
   check('没过的不发，记 unreal- 原因', /skipped: `unreal-\$\{check\.reason\}`/.test(src))
   check('没过的进 voiceAudit', /audit\(\{ text: message\.slice\(0, 120\), ok: false, reason: check\.reason/.test(src))

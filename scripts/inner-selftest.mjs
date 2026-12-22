@@ -55,7 +55,7 @@ console.log('=== 3. 「主动开口」的提示词与清洗 ===')
 console.log('')
 console.log('=== 4. index.js 接线：没有任何地方把模板当消息发出去 ===')
 {
-  check('import inner', src.includes("from './src/inner.js'"))
+  check('import inner', (src.includes("from './src/inner.js'") || src.includes("loadSrc('inner.js')")))
   check('没有 sendText(intent.text)', !/sendText\(intent\.text\)/.test(src))
   check('没有 followup 递念头', !/followup\([^)]*intent\.text/.test(src))
   check('有 thinkAboutIntent / speakToOwner / runIntent', /const thinkAboutIntent = async/.test(src) && /const speakToOwner = async/.test(src) && /const runIntent = async/.test(src))

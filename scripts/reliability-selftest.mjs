@@ -100,7 +100,7 @@ console.log('=== 6. 说清「为什么安静」 ===')
 console.log('')
 console.log('=== 7. index.js 接线 ===')
 {
-  check('import reliability', src.includes("from './src/reliability.js'"))
+  check('import reliability', (src.includes("from './src/reliability.js'") || src.includes("loadSrc('reliability.js')")))
   check('state 初始化 failures/heartbeat/voiceAudit', /failures: \{ events: \[\], counts: \{\} \},\n\s+heartbeat: \{\},\n\s+voiceAudit: \[\],/.test(src))
   check('noteFail 记失败', /const noteFail = \(where, reasonOrError/.test(src) && /recordFail\(stateStore\.value\.failures/.test(src))
   check('退避：冷却中不产生念头', /shouldRetry\(stateStore\.value\.failures, reason, Date\.now\(\)\)\.ok/.test(src) && /skipped: reason/.test(src))

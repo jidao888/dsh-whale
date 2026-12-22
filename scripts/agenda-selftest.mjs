@@ -98,7 +98,7 @@ console.log('=== 5. 白名单：自主线索只能想/查，不能对外做事 =
 console.log('')
 console.log('=== 6. index.js 接线 ===')
 {
-  check('import agenda', src.includes("from './src/agenda.js'"))
+  check('import agenda', (src.includes("from './src/agenda.js'") || src.includes("loadSrc('agenda.js')")))
   check('state 初始化 agenda', /agenda: createAgenda\(\)/.test(src))
   check('琢磨时优先接着线索', /const q = pickAgenda\(\)\?\.title \|\| intent\.text/.test(src))
   check('问出具体问题 → 自己开一条线索', /openAgenda\(stateStore\.value\.agenda, \{ title: `弄明白：\$\{query\}`/.test(src))

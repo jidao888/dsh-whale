@@ -48,7 +48,7 @@ console.log('')
 console.log('=== 3. index.js 接线 ===')
 {
   const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  check('import inbox', src.includes("from './src/inbox.js'"))
+  check('import inbox', (src.includes("from './src/inbox.js'") || src.includes("loadSrc('inbox.js')")))
   check('默认 onebot 带 wsUrl', /wsUrl: 'ws:\/\/127\.0\.0\.1:3001'/.test(src))
   check('WebSocket 入站监听', /new WebSocket\(url\)/.test(src))
   check('parseOneBotEvent 解析入站', /parseOneBotEvent\(payload/.test(src))

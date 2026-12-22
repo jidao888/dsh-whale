@@ -18,84 +18,95 @@
 
 import { fileURLToPath } from 'node:url'
 import fs from 'node:fs'
+import { statSync } from 'node:fs'
 import { execFile } from 'node:child_process'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 
-import { JsonStore, resolveDshHome, DATA_DIR_NAME } from './src/store.js'
-import { withDefaults } from './src/settings.js'
-import { createUpgrades, selfCheckUpgrade, autoFixUpgrades, pendingUpgrades, renderUpgrades, checkUpstream, pullUpstream } from './src/upgrade.js'
-import { MemoryIndex } from './src/memory.js'
-import { BrowserBridge } from './src/browser.js'
-import { PLATFORMS, openPlatform } from './src/shortvideo.js'
-import { CHAT_PLATFORMS, capabilityMatrix as chatCapabilities, openChat } from './src/chat.js'
-import { detectFfmpeg, renderScenes, renderCover, findFont } from './src/render.js'
-import { ensureFfmpeg } from './src/ffmpeg-provision.js'
-import { fetchLatestVersion } from './src/version-feed.js'
-import { downloadNewVersion, downloadNewVersionListing, validateNewVersion, applyFiles } from './src/self-update.js'
-import { readQqLogin, refreshQqCode, startNapCat, findNapCatDir } from './src/napcat.js'
-import {
+const { JsonStore, resolveDshHome, DATA_DIR_NAME } = await loadSrc('store.js')
+const { withDefaults } = await loadSrc('settings.js')
+const { createUpgrades, selfCheckUpgrade, autoFixUpgrades, pendingUpgrades, renderUpgrades, checkUpstream, pullUpstream } = await loadSrc('upgrade.js')
+const { MemoryIndex } = await loadSrc('memory.js')
+const { BrowserBridge } = await loadSrc('browser.js')
+const { PLATFORMS, openPlatform } = await loadSrc('shortvideo.js')
+const { CHAT_PLATFORMS, capabilityMatrix: chatCapabilities, openChat } = await loadSrc('chat.js')
+const { detectFfmpeg, renderScenes, renderCover, findFont } = await loadSrc('render.js')
+const { ensureFfmpeg } = await loadSrc('ffmpeg-provision.js')
+const { fetchLatestVersion } = await loadSrc('version-feed.js')
+const { downloadNewVersion, downloadNewVersionListing, validateNewVersion, applyFiles } = await loadSrc('self-update.js')
+const { readQqLogin, refreshQqCode, startNapCat, findNapCatDir } = await loadSrc('napcat.js')
+const {
   createEmotionState, applyStimulus, decayState, renderMood,
   dominantEmotion, dominantDrive, DEFAULT_PERSONA, LEGACY_PERSONAS,
   EMOTIONS, DRIVES, EMOTION_LABELS, DRIVE_LABELS,
-} from './src/persona.js'
-import {
+} = await loadSrc('persona.js')
+const {
   createLifeState, tickLife, goSleep, wakeUp, renderLife, isPastBedtime,
   LIFE_DEFAULTS,
-} from './src/life.js'
-import {
+} = await loadSrc('life.js')
+const {
   GROWTH_DEFAULTS, GROWTH_LABELS, createGrowth, observe, baselineShift, renderGrowth, describeGrowth,
-} from './src/growth.js'
-import { healState, healChunks, countNoise, trimList, healthScore } from './src/health.js'
-import { personaWithDrift, rollDrift } from './src/evolve.js'
-import { applyLayers, layerStats } from './src/memoryLayers.js'
-import {
+} = await loadSrc('growth.js')
+const { healState, healChunks, countNoise, trimList, healthScore } = await loadSrc('health.js')
+const { personaWithDrift, rollDrift } = await loadSrc('evolve.js')
+const { applyLayers, layerStats } = await loadSrc('memoryLayers.js')
+const {
   assessEmotion, empathyHint, createConcerns, addConcern, extractConcern, settleConcerns,
   pendingConcerns, renderConcerns, OTHER_LABELS,
-} from './src/affect.js'
-import { phaseOf, phaseText, isQuietHour, renderPhase } from './src/rhythm.js'
-import {
+} = await loadSrc('affect.js')
+const { phaseOf, phaseText, isQuietHour, renderPhase } = await loadSrc('rhythm.js')
+const {
   parseOneBotEvent, createInbox, pushInbox, unreadInbox, ackInbox, renderInbox, inboxSummary,
-} from './src/inbox.js'
-import { moonlamp, renderMoonlamp, moonlampSummary } from './src/moonlamp.js'
-import { humanityOf, renderHumanity, humanityView, SEVEN_SINS, FIVE_POISONS, SIX_DESIRES, FOUR_FASTS, FOUR_THIEVES, EMOTION_ORGANS } from './src/human.js'
-import {
+} = await loadSrc('inbox.js')
+const { moonlamp, renderMoonlamp, moonlampSummary } = await loadSrc('moonlamp.js')
+const { humanityOf, renderHumanity, humanityView, SEVEN_SINS, FIVE_POISONS, SIX_DESIRES, FOUR_FASTS, FOUR_THIEVES, EMOTION_ORGANS } = await loadSrc('human.js')
+const {
   createQqHistory, pushQqHistory, buildQqSystem, toModelMessages, collectStreamText, trimReply, askModel,
-} from './src/qqchat.js'
-import { detectBrowsePromise, claimsPastAction, promisePlatform } from './src/commit.js'
-import {
+} = await loadSrc('qqchat.js')
+const { detectBrowsePromise, claimsPastAction, promisePlatform } = await loadSrc('commit.js')
+const {
   INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, buildMindSystem, buildMindPrompt,
   buildVoiceSystem, buildVoicePrompt, cleanVoice,
-} from './src/inner.js'
-import {
+} = await loadSrc('inner.js')
+const {
   appendNotebook, thoughtEntry, saidEntry, growByEvent, growthEvents, careTick, feedFromOwner,
   buildGroundedVoiceSystem, buildGroundedVoicePrompt, EVENT_GROWTH,
-} from './src/agency.js'
-import {
+} = await loadSrc('agency.js')
+const {
   researchQuery, searchWeb, renderResearch, buildResearchPrompt, parseBingResults, buildQuestionPrompt, cleanQuestion,
-} from './src/research.js'
-import {
+} = await loadSrc('research.js')
+const {
   createAgenda, openAgendas, openAgenda, stepAgenda, markStuck, archiveStale, renderAgenda, agendaView,
   AGENDA_LIMITS, isAgendaActionAllowed,
-} from './src/agenda.js'
-import {
+} = await loadSrc('agenda.js')
+const {
   FAIL, FAIL_POLICY, classifyError, recordFail, shouldRetry, clearFail, failureSummary, beat, heartbeatSummary, explainQuiet,
-} from './src/reliability.js'
-import { verifyVoice, explainVoice, contentTokens } from './src/credible.js'
-import { rummage, renderRummage } from './src/rummage.js'
-import {
+} = await loadSrc('reliability.js')
+const { verifyVoice, explainVoice, contentTokens } = await loadSrc('credible.js')
+const { rummage, renderRummage } = await loadSrc('rummage.js')
+const {
   atlasOf, renderAtlas, dream, renderDream, createMimosa, plantSeed, touchSeeds, renderMimosa,
   pickSeed, mimosaSummary,
-} from './src/mindgarden.js'
-import { createLoci, recordLoci, advanceLoci, renderLoci, lociSummary, LOCI_STAGE_LABELS } from './src/loci.js'
-import {
+} = await loadSrc('mindgarden.js')
+const { createLoci, recordLoci, advanceLoci, renderLoci, lociSummary, LOCI_STAGE_LABELS } = await loadSrc('loci.js')
+const {
   createProjects, addProject, startStage, completeStage, reviewStage, renderProjects,
   dueForReview, projectStats, setProjectStatus, currentStage, PROJECT_DEFAULTS,
-} from './src/projects.js'
-import {
+} = await loadSrc('projects.js')
+const {
   createContactState, recordContactSent, recordIncoming, canContact, stashExpression,
   pickExpression, markExpressionSaid, renderExpressions, contactSummary, CONTACT_DEFAULTS,
-} from './src/contact.js'
+} = await loadSrc('contact.js')
+
+/**
+ * 重载插件时 DSH 会重新执行本文件，但 Node 的 ESM 缓存会把已经 import 过的 src/*.js 留在内存里
+ * （主进程没重启，同一个 URL 直接给旧模块）——于是「重载」只换了 index.js，src 里改的全没生效。
+ * 这里给每个 src 文件带上它的 mtime 当查询串：文件没改就复用缓存，改了就重新加载。
+ */
+function srcVersion(file) {
+  try { return '?v=' + Math.trunc(statSync(new URL('./src/' + file, import.meta.url)).mtimeMs).toString(36) } catch { return '' }
+}
+function loadSrc(file) { return import(new URL('./src/' + file + srcVersion(file), import.meta.url).href) }
 
 export const name = 'whale'
 export const inject = ['systemPrompt', 'tools', 'sessionQuery', 'agentDefaultModel', 'llm', 'webServer']

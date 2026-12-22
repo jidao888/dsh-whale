@@ -96,7 +96,7 @@ console.log('')
 console.log('=== 7. index.js 接线检查 ===')
 {
   const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  check('import affect', src.includes("from './src/affect.js'"))
+  check('import affect', (src.includes("from './src/affect.js'") || src.includes("loadSrc('affect.js')")))
   check('用户消息进来时 assessEmotion', /assessEmotion\(text\)/.test(src))
   check('维护牵挂：settleConcerns + addConcern', /settleConcerns\(stateStore\.value\.concerns/.test(src) && /addConcern\(stateStore\.value\.concerns/.test(src))
   check('提示词注册 whale/affect', /name: 'whale\/affect'[\s\S]{0,80}affectText\(\)/.test(src))

@@ -97,7 +97,7 @@ console.log('')
 console.log('=== 7. index.js 接线检查 ===')
 {
   const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  check('import memoryLayers', src.includes("from './src/memoryLayers.js'"))
+  check('import memoryLayers', (src.includes("from './src/memoryLayers.js'") || src.includes("loadSrc('memoryLayers.js')")))
   check('memoryText 用 applyLayers', /applyLayers\(hits/.test(src))
   check('有 layers 默认设置', /layers: \{ enabled: true, detailDays: 7, fadeDays: 60 \}/.test(src))
   check('概要层有标注', /marks\.push\('概要'\)/.test(src))

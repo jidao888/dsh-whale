@@ -136,7 +136,7 @@ console.log('=== 5. 先问对问题 ===')
 console.log('')
 console.log('=== 6. index.js 接线 ===')
 {
-  check('import research', src.includes("from './src/research.js'"))
+  check('import research', (src.includes("from './src/research.js'") || src.includes("loadSrc('research.js')")))
   check('好奇 → 调 searchWeb', /intent\.drive === 'curiosity'/.test(src) && /searchWeb\(query/.test(src))
   check('先让模型挑具体问题', /buildQuestionPrompt\(/.test(src) && /cleanQuestion\(picked\)/.test(src))
   check('查到的写进 state.research', /stateStore\.value\.research = research/.test(src))

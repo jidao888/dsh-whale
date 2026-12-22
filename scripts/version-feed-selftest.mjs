@@ -79,7 +79,7 @@ console.log('=== 6. 接线：index.js 的版本检查用多源、报错记来源
   const { fileURLToPath } = await import('node:url')
   const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
   const idx = fs.readFileSync(path.join(ROOT, 'index.js'), 'utf8')
-  check('index.js import 了 fetchLatestVersion', idx.includes("import { fetchLatestVersion } from './src/version-feed.js'"))
+  check('index.js import 了 fetchLatestVersion', (idx.includes("from './src/version-feed.js'") || idx.includes("loadSrc('version-feed.js')")))
   check('checkByVersion 不再自己 fetch raw 单个 URL', !idx.includes("const res = await fetch(url)") && idx.includes('await fetchLatestVersion()'))
   check('upstream 记录 source（设置页能说数据来自哪）', idx.includes('source: found.source'))
   check('新模块在 src 下随包发布', fs.existsSync(path.join(ROOT, 'src/version-feed.js')))

@@ -83,7 +83,7 @@ console.log('=== 3. 没做过却说得像做过 → claimsPastAction ===')
 console.log('')
 console.log('=== 4. index.js 接线：承诺 → 真去翻 → 拿真标题回来讲；没成如实说 ===')
 {
-  check('import commit 的三件', idx.includes("from './src/commit.js'") && idx.includes('detectBrowsePromise') && idx.includes('claimsPastAction'))
+  check('import commit 的三件', (idx.includes("from './src/commit.js'") || idx.includes("loadSrc('commit.js')")) && idx.includes('detectBrowsePromise') && idx.includes('claimsPastAction'))
   check('state 里有 browseTasks 存储', idx.includes('browseTasks: [],') && idx.includes('stateStore.value.browseTasks'))
   check('QQ 回复发出后会检查承诺', /pushQqHistory\(qqHistory, 'assistant', reply, Date\.now\(\)\)[\s\S]{0,300}queueBrowseFromReply\(reply\)/.test(idx))
   check('queueBrowseFromReply 存任务并真去跑 runBrowseTask', idx.includes('const queueBrowseFromReply = (reply) =>') && idx.includes('runBrowseTask(task)'))

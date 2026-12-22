@@ -83,7 +83,7 @@ console.log('=== 5. 初始人格与迁移 ===')
 
   // index.js 的 personaText 用 personaWithDrift + 成长可关
   const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  check('index.js 引入 evolve', src.includes("from './src/evolve.js'"))
+  check('index.js 引入 evolve', (src.includes("from './src/evolve.js'") || src.includes("loadSrc('evolve.js')")))
   check('personaText 用 personaWithDrift', /personaWithDrift\(String\(s\.persona/.test(src))
   check('growth 开关能关掉漂移', /enabled: s\.growth\?\.enabled !== false/.test(src))
 }

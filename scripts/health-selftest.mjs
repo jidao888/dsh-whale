@@ -148,7 +148,7 @@ console.log('')
 console.log('=== 9. index.js 接线：selfCheck 真的调用了这些修复 ===')
 {
   const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  check('引入 src/health.js', src.includes("from './src/health.js'"))
+  check('引入 src/health.js', (src.includes("from './src/health.js'") || src.includes("loadSrc('health.js')")))
   check('selfCheck 调用 healState', /healState\(stateStore\.value/.test(src))
   check('selfCheck 调用 healChunks', /healChunks\(chunks\)/.test(src))
   check('selfCheck 调用 trimList', /trimList\(/.test(src))

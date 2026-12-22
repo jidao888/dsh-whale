@@ -64,7 +64,7 @@ console.log('')
 console.log('=== 5. index.js 接线检查 ===')
 {
   const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  check('import rhythm', src.includes("from './src/rhythm.js'"))
+  check('import rhythm', (src.includes("from './src/rhythm.js'") || src.includes("loadSrc('rhythm.js')")))
   check('有 rhythm 默认设置', /rhythm: \{ enabled: true \}/.test(src))
   check('提示词注册 whale/rhythm', /name: 'whale\/rhythm'[\s\S]{0,80}rhythmText\(\)/.test(src))
   // 改过：安静时段不该把念头整个吞掉；念头照常生成，只拦「主动开口」那一步

@@ -140,7 +140,7 @@ console.log('')
 console.log('=== 6. index.js 接线 ===')
 {
   const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
-  check('import rummage/mindgarden/loci', src.includes("from './src/rummage.js'") && src.includes("from './src/mindgarden.js'") && src.includes("from './src/loci.js'"))
+  check('import rummage/mindgarden/loci', (src.includes("from './src/rummage.js'") || src.includes("loadSrc('rummage.js')")) && (src.includes("from './src/mindgarden.js'") || src.includes("loadSrc('mindgarden.js')")) && (src.includes("from './src/loci.js'") || src.includes("loadSrc('loci.js')")))
   check('whale_garden 工具已注册', src.includes("name: 'whale_garden'"))
   check('提示词 whale/garden', /name: 'whale\/garden'/.test(src))
   check('用户消息里碰含羞草 touchSeeds', /touchSeeds\(stateStore\.value\.mimosa, text/.test(src))

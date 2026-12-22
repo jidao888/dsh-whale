@@ -182,7 +182,7 @@ console.log('=== 4.5 回到已解决再打开：数组不许留空洞（null）=
 console.log('')
 console.log('=== 5. index.js / client.js 接线 ===')
 {
-  check('引入 upgrade.js', /from '\.\/src\/upgrade\.js'/.test(src))
+  check('引入 upgrade.js', /from '\.\/src\/upgrade\.js'/.test(src) || src.includes("loadSrc('upgrade.js')"))
   check('DEFAULT_SETTINGS 有 upgrade 开关（默认开自动拉）', /upgrade: \{ enabled: true, pull: true, checkEveryHours: 6 \}/.test(src))
   check('state 初始化 upgrades', /upgrades: createUpgrades\(\)/.test(src))
   check('维护节拍里自查 + 自动修', /selfCheckUpgrade\(prev, stateStore\.value, Date\.now\(\)\)/.test(src) && /autoFixUpgrades\(prev, stateStore\.value, Date\.now\(\)\)/.test(src))
