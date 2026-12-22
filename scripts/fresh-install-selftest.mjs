@@ -137,6 +137,7 @@ try {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   check('package.json files 覆盖 src（新模块会被带上）', Array.isArray(pkg.files) && pkg.files.includes('src'))
   check('package.json 发布不带 vendor 二进制（ffmpeg 自动下载）', !pkg.files.some((f) => /vendor/.test(f)))
+  check('README / CHANGELOG / package.json 这些文本文件里没有 NUL 坏字符', ['README.md', 'CHANGELOG.md', 'package.json'].every((f) => !fs.readFileSync(path.join(ROOT, f)).includes(0)))
   check('README 里没有本机私有路径 / 个人 QQ 号', !/E:[\\/]DSH/.test(readme) && !/255295226|1414188005/.test(readme))
   check('README 聊天一节讲的是 OneBot 11 + 设置页二维码，不是网页版', readme.includes('OneBot 11') && readme.includes('QQ 登录') && readme.includes('二维码') && !/网页版微信/.test(readme))
   check('README 有「升级」一节（新用户知道在哪更新）', /^## 升级$/m.test(readme) && readme.includes('升级到新版本') && readme.includes('升级完要重载插件或重启 DSH'))

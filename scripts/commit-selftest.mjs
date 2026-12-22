@@ -120,6 +120,7 @@ console.log('=== 5. 20:18 那句「我现在是真去，翻完回来告诉你具
     check('补做的任务照样走 runBrowseTask', seg.includes('runBrowseTask(task)'))
   }
   check('已经完成过的任务不会再补做（已有该 at 的任务就跳过）', idx.includes('t.id === id || t.at === at'))
+  check('qqStatus.at 不被旧值盖掉（新时间放最后）', /qqStatus = \{ \.\.\.\(stateStore\.value\.qqStatus \?\? \{\}\), \.\.\.patch, at: Date\.now\(\) \}/.test(idx))
 }
 
 console.log('')

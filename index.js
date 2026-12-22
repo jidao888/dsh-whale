@@ -568,7 +568,8 @@ export function apply(ctx, pluginConfig) {
 
   /** QQ 回复的状态（给 /state 看，省得黑盒黑到「又白痴了」） */
   const setQqStatus = (patch) => {
-    stateStore.value.qqStatus = { at: Date.now(), ...(stateStore.value.qqStatus ?? {}), ...patch }
+    // at 要放最后：旧对象里也有 at，放前面会被盖掉（之前 qqStatus.at 一直停在 12-20）
+    stateStore.value.qqStatus = { ...(stateStore.value.qqStatus ?? {}), ...patch, at: Date.now() }
     stateStore.schedule()
   }
 
