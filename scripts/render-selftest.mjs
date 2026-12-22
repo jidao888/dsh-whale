@@ -256,6 +256,50 @@ try {
   check('QQ 登录卡片带「用手机 QQ 扫码」按钮', chatLoginFlat.includes('用手机 QQ 扫码'))
   check('QQ 登录卡片提示在设置页内直接扫码', chatLoginFlat.includes('手机 QQ 扫这个码'))
   check('聊天页不再有「打开网页版」按钮', !chatLoginFlat.includes('打开网页版'))
+
+  // QQ 近况卡片（/state 的 chat.inbound / chat.qq）：连上没有、上一句、答应去办的事到哪一步了
+  {
+    const chatBase = JSON.parse(JSON.stringify(fakeState.chat))
+    fakeState.chat.inbound = { connected: true, url: 'ws://127.0.0.1:3001', lastError: '' }
+    fakeState.chat.qq = {
+      busy: false, queued: 0,
+      status: { ok: true, last: '弄好了：三块旧备忘补回了当时的样子', at: Date.now() - 60000, elapsedMs: 4200 },
+      workTasks: [
+        { id: 'wt1', at: Date.now() - 3600000, text: '我这就拿「长期记忆别只剩摘要」这条开刀，做完了回来给你看结果', status: 'done', report: '翻完了那些一行行的备忘，挑出 3 条能还原当时样子的补进去了。', error: '' },
+        { id: 'wt2', at: Date.now() - 600000, text: '我这就去把 README 的页签数改对', status: 'failed', report: '', error: '这会儿没有活着的会话能干活' },
+        { id: 'wt3', at: Date.now() - 30000, text: '我这就去补测试', status: 'running', report: '', error: '' },
+      ],
+      browseTasks: [{ platform: 'douyin', status: 'done' }],
+    }
+    hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
+    const q = JSON.stringify(expand(Page()))
+    check('聊天页有「QQ 近况」卡片', q.includes('QQ 近况'))
+    check('QQ 近况显示收消息「已连上」', q.includes('收消息') && q.includes('已连上'))
+    check('QQ 近况显示上一句回了什么', q.includes('上一句回了') && q.includes('弄好了：三块旧备忘补回了当时的样子'))
+    check('QQ 近况列出「答应去办的事」并显示原文', q.includes('答应去办的事') && q.includes('长期记忆别只剩摘要'))
+    check('办完的那条显示「办完了」和结果摘要', q.includes('办完了') && q.includes('挑出 3 条能还原当时样子'))
+    check('没办成的那条显示「没办成」和真实原因', q.includes('没办成') && q.includes('这会儿没有活着的会话能干活'))
+    check('正在办的那条显示「正在办」', q.includes('正在办') && q.includes('我这就去补测试'))
+    check('说了要去翻的短视频也显示状态', q.includes('说要去翻的短视频') && q.includes('douyin 办完了'))
+
+    // 上一句出错：不藏，直接把错因显示出来
+    fakeState.chat.qq.status = { ok: false, error: '模型 60 秒没返回', at: Date.now() }
+    hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
+    const qErr = JSON.stringify(expand(Page()))
+    check('上一句失败时显示「上一句出错」和原因', qErr.includes('上一句出错') && qErr.includes('模型 60 秒没返回'))
+
+    // 还没答应过：给一句空状态，不是一片空白
+    fakeState.chat.qq = { busy: false, queued: 0, status: null, workTasks: [], browseTasks: [] }
+    fakeState.chat.inbound = { connected: false, url: 'ws://127.0.0.1:3001', lastError: 'ws error' }
+    hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
+    const qEmpty = JSON.stringify(expand(Page()))
+    check('还没答应过事时显示空状态「还没答应过要办什么事」', qEmpty.includes('还没答应过要办什么事'))
+    check('收消息没连上时显示「没连上」', qEmpty.includes('没连上'))
+
+    // 还原，别影响后面的断言
+    for (const k of Object.keys(fakeState.chat)) delete fakeState.chat[k]
+    Object.assign(fakeState.chat, chatBase)
+  }
   // 维护页签：健康分 + 发现的毛病 + 修复动作
   hooks.cursor = 0
   hooks.values[0] = fakeState

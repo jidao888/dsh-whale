@@ -289,6 +289,21 @@ window.__ModuleLoader__.load({
       empty: '暂无数据',
       loading: '加载中…',
       error: '出错了',
+      qqOverview: 'QQ 近况',
+      qqInbound: '收消息',
+      qqInboundOn: '已连上',
+      qqInboundOff: '没连上',
+      qqBusy: '正在回上一条',
+      qqIdle: '这会儿空着',
+      qqLastReply: '上一句回了',
+      qqLastError: '上一句出错',
+      qqPromises: '答应去办的事',
+      qqPromisesEmpty: '还没答应过要办什么事',
+      qqTaskQueued: '排队中',
+      qqTaskRunning: '正在办',
+      qqTaskDone: '办完了',
+      qqTaskFailed: '没办成',
+      qqBrowse: '说要去翻的短视频',
     }
 
     const EN = {
@@ -543,6 +558,21 @@ window.__ModuleLoader__.load({
       empty: 'No data',
       loading: 'Loading…',
       error: 'Something went wrong',
+      qqOverview: 'QQ at a glance',
+      qqInbound: 'Inbound',
+      qqInboundOn: 'connected',
+      qqInboundOff: 'not connected',
+      qqBusy: 'replying to the last message',
+      qqIdle: 'idle',
+      qqLastReply: 'Last reply',
+      qqLastError: 'Last reply failed',
+      qqPromises: 'Promises to get things done',
+      qqPromisesEmpty: 'No promises made yet',
+      qqTaskQueued: 'queued',
+      qqTaskRunning: 'in progress',
+      qqTaskDone: 'done',
+      qqTaskFailed: 'failed',
+      qqBrowse: 'Short-video promises',
     }
 
     /** 页面可能挂在子路径下，接口跟着挂载点走。 */
@@ -1853,8 +1883,59 @@ window.__ModuleLoader__.load({
             ['login', t('chatLogin')],
             ['read', t('chatRead')],
           ]
+          // QQ 近况：收消息连上没有 / 上一句回了什么或错在哪 / 答应去办的事现在到哪一步了。
+          // 全是 /state 的 chat.inbound 与 chat.qq 真实数据，不编。
+          const qqNow = chatState.qq || {}
+          const qqIn = chatState.inbound || {}
+          const qqLast = qqNow.status || null
+          const qqWork = Array.isArray(qqNow.workTasks) ? qqNow.workTasks : []
+          const qqBrowse = Array.isArray(qqNow.browseTasks) ? qqNow.browseTasks : []
+          const taskLabel = (st) => st === 'done' ? t('qqTaskDone') : st === 'failed' ? t('qqTaskFailed') : st === 'running' ? t('qqTaskRunning') : t('qqTaskQueued')
+          const taskColor = (st) => st === 'failed' ? THEME.danger : st === 'done' ? THEME.accent : st === 'running' ? THEME.warn : THEME.inkDim
+          const hhmm = (ms) => { try { const d = new Date(Number(ms) || 0); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` } catch { return '' } }
+          const qqPill = (text, color) => h('span', { style: { fontSize: 11, padding: '2px 8px', borderRadius: 999, border: `1px solid ${color}`, color } }, text)
+          const qqOverviewCard = h('div', { style: { marginTop: 14, padding: 14, borderRadius: 12, border: `1px solid ${THEME.line}`, background: THEME.panelAlt } },
+            h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
+              h('strong', { style: { fontSize: 14 } }, t('qqOverview')),
+              h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
+                qqPill(`${t('qqInbound')}：${qqIn.connected ? t('qqInboundOn') : t('qqInboundOff')}`, qqIn.connected ? THEME.accent : THEME.inkDim),
+                qqPill(qqNow.busy ? t('qqBusy') : t('qqIdle'), qqNow.busy ? THEME.warn : THEME.inkDim),
+              ),
+            ),
+            qqIn.lastError && !qqIn.connected ? h('div', { style: { ...C.hint, color: THEME.warn } }, `${qqIn.url || ''} ${qqIn.lastError}`) : null,
+            qqLast
+              ? h('div', { style: { ...C.item, marginTop: 6 } },
+                  h('div', { style: { fontSize: 11, color: qqLast.ok === false ? THEME.danger : THEME.inkDim, marginBottom: 2 } },
+                    `${qqLast.ok === false ? t('qqLastError') : t('qqLastReply')} · ${hhmm(qqLast.at)}${Number.isFinite(qqLast.elapsedMs) ? ' · ' + Math.round(qqLast.elapsedMs / 1000) + 's' : ''}`),
+                  qqLast.ok === false
+                    ? h('div', { style: { color: THEME.danger } }, String(qqLast.error || '').slice(0, 200))
+                    : h('div', {}, String(qqLast.last || '').slice(0, 200)),
+                )
+              : null,
+            h('div', { style: { ...C.label, marginTop: 10 } }, `${t('qqPromises')}（${qqWork.length}）`),
+            qqWork.length === 0
+              ? h('div', { style: { ...C.hint, margin: 0 } }, t('qqPromisesEmpty'))
+              : h('div', { style: C.list },
+                  qqWork.slice(-6).reverse().map((task, i) => h('div', { key: task.id || i, style: C.item },
+                    h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 2 } },
+                      qqPill(taskLabel(task.status), taskColor(task.status)),
+                      h('span', { style: { fontSize: 11, color: THEME.inkDim } }, hhmm(task.at)),
+                    ),
+                    h('div', { style: { fontSize: 12 } }, String(task.text || '').replace(/\s+/g, ' ').slice(0, 90)),
+                    task.status === 'done' && task.report
+                      ? h('div', { style: { fontSize: 11, color: THEME.inkDim, marginTop: 2 } }, '↳ ' + String(task.report).replace(/\s+/g, ' ').slice(0, 120))
+                      : null,
+                    task.error ? h('div', { style: { fontSize: 11, color: THEME.danger, marginTop: 2 } }, String(task.error).slice(0, 120)) : null,
+                  )),
+                ),
+            qqBrowse.length > 0
+              ? h('div', { style: { ...C.label, marginTop: 10 } },
+                  `${t('qqBrowse')}：` + qqBrowse.slice(-3).map((task) => `${task.platform || ''} ${taskLabel(task.status)}`).join(' · '))
+              : null,
+          )
           body = h(Card, {},
             qqLoginCard,
+            qqOverviewCard,
             h('p', { style: C.hint }, t('chatHint')),
             h('div', { style: C.row },
               h(Toggle, {
