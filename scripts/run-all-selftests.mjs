@@ -48,6 +48,7 @@ const order = [
   'qq-login-selftest.mjs',
   'version-feed-selftest.mjs',
   'self-update-selftest.mjs',
+  'commit-selftest.mjs',
   'inner-selftest.mjs',
   'human-selftest.mjs',
   'qqchat-selftest.mjs',

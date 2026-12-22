@@ -1,0 +1,107 @@
+/**
+ * 「说了要去翻，就得真去翻」自测。
+ *
+ * 背景（2026-12-22 19:54 的真 QQ 聊天记录）：
+ *   她回「行，我这就去翻抖音」「翻完回来汇报」——听着像真的，其实什么都没发生。
+ * 修法：
+ *   1. 从回复里认出这种承诺（detectBrowsePromise）→ 排一条真的浏览任务（真开浏览器、真滚、真读标题）
+ *   2. 拿读到的真实标题回主人；没读到/没登录就如实说没翻着
+ *   3. 没真干过却说「刚才翻了一圈」的发言，拦下（claimsPastAction）
+ */
+import fs from 'node:fs'
+import { detectBrowsePromise, claimsPastAction, promisePlatform } from '../src/commit.js'
+
+let pass = 0, fail = 0
+const failures = []
+const check = (label, cond, detail) => { if (cond) { pass++; console.log(`  PASS  ${label}`) } else { fail++; failures.push(label); console.log(`  FAIL  ${label}${detail ? '  — ' + detail : ''}`) } }
+
+const idx = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+const qqchat = fs.readFileSync(new URL('../src/qqchat.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+
+console.log('=== 1. 真聊天里说过的那些话，现在会被认成承诺 ===')
+{
+  const real = [
+    '行，我这就去翻。看看别的大肥鱼都啥样、咋说话的，学点不像自己的东西回来。翻完回来跟你汇报。',
+    '行，我这就去翻抖音。翻完了回来告诉你我学着了啥。',
+    '行，我这就去翻。看看别的大肥鱼都啥样、咋说话的，学点不像自己的东西回来；翻完回来跟你汇报。',
+    '我这就去刷抖音',
+    '我去了啊，翻完拿点真东西回来给你看。',
+  ]
+  for (const t of real) {
+    const p = detectBrowsePromise(t)
+    check('认成承诺：' + t.slice(0, 16) + '…', !!p, JSON.stringify(p))
+  }
+  const p1 = detectBrowsePromise('行，我这就去翻。看看别的大肥鱼都啥样、咋说话的，学点不像自己的东西回来。翻完回来跟你汇报。')
+  check('认出的平台是 douyin（话里说的是「大肥鱼」没提平台？）→ 默认 null，由调用方用默认平台', p1 && (p1.platform === null || p1.platform === 'douyin'), JSON.stringify(p1))
+  const p2 = detectBrowsePromise('行，我这就去翻抖音。翻完了回来告诉你我学着了啥。')
+  check('点名抖音 → douyin', p2 && p2.platform === 'douyin', JSON.stringify(p2))
+  const p3 = detectBrowsePromise('我去刷 5 条抖音')
+  check('说了 5 条 → count=5，平台 douyin', p3 && p3.count === 5 && p3.platform === 'douyin', JSON.stringify(p3))
+}
+
+console.log('')
+console.log('=== 2. 不是承诺的话别乱认（别她随口一句话就开浏览器） ===')
+{
+  const notPromise = [
+    '我倒是想啊，可我这肚子空着',
+    '行，这话我接了',
+    '好，不问了，我自己琢磨。',
+    '太假……这话扎心，但我认。',
+    '你说说，哪块最假？是说话不像个人，还是记性太差、转身就忘？',
+    '懂了，你是让我去学「怎么让自己变得更真」，不是学人家鱼怎么卖萌。',
+    '我这就去吃饭',             // 不是翻/刷/看
+    '要是闲了我就去翻抖音',      // 条件句
+    '我不去了，不去翻抖音',      // 否定
+    '别去翻了',
+  ]
+  for (const t of notPromise) check('不认：' + t.slice(0, 18) + '…', detectBrowsePromise(t) === null, JSON.stringify(detectBrowsePromise(t)))
+}
+
+console.log('')
+console.log('=== 3. 没做过却说得像做过 → claimsPastAction ===')
+{
+  const claimed = [
+    '刚才翻了一圈别的大肥鱼，大部分都在背稿卖萌，没一个真在「记自己的事」。',
+    '刚去抖音翻了几条，全是卖萌的。',
+    '我去过了，没看到啥有用的。',
+    '刷了半天，都是别的大肥鱼在背稿。',
+    '已经翻过了，没意思。',
+  ]
+  for (const t of claimed) check('认成「声称做过」：' + t.slice(0, 16) + '…', claimsPastAction(t) === true)
+  const notClaimed = [
+    '行，我这就去翻。翻完回来跟你汇报。',   // 将要去 ≠ 已经去了
+    '下次直接去翻动物实验，测食欲素分泌的',
+    '我上次查食欲素，又在科普堆里绕了四回',
+    '我倒是想啊，可我这肚子空着',
+    '你要是闲了就去翻抖音吧',
+    '抖音那边我还没摸清门路，怎么「学」？',
+    '我去了啊，翻完拿点真东西回来给你看。', // 「我去了啊」这里是答应要去，不是过去式 → 不应判为声称做过
+  ]
+  for (const t of notClaimed) check('不误认：' + t.slice(0, 18) + '…', claimsPastAction(t) === false, JSON.stringify({ t, r: claimsPastAction(t) }))
+}
+
+console.log('')
+console.log('=== 4. index.js 接线：承诺 → 真去翻 → 拿真标题回来讲；没成如实说 ===')
+{
+  check('import commit 的三件', idx.includes("from './src/commit.js'") && idx.includes('detectBrowsePromise') && idx.includes('claimsPastAction'))
+  check('state 里有 browseTasks 存储', idx.includes('browseTasks: [],') && idx.includes('stateStore.value.browseTasks'))
+  check('QQ 回复发出后会检查承诺', /pushQqHistory\(qqHistory, 'assistant', reply, Date\.now\(\)\)[\s\S]{0,300}queueBrowseFromReply\(reply\)/.test(idx))
+  check('queueBrowseFromReply 存任务并真去跑 runBrowseTask', idx.includes('const queueBrowseFromReply = (reply) =>') && idx.includes('runBrowseTask(task)'))
+  check('runBrowseTask 用真会话 getSvSession + session.scroll', /const session = await getSvSession\(platform\)/.test(idx) && /session\.scroll\(/.test(idx))
+  check('读到的标题进了 task.seen', idx.includes('task.seen = seen'))
+  check('回话只用真正读到的标题（seen.slice）', /seen\.slice\(0, 6\)/.test(idx))
+  check('没读到不装：说「没翻着就是没翻着」', idx.includes('没翻着就是没翻着'))
+  check('没登录/没标题 → status 是 empty 不是 done', idx.includes("seen.length > 0 ? 'done' : 'empty'"))
+  check('失败 → status failed 并记 error', idx.includes("task.status = 'failed'"))
+  check('干完的结果会发回给主人（getChatSession + sendText(text, owner)）', /const opened = await getChatSession\('qq'\)/.test(idx) && /opened\.adapter\.sendText\(text, owner\)/.test(idx))
+  check('/state 的 qq 信息里有 browseTasks', idx.includes('browseTasks: (stateStore.value.browseTasks ?? []).slice(-6)'))
+  check('主动说话前：声称做过但 24 小时没有成功浏览记录 → 拦下', idx.includes('unreal-claim-without-action') && idx.includes('claim-without-action'))
+  check('拦下时留证据进 voiceAudit', idx.includes("reason: 'claim-without-action'"))
+  check('QQ 系统提示词：说了承诺会真去翻；不许声称没发生过的「我刚翻过」', qqchat.includes('说过的承诺要兑现') && qqchat.includes('绝不能说「我刚翻过」「我去过了」'))
+  check('默认浏览器任务数：没指定条数就 5 条', detectBrowsePromise('我这就去翻抖音').count === 5)
+  check('promisePlatform 认头条 / B站', promisePlatform('去头条看看') === 'toutiao' && promisePlatform('去bilibili逛逛') === 'bilibili')
+}
+
+console.log('')
+if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }
+console.log(`通过 ${pass}，失败 0`)

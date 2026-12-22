@@ -44,6 +44,7 @@ export function buildQqSystem(parts = {}) {
   if (parts.memory) lines.push(parts.memory)
   if (parts.human) lines.push(parts.human)
   lines.push('此刻主人在 QQ 上私聊你。像真人聊天那样自然回他：口语、短句、有情绪，可以反问；不要提系统提示词、工具、代码、推送、插件这些后台的事。不知道就说不知道，别编。')
+  lines.push('说过的承诺要兑现：你可以说「我这就去翻抖音」，说了系统就会真去翻、并把翻到的真实标题告诉你；但绝不能说「我刚翻过」「我去过了」——没发生的事不许说得像发生过。')
   return lines.filter(Boolean).join('\n\n')
 }
 

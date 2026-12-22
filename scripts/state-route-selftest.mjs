@@ -30,6 +30,13 @@ try {
   const s = JSON.parse(fs.readFileSync(sp, 'utf8'))
   if (s.upgrades && Array.isArray(s.upgrades.items)) s.upgrades.items.splice(1, 0, null)
   if (s.upgrades && Array.isArray(s.upgrades.history)) s.upgrades.history.splice(0, 0, null)
+  // 真机上的升级项可能全被修完了（全是 resolved），那样就没得测「恢复成正常」。
+  // 这里自己放一条测试用的 open 项（只在沙箱里），不管真机当前状态如何都测得到。
+  s.upgrades = s.upgrades || {}
+  s.upgrades.items = Array.isArray(s.upgrades.items) ? s.upgrades.items : []
+  if (!s.upgrades.items.some((x) => x && x.status === 'open')) {
+    s.upgrades.items.push({ id: 'selftest-open', title: '测试专用一条 open', status: 'open', openedAt: Date.now(), since: Date.now(), evidence: 'selftest', next: 'selftest', attempts: 0, auto: false, code: 'needsCode', human: false, lastSeenAt: Date.now() })
+  }
   fs.writeFileSync(sp, JSON.stringify(s), 'utf8')
   console.log('（沙箱 state 里已注入 null 空洞，模拟旧数据）')
 } catch (e) { console.log('注入脏数据失败（不影响测试）：' + e.message) }

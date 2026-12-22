@@ -62,6 +62,7 @@ import { humanityOf, renderHumanity, humanityView, SEVEN_SINS, FIVE_POISONS, SIX
 import {
   createQqHistory, pushQqHistory, buildQqSystem, toModelMessages, collectStreamText, trimReply, askModel,
 } from './src/qqchat.js'
+import { detectBrowsePromise, claimsPastAction, promisePlatform } from './src/commit.js'
 import {
   INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, buildMindSystem, buildMindPrompt,
   buildVoiceSystem, buildVoicePrompt, cleanVoice,
@@ -284,6 +285,7 @@ export function apply(ctx, pluginConfig) {
     inbox: { items: [], updatedAt: 0 },
     qqHistory: { messages: [], updatedAt: 0 },
     qqStatus: null,
+    browseTasks: [],
     inner: null,
     notebook: [],
     research: null,
@@ -575,6 +577,82 @@ export function apply(ctx, pluginConfig) {
    * 不走主会话（主会话可能在干别的活），也不会把编程思路发到 QQ。
    * 带超时保护：模型调用挂住也不会让 qqBusy 永远为 true（否则后面的 QQ 消息全排队）。
    */
+  /**
+   * 「说了要去翻短视频」就真去翻：用已有的短视频会话打开推荐流、滚动、读标题，
+   * 然后拿读到的真实标题回来跟主人讲；没登录/读不到就如实回「没翻着」。
+   * 2026-12-22 之前只有嘴上说「我这就去翻」，这里补上真动作。
+   */
+  const runBrowseTask = async (task) => {
+    task.status = 'running'
+    task.startedAt = Date.now()
+    stateStore.schedule()
+    const platform = String(task.platform || settings().shortvideo.defaultPlatform || 'douyin')
+    let result = null
+    try {
+      if (!settings().shortvideo.enabled) throw new Error('短视频模块没开（设置 → 短视频）')
+      const session = await getSvSession(platform)
+      result = await session.scroll(Math.min(20, Math.max(1, Number(task.count) || 5)))
+    } catch (error) {
+      task.status = 'failed'
+      task.error = String(error?.message || error).slice(0, 200)
+      task.finishedAt = Date.now()
+      stateStore.schedule()
+      await reportBrowse(task, null, task.error)
+      return task
+    }
+    const seen = Array.isArray(result?.seen) ? result.seen.filter(Boolean).slice(0, 12) : []
+    task.seen = seen
+    task.scrolled = Number(result?.scrolled) || 0
+    task.finishedAt = Date.now()
+    task.status = result?.ok === false ? 'failed' : (seen.length > 0 ? 'done' : 'empty')
+    if (result?.ok === false) task.error = String(result?.error || result?.warning || '没翻成').slice(0, 200)
+    stateStore.schedule()
+    await reportBrowse(task, seen, task.status === 'done' ? '' : (task.error || '一条标题都没读到（可能没登录、或被登录墙/改版挡住了）'))
+    return task
+  }
+
+  /** 干完回来跟主人讲真话：只讲刚读到的标题；没读到就说没读到。 */
+  const reportBrowse = async (task, seen, why) => {
+    try {
+      if (settings().chat?.enabled !== true) return
+      const owner = String(settings().chat?.onebot?.ownerId || stateStore.value.contact?.lastUserId || '').trim()
+      if (!owner) return
+      const names = { douyin: '抖音', toutiao: '头条', bilibili: 'B站' }
+      const pname = names[task.platform] || task.platform || '短视频'
+      let text
+      if (seen && seen.length > 0) {
+        const titles = seen.slice(0, 6).map((t) => '《' + String(t).replace(/\s+/g, ' ').slice(0, 60) + '》').join('  ')
+        text = '翻完了，' + pname + '这' + seen.length + '条：' + titles + '。' + (seen.length ? '就是这些，别的没看出啥名堂。' : '')
+      } else {
+        text = '本来要去' + pname + '翻，没翻成：' + String(why || '一条标题都没读到') + '。没翻着就是没翻着，不糊弄你。'
+      }
+      text = text.slice(0, 500)
+      const opened = await getChatSession('qq')
+      const sent = await opened.adapter.sendText(text, owner)
+      if (sent?.ok) {
+        pushQqHistory(qqHistory, 'assistant', text, Date.now())
+        setQqStatus({ ok: true, error: '', last: text.slice(0, 80), browseAt: Date.now() })
+        try { memory.add({ sessionId: 'qq-' + owner, seq: Date.now(), time: Date.now(), role: 'assistant', text }) } catch {}
+        stateStore.schedule()
+      } else {
+        task.error = String(sent?.error || '回话没发出去')
+        stateStore.schedule()
+      }
+    } catch (error) { task.error = String(error?.message || error).slice(0, 160); stateStore.schedule() }
+  }
+
+  const queueBrowseFromReply = (reply) => {
+    try {
+      const p = detectBrowsePromise(reply)
+      if (!p) return
+      const task = { id: 'bt' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36), at: Date.now(), text: String(reply).slice(0, 200), platform: p.platform || String(settings().shortvideo.defaultPlatform || 'douyin'), count: p.count, status: 'queued', seen: [], error: '' }
+      stateStore.value.browseTasks = [...(stateStore.value.browseTasks || []), task].slice(-20)
+      stateStore.schedule()
+      log('whale: QQ 里说了要去翻 ' + task.platform + '，真去翻 ' + task.count + ' 条')
+      Promise.resolve().then(() => runBrowseTask(task)).catch((error) => log('whale: 浏览任务异常（' + String(error && error.message) + '）'))
+    } catch {}
+  }
+
   const answerQq = async (item) => {
     if (qqBusy) { qqQueue.push(item); log('whale: QQ 上一条还在回，这条先排队'); return }
     qqBusy = true
@@ -642,6 +720,7 @@ export function apply(ctx, pluginConfig) {
       pushQqHistory(qqHistory, 'assistant', reply, Date.now())
       try { memory.add({ sessionId: `qq-${item.userId ?? ''}`, seq: 0, time: Date.now(), role: 'assistant', text: reply }) } catch {}
       try { growByEvent(stateStore.value.growth, 'reply', reply) } catch {}
+      queueBrowseFromReply(reply)
       for (const k of [FAIL.NO_MODEL, FAIL.TIMEOUT, FAIL.EMPTY, FAIL.SEND, FAIL.NO_LLM]) clearFail(stateStore.value.failures, k)
       stateStore.value.heartbeat = beat(stateStore.value.heartbeat, 'qq', Date.now())
       setQqStatus({ ok: true, error: '', elapsedMs: Date.now() - startedAt, last: reply.slice(0, 80) })
@@ -2624,7 +2703,7 @@ export function apply(ctx, pluginConfig) {
           // 入站（OneBot WebSocket）：是否连上 + 未读收件箱
           inbound: { connected: qqWsConnected, url: String(settings().chat?.onebot?.wsUrl ?? ''), lastError: qqWsLastError },
           // QQ 专用对话：是否正在回 / 上一条的结果（黑盒变白盒）
-          qq: { busy: qqBusy, queued: qqQueue.length, status: stateStore.value.qqStatus ?? null, timeoutSeconds: Number(settings().chat?.replyTimeoutSeconds ?? 60) },
+          qq: { busy: qqBusy, queued: qqQueue.length, status: stateStore.value.qqStatus ?? null, timeoutSeconds: Number(settings().chat?.replyTimeoutSeconds ?? 60), browseTasks: (stateStore.value.browseTasks ?? []).slice(-6) },
           inbox: inboxSummary(stateStore.value.inbox),
         },
         autonomy: {
@@ -3347,6 +3426,17 @@ export function apply(ctx, pluginConfig) {
     }
     const message = cleanVoice(raw)
     if (!message) return { ok: false, skipped: 'nothing-to-say' }
+
+    // ---- 没真干过就别声称干过（20:14 那条「刚才翻了一圈」是模型现编的，验真只对了「别的」两字就放行）
+    if (claimsPastAction(message)) {
+      const bt = (stateStore.value.browseTasks ?? []).filter((t) => t.status === 'done' && Date.now() - (t.finishedAt || t.at || 0) < 24 * 3600 * 1000)
+      if (bt.length === 0) {
+        stateStore.value.voiceAudit = [ ...(stateStore.value.voiceAudit ?? []), { at: Date.now(), text: message.slice(0, 120), ok: false, reason: 'claim-without-action', why: '说『刚翻过』但最近 24 小时没有一次成功的浏览记录' } ].slice(-20)
+        stateStore.schedule()
+        log('whale: 拦下一句没做过却说得像做过的话：' + message.slice(0, 40))
+        return { ok: false, skipped: 'unreal-claim-without-action' }
+      }
+    }
 
     // ---- 说话真实感验真：有来由才发；没来由的记录「本来想说但没发」
     const audit = (patch) => {
