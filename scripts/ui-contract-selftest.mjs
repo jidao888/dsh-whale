@@ -93,5 +93,38 @@ console.log('=== 5. 其它已知摆设的兜底 ===')
   check('新加字典项中文英文都有（数一下）', (client.match(/actionDone:/g) || []).length >= 2 && (client.match(/mindParentBtn:/g) || []).length >= 2)
 }
 
+
+console.log('')
+console.log('=== 6. 全部设置页签：一个字段都不许漏 ===')
+{
+  // 从 index.js 抽 DEFAULT_SETTINGS，从 client.js 抽 SETTING_LABELS
+  const start = index.indexOf('const DEFAULT_SETTINGS = {')
+  let depth = 0, end = start
+  for (let i = index.indexOf('{', start); i < index.length; i += 1) {
+    if (index[i] === '{') depth += 1
+    else if (index[i] === '}') { depth -= 1; if (depth === 0) { end = i + 1; break } }
+  }
+  const literal = index.slice(start, end).replace('const DEFAULT_SETTINGS = ', 'return ')
+  const DEFAULTS = new Function('DEFAULT_PERSONA', literal)('<persona>')
+  const leaves = []
+  const walk = (obj, prefix) => {
+    for (const [k, v] of Object.entries(obj || {})) {
+      const path = prefix ? prefix + '.' + k : k
+      if (v && typeof v === 'object' && !Array.isArray(v)) walk(v, path)
+      else leaves.push(path)
+    }
+  }
+  walk(DEFAULTS)
+  const li = client.indexOf('const SETTING_LABELS = ')
+  const lb = client.slice(li, client.indexOf('\n\n', li))
+  const labels = new Function('return ' + lb.replace('const SETTING_LABELS = ', ''))()
+  const missing = leaves.filter((p) => p !== 'persona' && !labels[p])
+  check('每条设置项都有中文标签（一个有 0 个漏）', missing.length === 0, missing.join(' | '))
+  check('SETTING_LABELS 覆盖 DEFAULT_SETTINGS 全部叶子（persona 单独在人物页）', Object.keys(labels).length >= leaves.length - 1, String(Object.keys(labels).length) + ' vs ' + leaves.length)
+  check("全部设置页签存在（tabs 以 tab === 'all' 分支渲染）", /\['all', t\('tabAll'\)\]/.test(client) && /if \(tab === 'all'\)/.test(client))
+  check('全部设置动态遍历 settings（不是硬编码列表）', /const walk = \(obj, prefix\) =>/.test(client) && /walk\(settings, ''\)/.test(client))
+  check('开关走 Toggle、数字走 NumberField、文字走 TextField', /typeof value === 'boolean'/.test(client) && /typeof value === 'number'/.test(client) && /TextField/.test(client) && /setDeep\(path, val\)/.test(client))
+  check('全部设置页签不会被「设置项少了」再坑：它读 /state 的 settings 实时数据', /const walk = \(obj, prefix\) => \{[\s\S]*?walk\(settings, ''\)/.test(client))
+}
 console.log(`\n通过 ${pass}，失败 ${fail}`)
 process.exit(fail === 0 ? 0 : 1)

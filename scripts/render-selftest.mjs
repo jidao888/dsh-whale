@@ -66,7 +66,12 @@ const fakeState = {
     mood: { enabled: true }, growth: { enabled: true, lessonEvery: 3 }, learning: { enabled: true, maxPerTurn: 3 },
     autonomy: { think: true, act: false, intervalSeconds: 900, maxPerHour: 2, minMotivation: 0.62 },
     shortvideo: { enabled: true, defaultPlatform: 'douyin', platform: 'douyin', scrollPauseMs: 1200, maxScrollPerRun: 20, commentReply: false, dmEnabled: false, publishEnabled: false, makeEnabled: true, collectEnabled: true, shareEnabled: false, ownerName: '', videoOutDir: '', videoFontPath: '', chromePath: '', port: 9223 },
-    chat: { enabled: false, defaultPlatform: 'wechat', allowVoice: false, allowSticker: false, allowCall: false, seekOwner: false, ownerOnlineWindowMinutes: 5, allowVoice: false },
+    chat: { enabled: false, defaultPlatform: 'wechat', allowVoice: false, allowSticker: false, allowCall: false, seekOwner: false, ownerOnlineWindowMinutes: 5, autoReply: true, replyTimeoutSeconds: 60, onebot: { baseURL: 'http://127.0.0.1:3000', accessToken: '', ownerId: '255295226', wsUrl: 'ws://127.0.0.1:3001' } },
+    upgrade: { enabled: true, pull: true, checkEveryHours: 6 },
+    eighteen: { enabled: true, rummage: true, dream: true, atlas: true },
+    agency: { enabled: true, bedMinutes: 1380, wakeMinutes: 420, research: true },
+    projects: { enabled: true, maxActive: 2, maxStages: 3, reviewAfterHours: 24 },
+    contact: { enabled: true, maxPerWindow: 1, windowMinutes: 120, minGapMinutes: 60, unansweredLimit: 3, ownerActiveMinutes: 5, expressionEveryHours: 6 },
     maintenance: { enabled: true }, learning2: {},
   },
   emotion: { emotions: { joy: 0.3, anger: 0.1, sorrow: 0.1, fear: 0.1, love: 0.1, disgust: 0.1, desire: 0.5 }, drives: { curiosity: 0.8, expression: 0.9, connection: 0.4, rest: 0.4, novelty: 0.8, control: 0.5 }, at: Date.now() },
@@ -172,7 +177,7 @@ if (tree) walk(tree)
 check('能看到页签按钮（2 个以上）', tabButtons.length >= 2, `按钮 ${tabButtons.length} 个`)
 
 // 页签 state 是第 2 个 useState（index 1）
-const tabKeys = ['persona', 'mood', 'memory', 'auto', 'mind', 'sv', 'chat', 'learn', 'maint']
+const tabKeys = ['persona', 'mood', 'memory', 'auto', 'mind', 'sv', 'chat', 'learn', 'maint', 'all']
 let renderedTabs = 0
 for (const key of tabKeys) {
   try {
@@ -188,7 +193,7 @@ for (const key of tabKeys) {
     check(`tab=${key} 渲染不抛错`, false, String(error && error.stack || error).slice(0, 500))
   }
 }
-check(`9 个页签都能渲染（${renderedTabs}/9）`, renderedTabs === tabKeys.length)
+check(`${tabKeys.length} 个页签都能渲染（${renderedTabs}/${tabKeys.length}）`, renderedTabs === tabKeys.length)
 
 // HUD 里应包含困倦/记忆等读数
 try {
@@ -252,6 +257,18 @@ try {
   check('维护页显示「健康分」', maintFlat.includes('健康分'))
   check('维护页显示「发现了什么」', maintFlat.includes('发现了什么'))
   check('维护页显示上次体检时间', maintFlat.includes('上次体检'))
+  // 全部设置页签：从设置动态生成，缺的 25 项都必须在
+  hooks.cursor = 0
+  hooks.values[0] = fakeState
+  hooks.values[1] = 'all'
+  const allFlat = JSON.stringify(expand(Page()))
+  check('全部设置页显示「全部设置」提示与项数', allFlat.includes('一个不漏') && allFlat.includes('共 '))
+  check('全部设置页有「允许私信/回复私信」开关', allFlat.includes('允许私信/回复私信'))
+  check('全部设置页有「允许发布视频」开关', allFlat.includes('允许发布视频'))
+  check('全部设置页有「主人 QQ 号」输入', allFlat.includes('主人 QQ 号'))
+  check('全部设置页有「自动拉上游新版本」开关', allFlat.includes('自动拉上游新版本'))
+  check('全部设置页有「每几小时查一次上游」数字', allFlat.includes('每几小时查一次上游'))
+  check('全部设置页有「允许发语音」开关', allFlat.includes('允许发语音'))
 
   // 情绪页签：三层情感（对方此刻 + 牵挂）
   hooks.cursor = 0
