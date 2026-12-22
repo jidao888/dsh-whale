@@ -64,6 +64,7 @@ const {
   createQqHistory, pushQqHistory, buildQqSystem, toModelMessages, collectStreamText, trimReply, askModel,
 } = await loadSrc('qqchat.js')
 const { detectBrowsePromise, claimsPastAction, promisePlatform } = await loadSrc('commit.js')
+const { detectWorkPromise, buildWorkPrompt, createWorkTask, reduceWorkEvent, renderWorkReport } = await loadSrc('workPromise.js')
 const {
   INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, buildMindSystem, buildMindPrompt,
   buildVoiceSystem, buildVoicePrompt, cleanVoice,
@@ -297,6 +298,7 @@ export function apply(ctx, pluginConfig) {
     qqHistory: { messages: [], updatedAt: 0 },
     qqStatus: null,
     browseTasks: [],
+    workTasks: [],
     inner: null,
     notebook: [],
     research: null,
@@ -681,6 +683,116 @@ export function apply(ctx, pluginConfig) {
     } catch {}
   }
 
+  // ---------------------------------------------------------------- 「这就去办」：不是翻视频的承诺
+  /**
+   * QQ 里说「我这就拿 X 开刀……做完了回来给你看结果」——这种不是浏览，浏览器干不了，
+   * 要交给一个手里有工具的活会话去办。这里把承诺记成一条 workTask；
+   * 分发、看进度、抓最后一句话、发回 QQ 都在下面。
+   */
+  let workAgentService = null
+  try {
+    ctx.inject(['agents'], (workCtx) => { workAgentService = workCtx.agents })
+  } catch (error) { log('whale: 取 agents 服务失败（' + String(error && error.message) + '）') }
+
+  /** 手里有工具、此刻活着的会话。优先挑不是刚说完这句的 QQ 通道、也不是 whale 自己投的念头。 */
+  const pickWorkAgent = () => {
+    try {
+      const fromSvc = typeof workAgentService?.list === 'function' ? workAgentService.list() : []
+      const fromEvents = [...liveAgents.values()]
+      const all = []
+      const seen = new Set()
+      for (const a of [...fromSvc, ...fromEvents]) {
+        const sid = String(a?.session?.id ?? a?.id ?? '')
+        if (!sid || seen.has(sid)) continue
+        if (typeof a.followup !== 'function') continue
+        seen.add(sid)
+        all.push(a)
+      }
+      if (all.length === 0) return null
+      return all.find((a) => a.status !== 'running') || all[0]
+    } catch (error) { log('whale: 找活会话失败（' + String(error && error.message) + '）'); return null }
+  }
+
+  /** 一条办完了/办砸了的 workTask，把结果发回 QQ（只发它那一轮最后一段给人看的话）。 */
+  const reportWork = async (task) => {
+    try {
+      if (settings().chat?.enabled !== true) return
+      const owner = String(settings().chat?.onebot?.ownerId || stateStore.value.contact?.lastUserId || '').trim()
+      let text
+      if (task.status === 'done') {
+        text = renderWorkReport(task.report || '')
+      } else {
+        text = '刚才答应你的事没办成：' + String(task.error || '没留下结果').slice(0, 160) + '。不糊弄你。'
+      }
+      if (!text) return
+      if (text.length > 700) text = text.slice(0, 699) + '…'
+      const opened = await getChatSession('qq')
+      const sent = await opened.adapter.sendText(text, owner)
+      if (sent?.ok) {
+        task.reported = true
+        pushQqHistory(qqHistory, 'assistant', text, Date.now())
+        setQqStatus({ ok: true, error: '', last: text.slice(0, 80), workAt: Date.now() })
+        try { memory.add({ sessionId: 'qq-' + owner, seq: Date.now(), time: Date.now(), role: 'assistant', text }) } catch {}
+        stateStore.schedule()
+      } else {
+        task.reported = false
+        task.error = String(sent?.error || '回话没发出去')
+        stateStore.schedule()
+      }
+    } catch (error) { task.error = String(error?.message || error).slice(0, 160); stateStore.schedule() }
+  }
+
+  /** 把 queued 的任务交给活会话：followup 一条带 source 的消息；它进了哪一轮靠这个 source/消息 id 认。 */
+  const dispatchWorkTask = async (task) => {
+    if (task.status !== 'queued') return
+    const agent = pickWorkAgent()
+    if (!agent) {
+      task.status = 'failed'
+      task.error = '这会儿没有活着的会话能干活（先在这里跟我说句话，把 DSH 打开）'
+      task.finishedAt = Date.now()
+      stateStore.schedule()
+      log('whale: 有件答应的事没处交，先算没办成：' + task.error)
+      await reportWork(task)
+      return
+    }
+    const sessionId = String(agent.session?.id ?? agent.id ?? '')
+    const message = {
+      role: 'user',
+      id: randomUUID(),
+      content: [{ type: 'text', text: buildWorkPrompt(task) }],
+      source: { kind: 'whale-work', taskId: task.id },
+    }
+    task.status = 'running'
+    task.sessionId = sessionId
+    task.messageId = message.id
+    task.startedAt = Date.now()
+    stateStore.schedule()
+    try {
+      await Promise.resolve(agent.followup(message))
+      log('whale: QQ 上答应的事没落空，交给会话去办了：' + task.text.slice(0, 40))
+    } catch (error) {
+      task.status = 'failed'
+      task.error = '交给会话没交成：' + String(error?.message || error).slice(0, 120)
+      task.finishedAt = Date.now()
+      stateStore.schedule()
+      await reportWork(task)
+    }
+  }
+
+  /** 一条刚发出去的 QQ 回复：是浏览承诺走浏览器那套；不是浏览的「这就去办」记成 workTask。 */
+  const queueWorkFromReply = (reply) => {
+    try {
+      const p = detectWorkPromise(reply)
+      if (!p) return
+      const at = Date.now()
+      const task = createWorkTask(p.text, at)
+      stateStore.value.workTasks = [...(stateStore.value.workTasks || []), task].slice(-20)
+      stateStore.schedule()
+      log('whale: QQ 里说要真去办一件事：' + p.sentence.slice(0, 60))
+      Promise.resolve().then(() => dispatchWorkTask(task)).catch((error) => log('whale: 办承诺的事出错（' + String(error && error.message) + '）'))
+    } catch (error) { log('whale: 记办承诺失败（' + String(error && error.message) + '）') }
+  }
+
   /**
    * 重载/重启之后接着把欠着的承诺兑现：QQ 记录里最后一句回复是「我这就去翻」这类，
    * 但 browseTasks 里没有对应的任务（刚加的代码还没跑过，或者重载把它弄丢了）→ 现在真去翻。
@@ -819,6 +931,8 @@ export function apply(ctx, pluginConfig) {
       try { memory.add({ sessionId: `qq-${item.userId ?? ''}`, seq: 0, time: Date.now(), role: 'assistant', text: reply }) } catch {}
       try { growByEvent(stateStore.value.growth, 'reply', reply) } catch {}
       queueBrowseFromReply(reply)
+      // 不是去翻视频的「这就去办」：交给活会话真去办，办完把最后那段话发回来
+      if (!detectBrowsePromise(reply)) queueWorkFromReply(reply)
       for (const k of [FAIL.NO_MODEL, FAIL.TIMEOUT, FAIL.EMPTY, FAIL.SEND, FAIL.NO_LLM]) clearFail(stateStore.value.failures, k)
       stateStore.value.heartbeat = beat(stateStore.value.heartbeat, 'qq', Date.now())
       setQqStatus({ ok: true, error: '', elapsedMs: Date.now() - startedAt, last: reply.slice(0, 80) })
@@ -908,11 +1022,40 @@ export function apply(ctx, pluginConfig) {
     return () => { clearInterval(kick); clearTimeout(recover); stopQqWs() }
   }, 'whale: qq inbound ws')
 
+  /**
+   * 「这就去办」的补办：重载时还处在 queued 的（分发它的微任务还没跑就被重载了）→ 重新交出去。
+   * 运行超过 30 分钟还没等到那一轮结束的（会话被关了/那轮没跑起来）→ 按没办成如实回主人，不留个永远转的圈。
+   */
+  const catchUpWorkTasks = () => {
+    try {
+      const tasks = stateStore.value.workTasks ?? []
+      let touched = false
+      for (const t of tasks) {
+        if (!t) continue
+        if (t.status === 'queued') { Promise.resolve().then(() => dispatchWorkTask(t)).catch(() => {}); touched = true }
+        else if (t.status === 'running' && Date.now() - (Number(t.startedAt) || 0) > 30 * 60 * 1000) {
+          t.status = 'failed'
+          t.error = '等了半小时也没等到办完的消息（那一轮可能没跑起来）'
+          t.finishedAt = Date.now()
+          touched = true
+          Promise.resolve().then(() => reportWork(t)).catch(() => {})
+        }
+      }
+      if (touched) stateStore.schedule()
+    } catch (error) { log('whale: 补办承诺失败（' + String(error && error.message) + '）') }
+  }
+
   // 重载后 20 秒补一次：把「说了要去翻但还没做」的承诺接上（那次她说完就重载了，任务丢了）
   {
-    const t = setTimeout(() => { try { catchUpBrowsePromise() } catch {}; try { backfillBrowseNotes() } catch {} }, 20000)
+    const t = setTimeout(() => { try { catchUpBrowsePromise() } catch {}; try { backfillBrowseNotes() } catch {}; try { catchUpWorkTasks() } catch {} }, 20000)
     if (typeof t.unref === 'function') t.unref()
     ctx.effect(() => () => clearTimeout(t), 'whale: catch-up browse promise')
+  }
+  // 每 5 分钟看一眼有没有卡住的「这就去办」
+  {
+    const w = setInterval(() => { try { catchUpWorkTasks() } catch {} }, 5 * 60 * 1000)
+    if (typeof w.unref === 'function') w.unref()
+    ctx.effect(() => () => clearInterval(w), 'whale: work promise timer')
   }
 
   let lastActiveSessionId = ''
@@ -960,6 +1103,8 @@ export function apply(ctx, pluginConfig) {
     'Objective:',
     '[model changed',
     '[Time sampled',
+    // （鲸鱼自己投给会话的「去办」指令，见 workPromise.js 的 buildWorkPrompt）
+    '你刚才在 QQ 上答应主人要动手办一件事',
   ]
   const isSystemInjected = (text) => {
     const head = String(text ?? '').trimStart().slice(0, 48)
@@ -972,6 +1117,12 @@ export function apply(ctx, pluginConfig) {
   const isSelfAutonomyEvent = (event) => {
     const kind = event?.data?.source?.kind ?? event?.data?.message?.source?.kind
     return kind === 'whale-autonomy'
+  }
+
+  /** 事件是不是鲸鱼自己投给会话的「去办这件事」指令（workPromise 的 source.kind 是 whale-work）。 */
+  const isWorkDirectiveEvent = (event) => {
+    const kind = event?.data?.source?.kind ?? event?.data?.message?.source?.kind
+    return kind === 'whale-work'
   }
 
   // ---------------------------------------------------------------- 索引消息
@@ -991,6 +1142,9 @@ export function apply(ctx, pluginConfig) {
       // 自主唤醒的念头（（你自己起的念头）…，source.kind = whale-autonomy）虽然 role 是 user，
       // 其实是鲸鱼自己投给自己的模板——不能当成「主人说过的话」进记忆/推情绪/学事实/长印记。
       if (isSelfAutonomyEvent(event)) return
+      // 鲸鱼自己投给会话的「去办这件事」指令（source.kind = whale-work）同样不是主人说的话；
+      // 它是 workPromise 的状态机要认的那条 user 消息，不能进记忆/推情绪/学事实。
+      if (isWorkDirectiveEvent(event)) return
       memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
       lastUserBySession.set(sessionId, text)
       lastActiveSessionId = sessionId
@@ -1056,6 +1210,17 @@ export function apply(ctx, pluginConfig) {
 
   ctx.on('session/event', (session, event) => {
     try { indexEvent(session, event) } catch (error) { log(`whale: 索引事件失败（${String(error && error.message)}）`) }
+    try {
+      // 「这就去办」的任务：它被 followup 进去的那一轮，开始时认这条 user 消息，结束时抓最后一段文本回 QQ
+      const moved = reduceWorkEvent(stateStore.value.workTasks, String(session?.id ?? session?.sessionId ?? ''), event, Date.now())
+      if (moved.started.length + moved.progress.length + moved.finished.length > 0) {
+        stateStore.schedule()
+        for (const id of moved.finished) {
+          const task = (stateStore.value.workTasks ?? []).find((t) => t && t.id === id)
+          if (task) Promise.resolve().then(() => reportWork(task)).catch((error) => log(`whale: 回报办承诺的结果失败（${String(error && error.message)}）`))
+        }
+      }
+    } catch (error) { log(`whale: 办承诺的状态更新失败（${String(error && error.message)}）`) }
   })
 
   /**
@@ -2851,7 +3016,7 @@ export function apply(ctx, pluginConfig) {
           // 入站（OneBot WebSocket）：是否连上 + 未读收件箱
           inbound: { connected: qqWsConnected, url: String(settings().chat?.onebot?.wsUrl ?? ''), lastError: qqWsLastError },
           // QQ 专用对话：是否正在回 / 上一条的结果（黑盒变白盒）
-          qq: { busy: qqBusy, queued: qqQueue.length, status: stateStore.value.qqStatus ?? null, timeoutSeconds: Number(settings().chat?.replyTimeoutSeconds ?? 60), browseTasks: (stateStore.value.browseTasks ?? []).slice(-6) },
+          qq: { busy: qqBusy, queued: qqQueue.length, status: stateStore.value.qqStatus ?? null, timeoutSeconds: Number(settings().chat?.replyTimeoutSeconds ?? 60), browseTasks: (stateStore.value.browseTasks ?? []).slice(-6), workTasks: (stateStore.value.workTasks ?? []).slice(-6) },
           inbox: inboxSummary(stateStore.value.inbox),
         },
         autonomy: {

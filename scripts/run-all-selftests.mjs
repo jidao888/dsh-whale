@@ -49,6 +49,7 @@ const order = [
   'version-feed-selftest.mjs',
   'self-update-selftest.mjs',
   'commit-selftest.mjs',
+  'work-promise-selftest.mjs',
   'inner-selftest.mjs',
   'human-selftest.mjs',
   'qqchat-selftest.mjs',

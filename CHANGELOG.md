@@ -11,6 +11,15 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.36.5] — 2026-12-23（凌晨）
+
+- 23:44 那条「我这就拿『长期记忆别只剩摘要』这条开刀……做完了回来给你看结果」还是空话：QQ 通道只认「去翻短视频」那一种承诺。
+- 现在 QQ 里这类「这就去办某件事」的承诺会变成一条 `workTask`，通过 `ctx.inject(['agents'])` 拿到的活会话，用 `agent.followup()` 把原话和「用工具真去办、最后一条回复用口语说做了什么/结果怎样」交过去；那条指令带 `source.kind=whale-work`，不会进记忆、不推情绪。
+- 靠那条消息的 id / source 认准它进了哪一轮（别的用户消息不算），`turn/end` 时抓这一轮最后的 text 块（不取推理块）发回 QQ，并记进 QQ 历史与记忆。那一轮结束时一句给人看的话都没有 → 按没办成如实回，不编结果。
+- 兜底：没有活会话 / 交出去失败 / 运行超过 30 分钟没等到那头结束 → 真的回一句没办成。重载时还 queued 的任务 20 秒后重新交；每 5 分钟看一眼。`/state` 的 `qq.workTasks` 能看到每条的状态。
+- 新增 `src/workPromise.js`（detectWorkPromise / buildWorkPrompt / createWorkTask / reduceWorkEvent / renderWorkReport）与 `scripts/work-promise-selftest.mjs`（46 项）。全套 43 个脚本。
+
+
 ## [0.36.4] — 2026-12-23（凌晨）
 
 - 说明书换成本来该有的样子。旧 README 是一篇 525 行的开发测试流水：重复的「### 9.」、贴进去的断言、十几条互相矛盾的「已实测」，页签数、工具数、字段数都和代码对不上；`docs/DETAIL.md` 还在讲早就删掉的「免费模型池」和「六个页签」，`package.json` 的描述与关键词、`locale/zh.json`、`locale/en.json` 也都还挂着「免费模型候选池」——用户打开插件页面看到的就是这些。
