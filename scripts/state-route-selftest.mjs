@@ -113,6 +113,18 @@ if (typeof handler === 'function') {
     check('解析 /state', false, String(error && error.stack || error))
   }
 
+  // 「关于」：版本/更新说明/仓库链接（设置页关于卡片的数据源）
+  try {
+    const res = await call('GET', '/dsh-whale/about')
+    const a = res.json || {}
+    check('GET /about 返回 200 且有版本号', res.status === 200 && a.ok === true && typeof a.version === 'string' && a.version.length > 0, `status=${res.status} ver=${a.version}`)
+    check('/about 带出了最近更新条目（来自 CHANGELOG）', Array.isArray(a.releases) && a.releases.length >= 1 && a.releases[0].points.length >= 1, JSON.stringify(a.releases||[]).slice(0,120))
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+    check('/about 版本号与 package.json 一致', a.version === pkg.version, `${a.version} vs ${pkg.version}`)
+    const st2 = await call('GET', '/dsh-whale/state')
+    check('/state 里也带了 pluginInfo', !!(st2.json && st2.json.pluginInfo && st2.json.pluginInfo.version), '')
+  } catch (error) { check('GET /about', false, String(error && error.stack || error)) }
+
   // 写接口（只测纯本地、不触网的部分）
   console.log('')
   console.log('=== 写接口（本地）===')
