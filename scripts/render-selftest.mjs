@@ -257,6 +257,17 @@ try {
   check('维护页显示「健康分」', maintFlat.includes('健康分'))
   check('维护页显示「发现了什么」', maintFlat.includes('发现了什么'))
   check('维护页显示上次体检时间', maintFlat.includes('上次体检'))
+  // 上游有新版：任何页签（非自主页）顶部都有提示，点击去自主页
+  fakeState.autonomy = { ...(fakeState.autonomy || {}), agency: { upgrades: { upstream: { ok: true, behind: true, local: 'aaa', remote: 'bbb' } } } }
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'persona'
+  const updFlat = JSON.stringify(expand(Page()))
+  check('有新版时首页任一页签都出现「发现新版本」', updFlat.includes('发现新版本'))
+  check('升级提示带「去「自主」页更新」按钮', updFlat.includes('去「自主」页更新'))
+  fakeState.autonomy.agency.upgrades.upstream.behind = false
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'persona'
+  check('已是最新时首页不出现升级提示', !JSON.stringify(expand(Page())).includes('发现新版本'))
+  delete fakeState.autonomy
+
   // 「关于本插件」卡片：版本 + 最近更新 + 仓库链接
   fakeState.pluginInfo = { version: '9.9.9', repo: 'https://github.com/jidao888/dsh-whale', releases: [{ title: '[9.9.9] — 测试版', points: ['示例更新要点'] }] }
   hooks.cursor = 0
