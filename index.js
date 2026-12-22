@@ -260,6 +260,9 @@ export function apply(ctx, pluginConfig) {
 
   const home = resolveDshHome()
   const dataDir = path.join(home, DATA_DIR_NAME)
+  // 代码目录：本文件所在目录。插件被装在 profile 的 node_modules 里时，它和 dataDir 不是同一个地方。
+  // 所有「读 package.json / CHANGELOG」「git 检查/拉取」都必须对着代码目录，不能对着数据目录。
+  const pluginDir = path.dirname(fileURLToPath(import.meta.url))
   try { fs.mkdirSync(dataDir, { recursive: true }) } catch {}
 
   const stateStore = new JsonStore(path.join(dataDir, 'state.json'), {
@@ -1027,7 +1030,7 @@ export function apply(ctx, pluginConfig) {
 
   /** 插件自己的信息：版本、仓库链接、最近几条更新说明（设置页「关于」用）。 */
   const pluginInfo = () => {
-    const dir = path.dirname(fileURLToPath(import.meta.url))
+    const dir = pluginDir
     let version = ''
     let repo = ''
     let homepage = ''
@@ -1079,6 +1082,27 @@ export function apply(ctx, pluginConfig) {
     if (settings().upgrade?.pull !== true) return { ok: true, skipped: 'pull-disabled', note: '自动拉取未开（设置 → 自主 → 自动拉取新版本）' }
     const git = resolveGit()
     const nodeExe = process.execPath
+    /** 不是 git 安装（在插件面板填仓库地址装的、或别人打包给你的）：只能比版本号，不能 git pull。 */
+    const checkByVersion = async () => {
+      const local = JSON.parse(fs.readFileSync(path.join(pluginDir, 'package.json'), 'utf8')).version || ''
+      const url = 'https://raw.githubusercontent.com/jidao888/dsh-whale/main/package.json'
+      const res = await fetch(url)
+      if (!res.ok) throw new Error('HTTP ' + res.status)
+      const remote = String((await res.json()).version || '')
+      const up = { ok: !!(local && remote), at: Date.now(), mode: 'version', local, remote, behind: !!remote && remote !== local }
+      u.upstream = up
+      if (up.behind) {
+        u.lastPull = {
+          at: Date.now(), upgraded: false,
+          note: `有新版本 ${remote}（当前 ${local}）。这一份不是 git 安装，没法自动覆盖：请在 DSH 插件面板里更新/重新安装 github:jidao888/dsh-whale，然后重启 DSH 加载新代码。`,
+        }
+      } else {
+        u.lastPull = { at: Date.now(), upgraded: false, note: '已经是最新（' + local + '）' }
+      }
+      stateStore.value.upgrades = u
+      stateStore.schedule()
+      return up
+    }
     // 用异步 execFile，别在 HTTP 处理里同步阻塞整个宿主（拉代码 + 跑 32 套自测要几十秒）
     const run = (cmd, args, opts) => new Promise((resolve, reject) => {
       // 把 'git' 换成找到的那个 git 可执行文件（否则还是 ENOENT）
@@ -1089,11 +1113,14 @@ export function apply(ctx, pluginConfig) {
       })
     })
     try {
-      const up = await checkUpstream({ repoDir: dataDir, run, now: Date.now() })
+      // 代码目录有 .git 才走 git 检查/快进；否则按版本号比（插件面板装的没有 .git）
+      const isGit = fs.existsSync(path.join(pluginDir, '.git'))
+      if (!isGit) return await checkByVersion()
+      const up = await checkUpstream({ repoDir: pluginDir, run, now: Date.now() })
       u.upstream = up
       if (!up.ok) { u.lastPull = { at: Date.now(), upgraded: false, error: up.error }; stateStore.value.upgrades = u; stateStore.schedule(); return up }
       if (!up.behind) { u.lastPull = { at: Date.now(), upgraded: false, note: '已经是最新' }; stateStore.value.upgrades = u; stateStore.schedule(); return u.lastPull }
-      const pull = await pullUpstream({ repoDir: dataDir, run, testCmd: nodeExe, testArgs: ['scripts/run-all-selftests.mjs'] })
+      const pull = await pullUpstream({ repoDir: pluginDir, run, testCmd: nodeExe, testArgs: ['scripts/run-all-selftests.mjs'] })
       u.lastPull = { at: Date.now(), ...pull }
       u.version = (Number(u.version) || 0) + 1
       stateStore.value.upgrades = u
@@ -1103,6 +1130,8 @@ export function apply(ctx, pluginConfig) {
       return u.lastPull
     } catch (error) {
       const err = String(error?.message ?? error).slice(0, 200)
+      // 检查失败也要把 upstream 更新成「失败」，否则界面上还挂着上一次的「已是最新」
+      u.upstream = { ok: false, at: Date.now(), error: err }
       u.lastPull = { at: Date.now(), upgraded: false, error: err }
       stateStore.value.upgrades = u
       stateStore.schedule()

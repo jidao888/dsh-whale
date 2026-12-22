@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.31.0] — 2026-12-22（下午）
+
+- **修「检查更新 / 拉新版本」对错了目录**：以前拿数据目录（`$DSH_HOME/whale`）去跑 git，只有本机碰巧把代码也放那儿才对。现在统一用**插件代码目录**（`import.meta.url` 所在目录）去读 package.json、CHANGELOG 和 .git——插件装在 profile 的 node_modules 里也能正确找到自己。
+- **从插件面板（填仓库地址）装的目录没有 .git**：这时不再报「not a git repository」，改成去取 GitHub 上的 package.json 比版本号；有新版本就明确告诉你「不是 git 安装，去插件面板更新/重装，再重启 DSH」，而不是假装能自动覆盖。
+- 检查更新失败（断网等）会把 `upstream` 记成 `ok:false` 并写明原因，界面上不会再挂着上一次的「已是最新」。
+- 新增 `upgrade-source-selftest`（17 项）：把插件拷进没有 .git 的临时目录，跑 apply / /state / /upgrades/pull，验证版本号模式、有新版的提示、已是最新、断网如实报错。全套 **38 套**通过。
+
 ## [0.30.3] — 2026-12-22（下午）
 
 - `fresh-install-selftest` 加 7 项安装文档守卫（扩到 30 项）：README 不得再教 `dsh plugin add dsh-whale`、不得把不存在的 `dsh plugin enable` 当命令推荐、要给出 GitHub 仓库地址、要明确警告 npm 同名包是第三方的；`package.json` 的 `files` 要覆盖 `src`、且不带 vendor 二进制。

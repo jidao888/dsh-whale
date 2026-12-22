@@ -44,6 +44,7 @@ const order = [
   'state-route-selftest.mjs',
   'fresh-install-selftest.mjs',
   'ffmpeg-provision-selftest.mjs',
+  'upgrade-source-selftest.mjs',
   'inner-selftest.mjs',
   'human-selftest.mjs',
   'qqchat-selftest.mjs',
