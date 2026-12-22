@@ -73,12 +73,13 @@ dsh plugin enable dsh-whale
 ### 依赖
 
 - Node.js **>= 20**（用到原生 `fetch`、`WebSocket`、`node:test`）
-- 零运行时依赖，不需要 `npm install`
-- 短视频/聊天模块额外需要本机有 Chrome 或 Edge（用于 CDP 自动化）
+- **零 npm 依赖**：装完插件就能用，不需要 `npm install`，不需要另装 Python / Node 库
+- 浏览器自动化（刷短视频、收发 QQ 消息）用的是你电脑上的 Chrome 或 Edge——装了 DSH 的 Windows/macOS 机器基本都有；没有的话在「全部设置 → 浏览器路径」指一个
+- 做视频 / 做封面用的 ffmpeg：**第一次用到时自动下载到数据目录**（约 80MB，国内镜像，实测 6 秒），下载完校验能跑才落盘。不想让它自动下，就在「全部设置」里关掉 `没有 ffmpeg 时自动下载`，改用下面的手动方式
 
-### 可选：ffmpeg（做视频用）
+### ffmpeg 手动方式（可选）
 
-仓库**不含**二进制（79 MB，且分平台）。不做视频就不需要管它。要做视频，按任一方式给它：
+一般不用管：第一次做视频时插件会自己下好一份。想自己放，按任一方式给：
 
 ```powershell
 # a) 丢进 vendor/，代码自动发现
@@ -98,8 +99,8 @@ brew install ffmpeg       # macOS
 $env:DSH_FFMPEG = 'D:\tools\ffmpeg.exe'
 ```
 
-查找顺序：设置页填的路径 → `DSH_FFMPEG` → `vendor/ffmpeg` → 系统 `PATH`。
-一个都没找到时，「做视频」返回真实错误并提示去哪装，**不会产出一个空文件冒充视频**。
+查找顺序：设置页填的路径 → `DSH_FFMPEG` → 插件目录 `vendor/` → 系统 `PATH` → **自动下载到数据目录**。
+下载失败（断网/下到错误页）会如实返回原因，不会产出一个空文件冒充视频。
 
 ---
 

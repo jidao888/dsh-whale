@@ -30,6 +30,7 @@ import { BrowserBridge } from './src/browser.js'
 import { PLATFORMS, openPlatform } from './src/shortvideo.js'
 import { CHAT_PLATFORMS, capabilityMatrix as chatCapabilities, openChat } from './src/chat.js'
 import { detectFfmpeg, renderScenes, renderCover, findFont } from './src/render.js'
+import { ensureFfmpeg } from './src/ffmpeg-provision.js'
 import {
   createEmotionState, applyStimulus, decayState, renderMood,
   dominantEmotion, dominantDrive, DEFAULT_PERSONA, LEGACY_PERSONAS,
@@ -151,6 +152,8 @@ const DEFAULT_SETTINGS = {
     dmEnabled: false,
     publishEnabled: false,
     makeEnabled: true,
+    // 本机没有 ffmpeg 时，首次做视频/封面自动下载一份到数据目录（约 80MB，需联网；不想下就关掉）
+    autoDownloadFfmpeg: true,
     collectEnabled: true,
     shareEnabled: false,
     ownerName: '',
@@ -424,9 +427,29 @@ export function apply(ctx, pluginConfig) {
    * 真正的渲染在 src/render.js，这一层只负责把路径和字体传下去。
    */
   let ffmpegProbe = null
+  let ffmpegEnsurePromise = null
+  /** 本机没有 ffmpeg 时自动下载到数据目录（只尝试一次，并发调用共用一次下载）。 */
+  const ensureFfmpegOnce = () => {
+    if (ffmpegEnsurePromise === null) {
+      ffmpegEnsurePromise = ensureFfmpeg({ dir: path.join(dataDir, 'bin'), log }).then((r) => {
+        if (r.available && r.path) {
+          if (!process.env.DSH_FFMPEG) process.env.DSH_FFMPEG = r.path
+          ffmpegProbe = null
+        }
+        return r
+      }).catch((error) => ({ available: false, error: String(error?.message ?? error) }))
+    }
+    return ffmpegEnsurePromise
+  }
   const probeFfmpeg = async ({ force = false } = {}) => {
     if (!force && ffmpegProbe !== null) return ffmpegProbe
-    ffmpegProbe = await detectFfmpeg()
+    let probe = await detectFfmpeg()
+    if (!probe.available && settings().shortvideo.autoDownloadFfmpeg !== false) {
+      const got = await ensureFfmpegOnce()
+      if (got.available) probe = await detectFfmpeg()
+      else probe = { ...probe, error: `${probe.error ?? ''}；${got.error ?? ''}`.replace(/^；/, '') }
+    }
+    ffmpegProbe = probe
     return ffmpegProbe
   }
 

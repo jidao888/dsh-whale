@@ -686,6 +686,7 @@ window.__ModuleLoader__.load({
   "shortvideo.dmEnabled": "允许私信/回复私信",
   "shortvideo.publishEnabled": "允许发布视频",
   "shortvideo.makeEnabled": "允许做视频",
+  "shortvideo.autoDownloadFfmpeg": "没有 ffmpeg 时自动下载（约 80MB）",
   "shortvideo.collectEnabled": "允许收藏",
   "shortvideo.shareEnabled": "允许给主人分享视频",
   "shortvideo.ownerName": "主人称呼",
