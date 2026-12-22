@@ -39,23 +39,48 @@ const KEEP_PATTERNS = {
   important: /(你|要|请)?记住|记下来|别忘了|一定要|必须|^(记得)/,
 }
 
+/**
+ * 一条记忆的正文和角色，两种形态都认：
+ *  - 存储块（memory.json 里的 chunk）：{ x: 正文, r: 角色 }
+ *  - memory.search() 的返回值（给调用方的命中）：{ text: 正文, role: 角色 }
+ * 以前只读 x / r，search() 的命中进来全是空串——召回 6 条、注入 6 个空括号，
+ * 分层也只是在对空内容做「概要 / 淡出」。带 text 的命中要用 text。
+ */
+function memoryTextOf(chunk) {
+  if (!chunk) return ''
+  if (typeof chunk.x === 'string' && chunk.x.length > 0) return chunk.x
+  if (typeof chunk.text === 'string') return chunk.text
+  return typeof chunk.x === 'string' ? chunk.x : ''
+}
+
+function memoryRoleOf(chunk) {
+  if (!chunk) return ''
+  return String(chunk.r ?? chunk.role ?? '')
+}
+
 /** 判断一条记忆是不是「保留类」（永远细节展示）。 */
 export function isKeptMemory(chunk) {
   if (!chunk) return { kept: false, reason: '' }
-  const role = String(chunk.r ?? '')
+  const role = memoryRoleOf(chunk)
   if (role === 'note' || role === 'learned') return { kept: true, reason: 'note' }
-  const text = String(chunk.x ?? '')
+  const text = String(memoryTextOf(chunk))
   if (KEEP_PATTERNS.preference.test(text)) return { kept: true, reason: 'preference' }
   if (KEEP_PATTERNS.unfinished.test(text)) return { kept: true, reason: 'unfinished' }
   if (KEEP_PATTERNS.important.test(text)) return { kept: true, reason: 'important' }
   return { kept: false, reason: '' }
 }
 
+/** 这条记忆什么时候的事：存储块用 t，搜索命中用 time。 */
+function memoryTimeOf(chunk) {
+  const n = Number(chunk?.t ?? chunk?.time)
+  return Number.isFinite(n) && n > 0 ? n : 0
+}
+
 /** 这条记忆属于哪一层：'detail' | 'summary' | 'faded'。 */
 export function layerOf(chunk, now = Date.now(), opts = LAYER_DEFAULTS) {
   const kept = isKeptMemory(chunk)
   if (kept.kept) return 'detail'
-  const ageDays = Math.max(0, (now - (Number(chunk?.t) || now)) / DAY_MS)
+  const ageDays = Math.max(0, (now - (memoryTimeOf(chunk) || now)) / DAY_MS)
   const detailDays = Number(opts.detailDays) || LAYER_DEFAULTS.detailDays
   const fadeDays = Number(opts.fadeDays) || LAYER_DEFAULTS.fadeDays
   if (ageDays < detailDays) return 'detail'
@@ -77,7 +102,7 @@ export function summarize(text, maxChars = LAYER_DEFAULTS.summaryChars) {
 export function renderChunk(chunk, now = Date.now(), opts = LAYER_DEFAULTS) {
   const kept = isKeptMemory(chunk)
   const layer = layerOf(chunk, now, opts)
-  const raw = String(chunk?.x ?? '').replace(/\s+/g, ' ').trim()
+  const raw = String(memoryTextOf(chunk)).replace(/\s+/g, ' ').trim()
   let text
   if (layer === 'detail') text = raw
   else if (layer === 'summary') text = `（概要）${summarize(raw, Number(opts.summaryChars) || LAYER_DEFAULTS.summaryChars)}`

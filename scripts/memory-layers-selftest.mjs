@@ -105,6 +105,25 @@ console.log('=== 7. index.js 接线检查 ===')
 }
 
 console.log('')
+console.log('=== 8. memory.search() 的命中（text/time/role，没有 x/r/t）也要能渲染 ===')
+{
+  // 以前 renderChunk 只读 x，search() 返回的命中全是 text → 召回 6 条、注入 6 个空括号
+  const hit = { id: 7, sessionId: 's1', seq: 1, time: NOW - 1 * DAY, role: 'assistant', text: '去抖音翻了 5 条：《看！#日落》《熊出没》' }
+  const r = renderChunk(hit, NOW)
+  check('search 命中（text）原样渲染出正文', r.text === hit.text && r.text.length > 10, r.text)
+  check('search 命中按 time 分层：1 天前是 detail', r.layer === 'detail')
+  const mid = renderChunk({ ...hit, time: NOW - 30 * DAY }, NOW)
+  check('search 命中 30 天前 → summary，带（概要）', mid.layer === 'summary' && mid.text.startsWith('（概要）') && mid.text.includes('去抖音翻了 5 条'))
+  const old = applyLayers([{ ...hit, time: NOW - 100 * DAY }], NOW)
+  check('search 命中 100 天前 → faded 默认不出现', old.hiddenFaded === 1 && old.visible.length === 0)
+  const kept = renderChunk({ ...hit, role: 'learned', time: NOW - 100 * DAY }, NOW)
+  check('search 命中 role=learned → 保留，按细节原文', kept.layer === 'detail' && kept.text === hit.text)
+  check('search 命中 role=note 也保留', isKeptMemory({ role: 'note', text: '一条笔记' }).kept === true)
+  check('存储块（x/r/t）照旧', renderChunk({ x: '旧的存储块', r: 'user', t: NOW }, NOW).text === '旧的存储块')
+  check('x 为空串、只有 text 时用 text', renderChunk({ x: '', text: '只有 text', role: 'user', time: NOW }, NOW).text === '只有 text')
+}
+
+console.log('')
 if (fail > 0) {
   console.log(`失败 ${fail} 项：`)
   for (const f of failures) console.log('  - ' + f)
