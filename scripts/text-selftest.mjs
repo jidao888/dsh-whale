@@ -78,8 +78,10 @@ for (const [file, expected] of [['locale/zh.json', '大肥鱼阿栖'], ['locale/
   }
 }
 
-// 4) 中英文字典键数必须一致
-const keyOf = (block) => [...block.matchAll(/^\s+([A-Za-z][A-Za-z0-9_]*):/gm)].map((m) => m[1])
+// 4) 中英文字典键必须一一对应
+//    ⚠ 以前用 /^\s+([A-Za-z]\w*):/gm 只抓「行首第一个键」：growthKey_* 那两行各写了 6 个键，
+//    ZH/EN 都会被少数 11 个——两边一起少算，缺键、错键都看不出来。现在按逗号/花括号后的键位逐个抓。
+const keyOf = (block) => [...block.matchAll(/(?:^|[,{])\s*([A-Za-z][A-Za-z0-9_]*):\s*'/gm)].map((m) => m[1])
 const zhKeys = keyOf(zhBlock)
 const enKeys = keyOf(enBlock)
 if (zhKeys.length !== enKeys.length) {
@@ -87,6 +89,23 @@ if (zhKeys.length !== enKeys.length) {
 }
 for (const k of zhKeys) if (!enKeys.includes(k)) problems.push(`[字典] EN 缺键 ${k}`)
 for (const k of enKeys) if (!zhKeys.includes(k)) problems.push(`[字典] ZH 缺键 ${k}`)
+if (new Set(zhKeys).size !== zhKeys.length) problems.push('[字典] ZH 里有重复键')
+if (new Set(enKeys).size !== enKeys.length) problems.push('[字典] EN 里有重复键')
+
+// 5) 页面用到的 t('key') 必须在字典里——漏了会直接把 key 原样显示给人看
+//    （以前只查 ZH/EN 键数对齐，不查「代码里写的键有没有」）
+{
+  const used = new Set([...client.matchAll(/\bt\(\s*'([A-Za-z][A-Za-z0-9_]*)'\s*\)/g)].map((m) => m[1]))
+  for (const k of used) {
+    if (!zhKeys.includes(k)) problems.push(`[字典] 页面用了 t('${k}')，ZH 里没有这个键`)
+    if (!enKeys.includes(k)) problems.push(`[字典] 页面用了 t('${k}')，EN 里没有这个键`)
+  }
+  // 动态拼的键：'human_' + k（六边形五组）和 'status' + Open/Done/…（待办状态）
+  for (const k of ['human_sins', 'human_poisons', 'human_desires', 'human_fasts', 'human_thieves', 'statusOpen', 'statusDone', 'statusDropped', 'statusArchived']) {
+    if (!zhKeys.includes(k) || !enKeys.includes(k)) problems.push(`[字典] 动态拼的键 ${k} 缺了`)
+  }
+  console.log(`  页面 t('…') 字面量用到 ${used.size} 个键`)
+}
 
 console.log(`扫描 ${files.length} 个文件，字典 ZH=${zhKeys.length} / EN=${enKeys.length}`)
 if (problems.length === 0) {

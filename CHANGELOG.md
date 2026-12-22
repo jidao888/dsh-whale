@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.1] — 2026-12-23（凌晨）
+
+- 设置页文案自测有个盲区：字典键是「一行里写好几个」的（`growthKey_*` 两行各 6 个键），旧正则只抓每行第一个键，ZH/EN 都少数 11 个——两边一起少算，缺键看不出来。改成按逗号/花括号后的键位逐个抓，并加了重复键检查。真实键数 270/270。
+- 新加一条：页面里 `t('…')` 用到的每个键都必须同时在中英文字典里（漏了会把原始 key 直接显示给人看）。实测 248 个字面量键 + 动态拼接的 `human_*` / `status*` 键，全在。
+- 删掉 21 个死键（中英各 21 个）：`agendaSteps` `quietTitle` `stimulus` `brainStats` `minAvailable` `maxFails` `autoRefill` `refillCooldown` 是免费模型池/旧界面留下的；`growthKey_*` 13 个全仓库零引用（成长标签由 /state 的 growthLabels 下发）。字典 270 → 257。
+- 全套 44 套通过。
+
+
 ## [0.37.0] — 2026-12-23（凌晨）
 
 - 自测脚本里有 3 处写死了开发机路径：`text-selftest` 的扫描根目录、`settings-selftest` 读 `index.js`、`qq-login-selftest` 查本机 NapCat 的 home/dataDir。它们只在 `E:/DSH/whale` 里能跑——别人把仓库 clone 到别处，一运行就是 ENOENT。现在统一从脚本自身位置推仓库根。
