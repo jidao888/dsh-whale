@@ -99,7 +99,7 @@ let remoteVersion = '9.9.9'
 globalThis.fetch = async (url, opts) => {
   const u = String(url)
   fetchCalls.push(u)
-  if (u.includes('raw.githubusercontent.com') && u.includes('package.json')) {
+  if (u.includes('package.json') && (u.includes('jsdelivr') || u.includes('raw.githubusercontent.com'))) {
     return { ok: true, status: 200, json: async () => ({ version: remoteVersion }) }
   }
   return { ok: false, status: 404 }
@@ -109,10 +109,11 @@ try {
   const res = await call('POST', '/dsh-whale/upgrades/pull', {})
   const up = res.json?.upstream || {}
   check('返回 200', res.status === 200)
+  check('用的是 jsDelivr 源（raw 超时时不靠它）', up.source === 'jsdelivr', String(up.source))
   check('上游对比用版本号模式（mode=version）', up.mode === 'version', JSON.stringify(up).slice(0, 160))
   check('远端 9.9.9 > 本地 → behind=true', up.behind === true, JSON.stringify(up))
   check('没有「not a git repository」这类错误', !/not a git repository|不是 git|没有 git 仓库/i.test(String(up.error || res.json?.lastPull?.error || '')), String(up.error || ''))
-  check('拉取用 fetch 去取远端 package.json（不是 git）', fetchCalls.some((u) => u.includes('raw.githubusercontent.com') && u.includes('dsh-whale')), fetchCalls.join(','))
+  check('拉取用 fetch 去取远端 package.json（不是 git）', fetchCalls.some((u) => u.includes('package.json') && u.includes('dsh-whale')), fetchCalls.join(','))
   check('lastPull 给出人话提示：不是 git 安装，去插件面板更新并重启', /不是 git 安装/.test(String(res.json?.lastPull?.note || '')) && /重启/.test(String(res.json?.lastPull?.note || '')), String(res.json?.lastPull?.note || ''))
   check('lastPull.note 里点名了远端新版本号', String(res.json?.lastPull?.note || '').includes('9.9.9'))
 } catch (error) { check('版本号模式检查', false, String(error && error.stack || error)) }

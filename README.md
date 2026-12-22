@@ -71,6 +71,14 @@ dsh plugin --profile desktop add github:jidao888/dsh-whale
 `dsh plugin` 会把参数原样转给 profile 里的 pnpm，所以 `add` 后面接的就是 pnpm 认的包地址（`github:用户/仓库`、`https://github.com/…git`、本地绝对路径都行）。
 装完在 DSH 的插件面板里确认 `dsh-whale` 已启用。没有 `dsh plugin enable` 这个子命令——启用在插件面板里开关。
 
+**没有 git 也能装：** `github:` 地址会让 pnpm 调用本机的 git；如果报 `'git' 不是内部或外部命令`，改用 tar.gz 地址（不需要 git）：
+
+```powershell
+dsh plugin --profile desktop add https://codeload.github.com/jidao888/dsh-whale/tar.gz/refs/heads/main
+```
+
+这条命令在线从仓库 main 分支取最新代码打包安装（实测约 3 分钟，网络慢时会久一点）。装好后在插件面板里刷新，就能看到 `dsh-whale` 并且默认是启用的。
+
 ### 方式三：本机开发（Junction / symlink）
 
 ```powershell

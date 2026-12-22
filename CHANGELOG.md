@@ -11,6 +11,16 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.33.0] — 2026-12-22（晚上）
+
+- **检查更新不再只认 GitHub raw**：实测这台机器上 `raw.githubusercontent.com` 多次 12 秒超时（`fetch failed`），而 jsDelivr 三个节点 1.5 秒内就返回了 `0.32.1`。现在按 jsDelivr cdn → fastly → gcore → GitHub raw 依次试，哪个通用哪个，并记下来源 `source`；全失败才报错，错误里写清每个源怎么挂的，不会假装「已是最新」。
+- **新用户没装 git 也能装插件**：实测在空白 DSH_HOME 里 `dsh plugin add github:jidao888/dsh-whale`，若 PATH 里没有 git 就会报 `'git' 不是内部或外部命令`（这台机器正是如此）。README 的安装节补了免 git 的 tar.gz 地址：
+
+  `dsh plugin --profile desktop add https://codeload.github.com/jidao888/dsh-whale/tar.gz/refs/heads/main`
+
+  实测在隔离环境、PATH 无 git 下 2 分 57 秒装好 `dsh-whale 0.32.1`，装完 `/state` 200 不降级、版本正确、`/about` 带更新说明、首次运行自动落盘 `state.json`。
+- 新增 `version-feed-selftest` 26 项（首源成功只发 1 次请求；前两源超时回退到第三源；全失败如实报错；`0.9.0 < 0.10.0` 的版本比较）；`upgrade-source-selftest` 18 项（断言走的是 jsDelivr 源）；`fresh-install-selftest` 35 项（加 2 条 README 守卫）。全套 **40 套**通过。
+
 ## [0.32.1] — 2026-12-22（傍晚）
 
 - **修 QQ 登录卡片在「NapCat 没在跑」时的表现**：`/qq/login` 以前不可用时返回 `ok:false`，而前端 `call()` 一见 `ok:false` 就抛错——轮询把错吞了，卡片永远停在初始提示，原因和「启动 QQ」按钮都出不来。现在接口本身永远 `ok:true`，可用性单独放 `available`，失败文案原样显示。

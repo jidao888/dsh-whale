@@ -31,6 +31,7 @@ import { PLATFORMS, openPlatform } from './src/shortvideo.js'
 import { CHAT_PLATFORMS, capabilityMatrix as chatCapabilities, openChat } from './src/chat.js'
 import { detectFfmpeg, renderScenes, renderCover, findFont } from './src/render.js'
 import { ensureFfmpeg } from './src/ffmpeg-provision.js'
+import { fetchLatestVersion } from './src/version-feed.js'
 import { readQqLogin, refreshQqCode, startNapCat, findNapCatDir } from './src/napcat.js'
 import {
   createEmotionState, applyStimulus, decayState, renderMood,
@@ -1088,16 +1089,16 @@ export function apply(ctx, pluginConfig) {
     /** 不是 git 安装（在插件面板填仓库地址装的、或别人打包给你的）：只能比版本号，不能 git pull。 */
     const checkByVersion = async () => {
       const local = JSON.parse(fs.readFileSync(path.join(pluginDir, 'package.json'), 'utf8')).version || ''
-      const url = 'https://raw.githubusercontent.com/jidao888/dsh-whale/main/package.json'
-      const res = await fetch(url)
-      if (!res.ok) throw new Error('HTTP ' + res.status)
-      const remote = String((await res.json()).version || '')
-      const up = { ok: !!(local && remote), at: Date.now(), mode: 'version', local, remote, behind: !!remote && remote !== local }
+      // 多源：jsDelivr 三个节点 → GitHub raw（国内 raw 常超时）
+      const found = await fetchLatestVersion()
+      if (!found.ok) throw new Error(found.error || '检查更新失败')
+      const remote = found.version
+      const up = { ok: !!(local && remote), at: Date.now(), mode: 'version', local, remote, behind: !!remote && remote !== local, source: found.source, sourceLabel: found.sourceLabel }
       u.upstream = up
       if (up.behind) {
         u.lastPull = {
           at: Date.now(), upgraded: false,
-          note: `有新版本 ${remote}（当前 ${local}）。这一份不是 git 安装，没法自动覆盖：请在 DSH 插件面板里更新/重新安装 github:jidao888/dsh-whale，然后重启 DSH 加载新代码。`,
+          note: `有新版本 ${remote}（当前 ${local}）。这一份不是 git 安装，没法自动覆盖：请在 DSH 插件面板里更新/重装 https://github.com/jidao888/dsh-whale，然后重启 DSH 加载新代码。`,
         }
       } else {
         u.lastPull = { at: Date.now(), upgraded: false, note: '已经是最新（' + local + '）' }

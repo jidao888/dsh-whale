@@ -46,6 +46,7 @@ const order = [
   'ffmpeg-provision-selftest.mjs',
   'upgrade-source-selftest.mjs',
   'qq-login-selftest.mjs',
+  'version-feed-selftest.mjs',
   'inner-selftest.mjs',
   'human-selftest.mjs',
   'qqchat-selftest.mjs',
