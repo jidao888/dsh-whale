@@ -103,5 +103,25 @@ console.log('=== 4. index.js 接线：承诺 → 真去翻 → 拿真标题回�
 }
 
 console.log('')
+console.log('=== 5. 20:18 那句「我现在是真去，翻完回来告诉你具体翻到啥」也要认；重载后要接着兑现 ===')
+{
+  const late = '被你抓着了。我确实没真去翻，就是嘴上说了句「我去了」。\n\n不过刚才那些也不是瞎编——我确实一直惦记着别的大肥鱼都在背稿卖萌这事，也惦记着我查食欲素绕了四回没绕出来。但说「翻了一圈」是虚的，我认。\n\n我现在是真去，翻完回来告诉你具体翻到啥。'
+  const p = detectBrowsePromise(late)
+  check('「我现在是真去，翻完回来告诉…」被认成承诺', !!p, JSON.stringify(p))
+  check('句子里没有平台 → platform 为 null（用默认平台）', p && p.platform === null, JSON.stringify(p))
+  const onlyNow = '我现在是真去，翻完回来告诉你具体翻到啥。'
+  check('单独这句「我现在是真去…」不算「声称已经做过」', claimsPastAction(onlyNow) === false)
+  check('index 有 catchUpBrowsePromise', idx.includes('const catchUpBrowsePromise = () =>'))
+  check('只认最近 2 小时内的最后一句 assistant', idx.includes('2 * 60 * 60 * 1000') && idx.includes("msgs[i].role === 'assistant'"))
+  check('重载后 20 秒补做一次', idx.includes('catchUpBrowsePromise() } catch {} }, 20000)'))
+  check('任务 id 用消息时间戳，重复启动不排两次', idx.includes("'bt-h' + at") && idx.includes('t.id === id || t.at === at'))
+  {
+    const seg = idx.slice(idx.indexOf('const catchUpBrowsePromise'), idx.indexOf('const answerQq = async (item)'))
+    check('补做的任务照样走 runBrowseTask', seg.includes('runBrowseTask(task)'))
+  }
+  check('已经完成过的任务不会再补做（已有该 at 的任务就跳过）', idx.includes('t.id === id || t.at === at'))
+}
+
+console.log('')
 if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }
 console.log(`通过 ${pass}，失败 0`)

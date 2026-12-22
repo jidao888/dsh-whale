@@ -653,6 +653,32 @@ export function apply(ctx, pluginConfig) {
     } catch {}
   }
 
+  /**
+   * 重载/重启之后接着把欠着的承诺兑现：QQ 记录里最后一句回复是「我这就去翻」这类，
+   * 但 browseTasks 里没有对应的任务（刚加的代码还没跑过，或者重载把它弄丢了）→ 现在真去翻。
+   * 只认最近 2 小时内的那句，太老的旧账不翻。任务 id 用消息时间戳，重复启动也不会排两次。
+   */
+  const catchUpBrowsePromise = () => {
+    try {
+      if (settings().shortvideo.enabled === false) return
+      const msgs = qqHistory.messages ?? []
+      let last = null
+      for (let i = msgs.length - 1; i >= 0; i--) { if (msgs[i].role === 'assistant') { last = msgs[i]; break } }
+      if (!last) return
+      const at = Number(last.at) || 0
+      if (Date.now() - at > 2 * 60 * 60 * 1000) return
+      const p = detectBrowsePromise(last.text)
+      if (!p) return
+      const id = 'bt-h' + at
+      if ((stateStore.value.browseTasks ?? []).some((t) => t && (t.id === id || t.at === at))) return
+      const task = { id, at, text: String(last.text).slice(0, 200), platform: p.platform || String(settings().shortvideo.defaultPlatform || 'douyin'), count: p.count, status: 'queued', seen: [], error: '', fromHistory: true }
+      stateStore.value.browseTasks = [...(stateStore.value.browseTasks || []), task].slice(-20)
+      stateStore.schedule()
+      log('whale: 上次说过要去翻 ' + task.platform + '，还没兑现，现在真去翻')
+      Promise.resolve().then(() => runBrowseTask(task)).catch((error) => log('whale: 补做浏览任务异常（' + String(error && error.message) + '）'))
+    } catch (error) { log('whale: 补做浏览任务检查失败（' + String(error && error.message) + '）') }
+  }
+
   const answerQq = async (item) => {
     if (qqBusy) { qqQueue.push(item); log('whale: QQ 上一条还在回，这条先排队'); return }
     qqBusy = true
@@ -809,6 +835,13 @@ export function apply(ctx, pluginConfig) {
     if (typeof recover.unref === 'function') recover.unref()
     return () => { clearInterval(kick); clearTimeout(recover); stopQqWs() }
   }, 'whale: qq inbound ws')
+
+  // 重载后 20 秒补一次：把「说了要去翻但还没做」的承诺接上（那次她说完就重载了，任务丢了）
+  {
+    const t = setTimeout(() => { try { catchUpBrowsePromise() } catch {} }, 20000)
+    if (typeof t.unref === 'function') t.unref()
+    ctx.effect(() => () => clearTimeout(t), 'whale: catch-up browse promise')
+  }
 
   let lastActiveSessionId = ''
 
