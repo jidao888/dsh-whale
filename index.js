@@ -298,6 +298,9 @@ export function apply(ctx, pluginConfig) {
   if (!Array.isArray(stateStore.value.notebook)) stateStore.value.notebook = []
   if (!stateStore.value.agenda || !Array.isArray(stateStore.value.agenda.items)) stateStore.value.agenda = createAgenda()
   if (!stateStore.value.upgrades || typeof stateStore.value.upgrades !== 'object') stateStore.value.upgrades = createUpgrades()
+  // 旧数据里可能有 delete 留下的空洞（null）——先清掉，否则 items.find(x => x.id) 会炸、/state 会 500
+  if (Array.isArray(stateStore.value.upgrades.items)) stateStore.value.upgrades.items = stateStore.value.upgrades.items.filter((x) => x && typeof x === 'object')
+  if (Array.isArray(stateStore.value.upgrades.history)) stateStore.value.upgrades.history = stateStore.value.upgrades.history.filter((x) => x && typeof x === 'object')
   if (!stateStore.value.failures || typeof stateStore.value.failures !== 'object') stateStore.value.failures = { events: [], counts: {} }
   if (!Array.isArray(stateStore.value.failures.events)) stateStore.value.failures.events = []
   if (!Array.isArray(stateStore.value.voiceAudit)) stateStore.value.voiceAudit = []

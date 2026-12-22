@@ -156,6 +156,30 @@ console.log('=== 4. 上游检查 + 快进 + 自测失败回退（假 git） ==='
 }
 
 console.log('')
+console.log('=== 4.5 回到已解决再打开：数组不许留空洞（null）===')
+{
+  const u = m.createUpgrades(1)
+  const bad = { voiceAudit: [{ ok: false }], growth: { events: [] }, research: { ok: false }, autonomy: { lastRunAt: 0 }, failures: { counts: { 'send-failed': 1 } }, maintenance: null, qqStatus: { ok: false } }
+  const good = { voiceAudit: [{ ok: true }], growth: { events: [{ before: 0.5, after: 0.51 }] }, research: { ok: true }, autonomy: { lastRunAt: Date.now() }, failures: { counts: {} }, maintenance: { lastAt: Date.now(), actions: [], warnings: [] }, qqStatus: { ok: true } }
+  m.selfCheckUpgrade(u, bad, 10)
+  m.selfCheckUpgrade(u, good, Date.now())
+  m.selfCheckUpgrade(u, bad, 20)
+  check('已解决后再打开不留空洞（null）', u.items.every((x) => x && typeof x === 'object') && u.items.length > 0, JSON.stringify(u.items.map((x) => x && x.id)))
+  check('同一 id 只有一条', new Set(u.items.map((x) => x.id)).size === u.items.length)
+  check('pendingUpgrades 不炸', m.pendingUpgrades(u).every((x) => x && x.id))
+  // 模拟旧数据里已经有一个 null 空洞（JSON 持久化后的样子）
+  const dirty = m.createUpgrades(1)
+  dirty.items.push({ id: 'voice-grounded', title: 'x', status: 'open', evidence: 'e', next: 'n' })
+  dirty.items.push(null)
+  let ok = true
+  try { m.selfCheckUpgrade(dirty, bad, 30) } catch (e) { ok = false }
+  check('旧数据带 null 空洞时不炸、且被清掉', ok && dirty.items.every((x) => x && typeof x === 'object'), JSON.stringify(dirty.items.map((x) => x && x.id)))
+  let ok2 = true
+  try { m.pendingUpgrades(dirty); m.renderUpgrades(dirty, 3) } catch (e) { ok2 = false }
+  check('带空洞的数据 render/pending 也不炸', ok2)
+}
+
+console.log('')
 console.log('=== 5. index.js / client.js 接线 ===')
 {
   check('引入 upgrade.js', /from '\.\/src\/upgrade\.js'/.test(src))

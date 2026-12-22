@@ -23,6 +23,10 @@ function norm(u) {
   if (!u || typeof u !== 'object') return createUpgrades()
   if (!Array.isArray(u.items)) u.items = []
   if (!Array.isArray(u.history)) u.history = []
+  // 自愈：老数据里可能有 delete 留下的空洞（JSON 里是 null）——不修的话 items.find(x => x.id) 会炸，
+  // 整个 /state 跟着 500，设置页全白。
+  if (u.items.some((x) => !x || typeof x !== 'object')) u.items = u.items.filter((x) => x && typeof x === 'object')
+  if (u.history.some((x) => !x || typeof x !== 'object')) u.history = u.history.filter((x) => x && typeof x === 'object')
   return u
 }
 
@@ -133,8 +137,13 @@ export function selfCheckUpgrade(upgrades, state, now = Date.now()) {
       if (!item) {
         item = { id: req.id, title: req.title, status: 'open', openedAt: now, since: now, evidence: res.evidence, next: req.next, attempts: 0, auto: false }
         // 也允许同 id 的已解决项再次打开
-        const old = u.items.find((x) => x.id === req.id && x.status === 'resolved')
-        if (old) { delete u.items[u.items.indexOf(old)] }
+        // 同 id 的已解决项再打开：先把它从数组里真正移除（splice）——
+        // 之前写的是 delete u.items[i]，留下空洞（JSON 里变 null），下次 find 直接 TypeError；
+        // 而且 u.items 里还有 null 时，pendingUpgrades/renderUpgrades/upgradeView 全都会炸，/state 返回 500。
+        const oldIndex = u.items.findIndex((x) => x && x.id === req.id && x.status === 'resolved')
+        if (oldIndex >= 0) u.items.splice(oldIndex, 1)
+        // 清掉任何历史遗留的空洞
+        if (u.items.some((x) => !x || typeof x !== 'object')) u.items = u.items.filter((x) => x && typeof x === 'object')
         u.items.push(item)
         opened.push(item)
         u.history.push({ at: now, id: req.id, action: 'opened', note: res.evidence })
