@@ -12,19 +12,19 @@ const check = (label, cond, detail) => {
 }
 
 const NOW = new Date('2026-12-20T10:30:00+08:00').getTime()
-const ev = (over = {}) => ({ post_type: 'message', message_type: 'private', user_id: 255295226, self_id: 1414188005, time: Math.floor(NOW / 1000), message_id: 1, message: [{ type: 'text', data: { text: '在吗' } }], ...over })
+const ev = (over = {}) => ({ post_type: 'message', message_type: 'private', user_id: 1000001, self_id: 1000002, time: Math.floor(NOW / 1000), message_id: 1, message: [{ type: 'text', data: { text: '在吗' } }], ...over })
 
 console.log('=== 1. 解析 OneBot 事件 ===')
 {
   check('纯文字段', oneBotText([{ type: 'text', data: { text: '你好' } }]) === '你好')
   check('字符串消息', oneBotText(' 嗯 ') === '嗯')
   check('非文字段忽略', oneBotText([{ type: 'image', data: {} }]) === '')
-  const p = parseOneBotEvent(ev(), { ownerId: '255295226', selfId: '1414188005' })
-  check('私聊主人文字 → 解析出来', p && p.kind === 'private-message' && p.text === '在吗' && p.userId === '255295226')
+  const p = parseOneBotEvent(ev(), { ownerId: '1000001', selfId: '1000002' })
+  check('私聊主人文字 → 解析出来', p && p.kind === 'private-message' && p.text === '在吗' && p.userId === '1000001')
   check('不是 message → null', parseOneBotEvent(ev({ post_type: 'meta_event' })) === null)
   check('群聊 → null', parseOneBotEvent(ev({ message_type: 'group' })) === null)
-  check('陌生人（不是 ownerId）→ null', parseOneBotEvent(ev({ user_id: 999 }), { ownerId: '255295226' }) === null)
-  check('自己发的 → null', parseOneBotEvent(ev({ user_id: 1414188005 }), { ownerId: '1414188005', selfId: '1414188005' }) === null)
+  check('陌生人（不是 ownerId）→ null', parseOneBotEvent(ev({ user_id: 999 }), { ownerId: '1000001' }) === null)
+  check('自己发的 → null', parseOneBotEvent(ev({ user_id: 1000002 }), { ownerId: '1000002', selfId: '1000002' }) === null)
   check('空消息 → null', parseOneBotEvent(ev({ message: [] })) === null)
 }
 
@@ -32,9 +32,9 @@ console.log('')
 console.log('=== 2. 未读收件箱 ===')
 {
   const inbox = createInbox(NOW)
-  check('收一条', pushInbox(inbox, { text: '在吗', userId: '255295226', messageId: '1', at: NOW }, NOW) === true)
-  check('同 messageId 不重复', pushInbox(inbox, { text: '在吗', userId: '255295226', messageId: '1', at: NOW }, NOW) === false)
-  pushInbox(inbox, { text: '你在干嘛', userId: '255295226', messageId: '2', at: NOW }, NOW)
+  check('收一条', pushInbox(inbox, { text: '在吗', userId: '1000001', messageId: '1', at: NOW }, NOW) === true)
+  check('同 messageId 不重复', pushInbox(inbox, { text: '在吗', userId: '1000001', messageId: '1', at: NOW }, NOW) === false)
+  pushInbox(inbox, { text: '你在干嘛', userId: '1000001', messageId: '2', at: NOW }, NOW)
   check('未读 2 条', unreadInbox(inbox).length === 2)
   check('renderInbox 有「主人刚在 QQ 上对你说的话」', renderInbox(inbox).includes('主人刚在 QQ 上对你说的话'))
   check('渲染内容带「在吗」', renderInbox(inbox).includes('在吗'))

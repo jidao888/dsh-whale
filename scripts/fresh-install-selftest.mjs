@@ -137,6 +137,8 @@ try {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   check('package.json files 覆盖 src（新模块会被带上）', Array.isArray(pkg.files) && pkg.files.includes('src'))
   check('package.json 发布不带 vendor 二进制（ffmpeg 自动下载）', !pkg.files.some((f) => /vendor/.test(f)))
+  check('README 里没有本机私有路径 / 个人 QQ 号', !/E:[\\/]DSH/.test(readme) && !/255295226|1414188005/.test(readme))
+  check('README 聊天一节讲的是 OneBot 11 + 设置页二维码，不是网页版', readme.includes('OneBot 11') && readme.includes('QQ 登录') && readme.includes('二维码') && !/网页版微信/.test(readme))
   check('README 有「升级」一节（新用户知道在哪更新）', /^## 升级$/m.test(readme) && readme.includes('升级到新版本') && readme.includes('升级完要重载插件或重启 DSH'))
   check('README 说明了自动升级和在哪关掉', readme.includes('每 6 小时查一次') && readme.includes('自动拉上游新版本'))
   check('README 给了没有 git 时的 tarball 兜底命令', readme.includes('codeload.github.com/jidao888/dsh-whale/tar.gz/refs/heads/main') && readme.includes('没有 git 也能装'))

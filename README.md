@@ -84,14 +84,14 @@ dsh plugin --profile desktop add https://codeload.github.com/jidao888/dsh-whale/
 
 ```powershell
 # 1) 克隆到任意位置
-git clone https://github.com/jidao888/dsh-whale.git E:\DSH\whale
+git clone https://github.com/jidao888/dsh-whale.git C:\dsh-plugins\dsh-whale
 
 # 2) 挂到 profile 的 node_modules 里（Windows 用 Junction，免管理员）
-New-Item -ItemType Junction -Path "<profile>\node_modules\dsh-whale" -Target "E:\DSH\whale"
+New-Item -ItemType Junction -Path "<profile>\node_modules\dsh-whale" -Target "C:\dsh-plugins\dsh-whale"
 
 # 3) 在 profile 的 package.json 里登记
 #    "dsh": { "profile": { "bundles": ["dsh-whale"] } }
-#    以及 dependencies 里 "dsh-whale": "file:E:/DSH/whale"
+#    以及 dependencies 里 "dsh-whale": "file:C:/dsh-plugins/dsh-whale"
 ```
 
 ## 升级
@@ -298,23 +298,27 @@ $env:DSH_FFMPEG = 'D:\tools\ffmpeg.exe'
 
 ### 10. 聊天平台接入
 
-网页版微信（`wx.qq.com`）/ 网页版 QQ（`web.qq.com`）。同样是 CDP。
+QQ 走 **OneBot 11**：由本机运行的协议端（NapCat / LLOneBot / Lagrange 等）把 QQ 账号的能力暴露成 HTTP / WebSocket，插件通过它们收发消息。插件不再用网页版自动化。
 
-| 能力 | 状态 |
+**登录**：设置 →「聊天」页签顶部的 **「QQ 登录」卡片**直接显示二维码，用手机 QQ 扫码即可（卡片会跟着变成「已扫码」→「已登录」）。不用自己找协议端的管理页。协议端没在跑时，卡片上会出现「启动 QQ」按钮；协议端目录留空会自动找 `$DSH_HOME/napcat`，也可以在设置里填。
+
+**连接设置**（同一页签）：OneBot HTTP 地址（默认 `http://127.0.0.1:3000`）、access token（协议端那侧设了才填）、主人 QQ 号、收消息用的 OneBot WebSocket 地址（默认 `ws://127.0.0.1:3001`）。
+
+实际能用的能力，以「QQ 登录」卡片下方的能力矩阵为准（OneBot 11 的标准接口）：
+
+| 能力 | 说明 |
 |---|---|
-| 打开 / 登录检查 | 已实现（未实测） |
-| 发文字 | 已实现（未实测） |
-| 读消息 | 已实现（未实测） |
-| 回复最后一条 | 已实现（未实测） |
-| **发语音** | 已实现（未实测）——需要 CDP 授权麦克风；浏览器会弹权限框 |
-| **发表情** | 已实现（未实测） |
-| **主动找主人** | 已实现（未实测） |
-| **发社交圈** | **不可用**——`postMoments` 的代码在（会去点 `momentsEntry` → `momentsInput` → `momentsSubmit`），但网页版微信/QQ 都没有朋友圈入口，所以必然返回 `ok:false` 并列出缺哪几个选择器，不会假装发出去 |
-| **打语音/视频通话** | **不支持**——网页版没有这个能力，会如实报错 |
+| 看登录态 | `get_login_info`，返回账号和昵称 |
+| 发私聊文字 | `send_private_msg`，带上 message_id 才算已核对 |
+| 发群消息 | `send_group_msg`，需要群号 |
+| 好友列表 | `get_friend_list`，用来找主人 QQ 号 |
+| 主动找主人 | 就是给主人 QQ 发一条私聊 |
+| 收主人发来的消息 | 走 OneBot WebSocket（插件里连着），收到的事件进收件箱、并可按设置自动回复 |
+| 读历史消息 | **不支持**——OneBot 11 没有标准的私聊历史 API，会如实报不支持 |
 
-**本机没有装微信/QQ，这两个适配器没有跑过一次真实成功路径。** 能力矩阵和未验证项列在 [`docs/CHAT-PLATFORMS.md`](docs/CHAT-PLATFORMS.md)。
+**鉴权典型方式**：NapCat 登录需要手机 QQ 扫一次码；这是平台侧的限制，插件不能代扫。扫码后协议端会自己拉起 OneBot 的 HTTP / WS 服务。
 
-桌面版微信/QQ 是 Electron 打包的，但没有开远程调试端口，CDP 接不进去。要控制桌面版需要 Windows UIA 桥，不在本插件范围内。桌面版才有朋友圈。
+> 下面「平台支持矩阵」里列的（抖音/头条/B站）是通过浏览器自动化（CDP）做的，跟 QQ 不是一回事。
 
 ### 11. 功能互相影响
 
@@ -427,34 +431,24 @@ $env:DSH_FFMPEG = 'D:\tools\ffmpeg.exe'
 
 ## 平台支持矩阵
 
-| | 抖音 | 头条 | B站 | 微信网页 | QQ网页 |
-|---|---|---|---|---|---|
-| 刷 | ✅ | ✅ | ✅ | — | — |
-| 评论 | ✅ | ✅ | ✅ | — | — |
-| 回复评论 | ✅ | ✅ | ✅ | — | — |
-| 点赞 | ✅ | ✅ | ✅ | — | — |
-| 关注 | ✅ | ✅ | ✅ | — | — |
-| 收藏 | ✅ | ✅ | ✅ | — | — |
-| 私信 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| 回复私信 | ✅ | ✅ | ✅ | ✅ | ✅ |
-| 分享给主人 | ✅ | ✅ | ✅ | — | — |
-| 发视频 | ✅ | ✅ | ✅ | — | — |
-| 发文字 | — | — | — | ✅ | ✅ |
-| 发语音 | — | — | — | ✅ | ✅ |
-| 发表情 | — | — | — | ✅ | ✅ |
-| 发社交圈 | — | — | — | ❌ 网页版无入口 | ❌ 网页版无入口 |
-| 语音通话 | — | — | — | ❌ 网页版无能力 | ❌ 网页版无能力 |
+短视频（抖音 / 头条 / B站）通过 CDP 驱动本机 Chrome/Edge：
 
-✅ = 代码已落地，选择器未经实机校准
-❌ = 平台层面就没有这个能力
+| 动作 | 抖音 | 头条 | B站 |
+|---|---|---|---|
+| 打开推荐流 | 到推荐页但未登录无内容 | 已实现 | 已实测（未登录） |
+| 进第一个视频 / 看当前内容 | 未登录读不到 | 已实现 | 已实测（未登录） |
+| 刷 | 已实现 | 已实现 | 已实测（未登录） |
+| 读评论 | 已实现 | 已实现 | 未登录读不到（0 条 + hint） |
+| 点赞 / 关注 / 收藏 / 评论 / 回复 / 私信 | 已实现 | 已实现 | 未登录路径已实测（会如实报 ok:false） |
+| 分享给主人 / 发视频 | 已实现 | 已实现 | 未登录路径已实测 |
 
----
+✅ 里写「已实测（未登录）」的是真的在未登录态调用过；写「已实现」的是代码在、成功路径还要登录后看。完整的状态表在[功能清单](#功能清单)。QQ 走 OneBot 11（见上一节），不再用网页版。
 
 ## 电脑与服务器
 
 插件不硬编码任何本机路径：
 
-- 数据目录来自 `$DSH_HOME`（默认 `~/.dsh`），不是写死的 `E:\DSH`
+- 数据目录来自 `$DSH_HOME`（默认 `~/.dsh`），不是写死的某个盘符
 - Chrome 路径可通过设置或环境变量指定，找不到就用系统默认
 - CDP 端口可配（默认 9223）
 - 没有 Windows-only 的 API 调用（PowerShell 只出现在开发脚本里）
@@ -472,7 +466,7 @@ $env:DSH_FFMPEG = 'D:\tools\ffmpeg.exe'
 2. **不做进程级自愈。** 重启 DSH、重连模型属于部署方的进程守护，不在插件里。插件不假设它存在——没有它，插件照样完整工作。
 3. **不做假成功。** 所有动作失败时返回真实 `error`，绝不返回假的 `ok: true`。这条有自测脚本守着（`scripts/sv-selftest.mjs`）。
 4. **不猜主人是谁。** 分享视频必须先在设置里填账号名，没填就报错。
-5. **不假装能通话。** 网页版没有语音通话能力，调用会返回不支持。
+5. **不假装能做没有的事。** OneBot 11 没有标准的私聊历史接口，读历史消息会返回不支持；等协议端提供扩展接口后再说。
 6. **没有 ffmpeg 就不渲染。** 探测不到就返回错误并说清去哪装，绝不产出一个空文件冒充视频。
 
 ---
@@ -495,7 +489,7 @@ node scripts/sv-selftest.mjs        # 短视频缺失场景不许返回假 ok:tr
 node scripts/video-selftest.mjs     # 真渲染：分镜透传、时长收敛、无 ffmpeg 不产空文件
 
 # 动态导入检查
-node --input-type=module -e "import('file:///E:/DSH/whale/index.js').then(m=>console.log(Object.keys(m)))"
+node --input-type=module -e "import('file:///C:/dsh-plugins/dsh-whale/index.js').then(m=>console.log(Object.keys(m)))"
 ```
 
 ### 想要真渲染视频
@@ -520,9 +514,12 @@ node scripts/video-selftest.mjs            # 有 ffmpeg 时会真的渲一段出
 
 [MIT](LICENSE)
 
-## QQ 接入（OneBot 11）
+## QQ 接入要准备什么
 
-- 协议端：NapCat（`E:\DSH\napcat\node`），账号 1414188005（阿栖），OneBot HTTP `http://127.0.0.1:3000`，WebUI `http://127.0.0.1:6099`
-- 启动/重启：`powershell -ExecutionPolicy Bypass -File E:\DSH\napcat\start-napcat.ps1`（会先关掉桌面 QQ——同一个号不能两处同时登）
-- 插件设置里 chat.enabled=true、defaultPlatform=qq、onebot.baseURL=http://127.0.0.1:3000、ownerId=主人 QQ 号（255295226）
-- 微信功能已取消
+QQ 收发需要本机有一个 OneBot 11 协议端在跑（比如 NapCat）。一般步骤：
+
+1. 装好桌面 QQ 并登录你的号。
+2. 装 NapCat（或别的 OneBot 11 协议端），让它连上你的 QQ。
+3. 打开插件 **设置 → 聊天**，顶部会直接出二维码，手机 QQ 扫它。扫完插件会自己连上协议端的 HTTP / WS。
+
+协议端目录默认自动在 `$DSH_HOME/napcat` 找，也可以在「聊天」页签里手填。微信接入已取消，不再提供。

@@ -108,7 +108,7 @@ function makeRuntime(componentSrc) {
   let el = view.el
   el.props.onFocus()                    // focused = true
   view.render({ value: '' })            // 聚焦期间外部 value 仍是旧值（父组件重渲染）
-  for (const ch of '255295226'.split('')) {
+  for (const ch of '1000001'.split('')) {
     const prev = view.el.props.value
     const next = prev + ch
     view.el.props.onChange({ target: { value: next } })   // 逐字输入
@@ -118,10 +118,10 @@ function makeRuntime(componentSrc) {
   ok('输入过程中一次都没有 saveSettings 提交', commits.length === 0, JSON.stringify(commits))
   // 失焦：提交一次完整的
   view.el.props.onBlur()
-  ok('失焦提交一次完整 QQ 号', commits.length === 1 && commits[0] === '255295226', JSON.stringify(commits))
+  ok('失焦提交一次完整 QQ 号', commits.length === 1 && commits[0] === '1000001', JSON.stringify(commits))
   // 提交后（异步）父组件 value 更新，草稿同步为新值
-  view.render({ value: '255295226' })
-  ok('保存后显示保存的值', view.el.props.value === '255295226')
+  view.render({ value: '1000001' })
+  ok('保存后显示保存的值', view.el.props.value === '1000001')
   // 再失焦一次，值没变就不重复提交
   view.el.props.onBlur()
   ok('值没变不重复提交', commits.length === 1)
@@ -135,11 +135,11 @@ function makeRuntime(componentSrc) {
   view.el.props.onFocus()
   view.el.props.onChange({ target: { value: '2552' } })
   view.render({ value: '' })
-  view.el.props.onChange({ target: { value: '255295226' } })
+  view.el.props.onChange({ target: { value: '1000001' } })
   view.render({ value: '' })
   ok('防抖前未提交', commits.length === 0)
   view.flushTimers()
-  ok('停手 700ms 后自动提交最新草稿', commits.length === 1 && commits[0] === '255295226', JSON.stringify(commits))
+  ok('停手 700ms 后自动提交最新草稿', commits.length === 1 && commits[0] === '1000001', JSON.stringify(commits))
 }
 
 // ── 3. TextField：输入中父组件 value 变化（别的设置刷新回来）不覆盖草稿；失焦后才听外部值 ──

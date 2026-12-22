@@ -2,7 +2,7 @@
  * QQ 入站消息（OneBot 11 事件）—— 以前只能发，现在也能听。
  *
  * 一条 OneBot 私聊事件长这样：
- *   { post_type:'message', message_type:'private', user_id:255295226, self_id:1414188005,
+ *   { post_type:'message', message_type:'private', user_id:1000001, self_id:1000002,
  *     time:1797..., message_id:123, message:[{type:'text', data:{text:'在吗'}}] }
  * 我们只收「私聊 + 主人（ownerId）发来的」文字，其它（群聊/自己发的/图片/表情）忽略或只取文字。
  *

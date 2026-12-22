@@ -66,7 +66,7 @@ const fakeState = {
     mood: { enabled: true }, growth: { enabled: true, lessonEvery: 3 }, learning: { enabled: true, maxPerTurn: 3 },
     autonomy: { think: true, act: false, intervalSeconds: 900, maxPerHour: 2, minMotivation: 0.62 },
     shortvideo: { enabled: true, defaultPlatform: 'douyin', platform: 'douyin', scrollPauseMs: 1200, maxScrollPerRun: 20, commentReply: false, dmEnabled: false, publishEnabled: false, makeEnabled: true, collectEnabled: true, shareEnabled: false, ownerName: '', videoOutDir: '', videoFontPath: '', chromePath: '', port: 9223 },
-    chat: { enabled: false, defaultPlatform: 'wechat', allowVoice: false, allowSticker: false, allowCall: false, seekOwner: false, ownerOnlineWindowMinutes: 5, autoReply: true, replyTimeoutSeconds: 60, onebot: { baseURL: 'http://127.0.0.1:3000', accessToken: '', ownerId: '255295226', wsUrl: 'ws://127.0.0.1:3001' } },
+    chat: { enabled: false, defaultPlatform: 'wechat', allowVoice: false, allowSticker: false, allowCall: false, seekOwner: false, ownerOnlineWindowMinutes: 5, autoReply: true, replyTimeoutSeconds: 60, onebot: { baseURL: 'http://127.0.0.1:3000', accessToken: '', ownerId: '1000001', wsUrl: 'ws://127.0.0.1:3001' } },
     upgrade: { enabled: true, pull: true, checkEveryHours: 6 },
     eighteen: { enabled: true, rummage: true, dream: true, atlas: true },
     agency: { enabled: true, bedMinutes: 1380, wakeMinutes: 420, research: true },

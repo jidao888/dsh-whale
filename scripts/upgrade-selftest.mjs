@@ -72,10 +72,10 @@ console.log('')
 console.log('=== 3. 白名单自愈：主人 QQ 号没填但有人发过消息 → 自己补上 ===')
 {
   const u = m.createUpgrades(1)
-  const st = { settings: { chat: { onebot: { ownerId: '' } } }, contact: { lastUserId: '255295226' } }
+  const st = { settings: { chat: { onebot: { ownerId: '' } } }, contact: { lastUserId: '1000001' } }
   m.selfCheckUpgrade(u, { voiceAudit: [], failures: { counts: { 'send-failed': 1 }, events: [] }, qqStatus: { ok: false } }, 10)
   const fx = m.autoFixUpgrades(u, st, 20)
-  check('真的补上了 ownerId', st.settings.chat.onebot.ownerId === '255295226')
+  check('真的补上了 ownerId', st.settings.chat.onebot.ownerId === '1000001')
   check('记下 auto-fixed 历史', u.history.some((h) => h.action === 'auto-fixed') && fx.fixed.length === 1)
   // 已经填了的不动
   const st2 = { settings: { chat: { onebot: { ownerId: '111' } } }, contact: { lastUserId: '222' } }
