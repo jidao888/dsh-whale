@@ -137,6 +137,8 @@ try {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   check('package.json files 覆盖 src（新模块会被带上）', Array.isArray(pkg.files) && pkg.files.includes('src'))
   check('package.json 发布不带 vendor 二进制（ffmpeg 自动下载）', !pkg.files.some((f) => /vendor/.test(f)))
+  check('README 有「升级」一节（新用户知道在哪更新）', /^## 升级$/m.test(readme) && readme.includes('升级到新版本') && readme.includes('升级完要重载插件或重启 DSH'))
+  check('README 说明了自动升级和在哪关掉', readme.includes('每 6 小时查一次') && readme.includes('自动拉上游新版本'))
   check('README 给了没有 git 时的 tarball 兜底命令', readme.includes('codeload.github.com/jidao888/dsh-whale/tar.gz/refs/heads/main') && readme.includes('没有 git 也能装'))
   check('README 说明了 github: 地址需要本机 git', /github:[^\n]*pnpm 会?让?调用本机的 git/.test(readme))
   // 仓库克隆到含中文/空格的路径时，.pathname 是百分号编码的，readFileSync 会 ENOENT。禁止用 .pathname 拼路径。
