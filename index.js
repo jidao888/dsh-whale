@@ -669,6 +669,32 @@ export function apply(ctx, pluginConfig) {
    * 但 browseTasks 里没有对应的任务（刚加的代码还没跑过，或者重载把它弄丢了）→ 现在真去翻。
    * 只认最近 2 小时内的那句，太老的旧账不翻。任务 id 用消息时间戳，重复启动也不会排两次。
    */
+  /**
+   * 补记：老版本翻过、但当时还没写「翻到的东西留下来」的那批浏览记录。
+   * 只看 browseTasks 里 status=done 且真读到标题的；已经有 saw 小本子记录的跳过；一次补完记 task.noted=true。
+   */
+  const backfillBrowseNotes = () => {
+    try {
+      const names = { douyin: '抖音', toutiao: '头条', bilibili: 'B站' }
+      const tasks = (stateStore.value.browseTasks ?? []).filter((t) => t && t.status === 'done' && Array.isArray(t.seen) && t.seen.filter(Boolean).length > 0)
+      const existing = new Set((stateStore.value.notebook ?? []).filter((n) => n && n.kind === 'saw').map((n) => String(n.text || '').slice(0, 120)))
+      for (const task of tasks) {
+        if (task.noted === true) continue
+        const seen = task.seen.filter(Boolean)
+        const pname = names[task.platform] || task.platform || '短视频'
+        const line = `去${pname}翻了 ${seen.length} 条：${seen.slice(0, 5).map((t) => '《' + String(t).replace(/\s+/g, ' ').slice(0, 60) + '》').join(' ')}`
+        if (existing.has(line.slice(0, 120))) { task.noted = true; continue }
+        stateStore.value.notebook = appendNotebook(stateStore.value.notebook, { kind: 'saw', text: line, at: Number(task.finishedAt) || Date.now() })
+        existing.add(line.slice(0, 120))
+        try { memory.add({ sessionId: 'whale:saw', seq: (Number(task.finishedAt) || Date.now()) + 1, time: Number(task.finishedAt) || Date.now(), role: 'act', text: '（阿栖自己去翻的）' + line }) } catch {}
+        try { addMindNode(`[去看了·${task.platform}] ${line}`, { kind: 'note', source: 'saw' }) } catch {}
+        task.noted = true
+        log('whale: 补记一次之前翻过的内容（' + seen.length + ' 条）')
+        stateStore.schedule()
+      }
+    } catch (error) { log('whale: 补记浏览内容失败（' + String(error && error.message) + '）') }
+  }
+
   const catchUpBrowsePromise = () => {
     try {
       if (settings().shortvideo.enabled === false) return
@@ -867,7 +893,7 @@ export function apply(ctx, pluginConfig) {
 
   // 重载后 20 秒补一次：把「说了要去翻但还没做」的承诺接上（那次她说完就重载了，任务丢了）
   {
-    const t = setTimeout(() => { try { catchUpBrowsePromise() } catch {} }, 20000)
+    const t = setTimeout(() => { try { catchUpBrowsePromise() } catch {}; try { backfillBrowseNotes() } catch {} }, 20000)
     if (typeof t.unref === 'function') t.unref()
     ctx.effect(() => () => clearTimeout(t), 'whale: catch-up browse promise')
   }
