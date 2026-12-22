@@ -747,6 +747,24 @@ export function apply(ctx, pluginConfig) {
         stateStore.value.failures = recordFail(stateStore.value.failures, { where: 'qq-reply', reason: FAIL.EMPTY, detail: '模型空回复' })
         setQqStatus({ ok: false, error: '模型空回复' }); log('whale: QQ 模型没吐字（空回复）'); return
       }
+      // 4.5) 没真干过就不许说「刚才翻过 / 我查过了」：先看最近 24 小时有没有一次成功的浏览任务（读到了标题）。
+      // 20:14 那条「刚才翻了一圈别的大肥鱼」就是在这条通道里编出来的——当时没查。
+      if (claimsPastAction(reply)) {
+        const done = (stateStore.value.browseTasks ?? []).filter((t) => t && t.status === 'done' && (t.seen ?? []).length > 0 && Date.now() - (Number(t.finishedAt) || Number(t.at) || 0) < 24 * 3600 * 1000)
+        if (done.length === 0) {
+          stateStore.value.voiceAudit = [...(stateStore.value.voiceAudit ?? []), { at: Date.now(), text: String(reply).slice(0, 120), ok: false, reason: 'claim-without-action', why: 'QQ 回复里说「刚翻过」，但最近 24 小时没有一次成功的浏览记录', channel: 'qq' }].slice(-20)
+          stateStore.schedule()
+          log('whale: QQ 回复里有一句没做过却说做过的话，没发出去：' + String(reply).slice(0, 50))
+          // 不装作没这回事：把嘴上的空话收回，让他知道刚才那句不作数
+          const honest = '刚才那句「翻过了」是嘴上说说，我还没真去。现在真去，翻完把看到的说给你。'
+          try {
+            const opened = await getChatSession('qq')
+            const sent2 = await opened.adapter.sendText(honest, item.userId)
+            if (sent2?.ok) { pushQqHistory(qqHistory, 'assistant', honest, Date.now()); queueBrowseFromReply(honest); setQqStatus({ ok: true, error: '', last: honest.slice(0, 80) }) }
+          } catch {}
+          return
+        }
+      }
       // 5) 发回 QQ
       const opened = await getChatSession('qq')
       const sent = await opened.adapter.sendText(reply, item.userId)

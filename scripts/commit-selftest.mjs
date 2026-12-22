@@ -139,5 +139,19 @@ console.log('=== 6. 翻到的东西要留下来（不然被问「你翻到啥了
 }
 
 console.log('')
+console.log('=== 7. QQ 回复通道也要拦「没做过却说做过」===')
+{
+  const a = idx.indexOf("  const answerQq = async (item) => {")
+  const b = idx.indexOf("  const stopQqWs = () => {")
+  const seg = idx.slice(a, b)
+  check('answerQq 里调用了 claimsPastAction', seg.includes('claimsPastAction(reply)'))
+  check('拦之前先查最近 24h 有没有「读到标题」的完成浏览', seg.includes("status === 'done'") && seg.includes('(t.seen ?? []).length > 0') && seg.includes('24 * 3600 * 1000'))
+  check('拦下时记 voiceAudit（channel qq）', seg.includes("channel: 'qq'") && seg.includes('claim-without-action'))
+  check('拦下后不装死：发一句「刚才那句是嘴上说说」并排真浏览任务', seg.includes('刚才那句「翻过了」是嘴上说说，我还没真去') && seg.includes('queueBrowseFromReply(honest)'))
+  check('拦下时那段 reply 不进历史/记忆', seg.indexOf('pushQqHistory(qqHistory, \'assistant\', reply') > seg.indexOf('claimsPastAction(reply)'))
+  check('「刚才那句是嘴上说说…现在真去」本身会被当成承诺', !!detectBrowsePromise('刚才那句「翻过了」是嘴上说说，我还没真去。现在真去，翻完把看到的说给你。'))
+}
+
+console.log('')
 if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }
 console.log(`通过 ${pass}，失败 0`)
