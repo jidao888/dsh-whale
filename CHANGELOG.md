@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.36.7] — 2026-12-23（凌晨）
+
+- 补上「QQ 承诺 → 活会话真去办 → 结果发回 QQ」整条链的端到端自测 `scripts/work-promise-e2e-selftest.mjs`（19 项）：此前只有纯函数单测和源码静态断言，环节没接上时它们仍是绿的。
+- 沙箱里用假 OneBot（本地假 HTTP + 假 WebSocket）注入一条主人私聊 → 假模型回一句「我这就拿……开刀……做完了回来给你看结果」→ 断言真的 `followup` 进了活会话、带 `source.kind=whale-work`、message id 与 task 对得上、memory 没把这条指令当成主人说的话 → 会话事件 `user/message` / `assistant/message`（含推理块 + 工具调用 + 两段 text）/ `turn/end` → 断言只把**最后一段 text** 发回 QQ、task 变 done、QQ 历史与 `reported` 都记上。
+- 另测没活会话的情况：task 变 failed，QQ 真收到一句「没办成」，不是静默。
+- 全套 44 个脚本。
+
+
 ## [0.36.6] — 2026-12-23（凌晨）
 
 - 0.36.0 让入口模块按 mtime 重新加载，但 `src/` 内部还留着 4 处写死的相对 import：`chat.js → browser.js / onebot.js`、`shortvideo.js → browser.js`、`memory.js → brain.js`。ESM 按 URL 缓存，只改了被依赖的那个文件（比如 brain.js 的衰减/遗忘参数、onebot.js 的协议端修复），重载插件后用的仍是旧模块。

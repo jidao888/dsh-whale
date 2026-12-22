@@ -50,6 +50,7 @@ const order = [
   'self-update-selftest.mjs',
   'commit-selftest.mjs',
   'work-promise-selftest.mjs',
+  'work-promise-e2e-selftest.mjs',
   'inner-selftest.mjs',
   'human-selftest.mjs',
   'qqchat-selftest.mjs',
