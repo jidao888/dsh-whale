@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.30.2] — 2026-12-22（下午）
+
+- **修安装说明装错包的问题**：npm 上的 `dsh-whale` 是第三方的同名占位包（`0.0.1`，作者不是本仓库，简介写着 name reserved）。旧 README 让人 `dsh plugin add dsh-whale`，新用户会装到那份空壳而不是这里。
+- README「安装」重写：首选「在 DSH 插件面板点『添加插件』填仓库地址 `https://github.com/jidao888/dsh-whale`」；命令行给 `dsh plugin --profile desktop add github:jidao888/dsh-whale`；明确写「别用 npm 里的 dsh-whale / 别 pnpm add dsh-whale」；删掉 DSH 根本没有的 `dsh plugin enable`（启用在插件面板里开关）。
+
 ## [0.30.1] — 2026-12-22（下午）
 
 - 新增 `fresh-install-selftest`（23 项）：在**完全空白**的临时数据目录里跑 `apply()`，验证新用户什么都没配时：能起来、注册 10+ 个工具、注入提示词；9 个只读接口全部 200；`/state` 不降级、默认值齐全（含自动下载 ffmpeg 默认开）；`/settings`、`/remember`、`/think`、`/maintain` 能写；多次写入后 `/state` 仍正常；`state.json` 自动落盘。全套 **37 套**通过。

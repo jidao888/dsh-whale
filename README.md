@@ -48,7 +48,30 @@
 
 ## 安装
 
-### 方式一：本机开发（Junction / symlink）
+### 方式一：在 DSH 里从 GitHub 仓库安装（推荐）
+
+在 DSH 的 **插件** 面板里点「添加插件」，填入仓库地址：
+
+```
+https://github.com/jidao888/dsh-whale
+```
+
+装好后启用 `dsh-whale`；若提示需要重载，按提示重载或重启 DSH 一次。设置页在 **插件 → dsh-whale → 设置**。
+
+> **别用 npm 里的 `dsh-whale`。** npm 上那个同名的 `dsh-whale@0.0.1` 是第三方占用的空壳包（作者不是本仓库），
+> 名字一样、代码不是这里的。所以也不要执行 `pnpm add dsh-whale` / `pnpm add -g dsh-whale` —— 会装到别人的东西。
+> 从上面这个仓库地址装才拿到这份代码。
+
+### 方式二：命令行（把仓库地址交给 DSH 的插件管理）
+
+```powershell
+dsh plugin --profile desktop add github:jidao888/dsh-whale
+```
+
+`dsh plugin` 会把参数原样转给 profile 里的 pnpm，所以 `add` 后面接的就是 pnpm 认的包地址（`github:用户/仓库`、`https://github.com/…git`、本地绝对路径都行）。
+装完在 DSH 的插件面板里确认 `dsh-whale` 已启用。没有 `dsh plugin enable` 这个子命令——启用在插件面板里开关。
+
+### 方式三：本机开发（Junction / symlink）
 
 ```powershell
 # 1) 克隆到任意位置
@@ -59,16 +82,8 @@ New-Item -ItemType Junction -Path "<profile>\node_modules\dsh-whale" -Target "E:
 
 # 3) 在 profile 的 package.json 里登记
 #    "dsh": { "profile": { "bundles": ["dsh-whale"] } }
+#    以及 dependencies 里 "dsh-whale": "file:E:/DSH/whale"
 ```
-
-### 方式二：npm 安装
-
-```powershell
-dsh plugin add dsh-whale
-dsh plugin enable dsh-whale
-```
-
-装好后重启 DSH。设置页在 **插件 → dsh-whale → 设置**。
 
 ### 依赖
 
