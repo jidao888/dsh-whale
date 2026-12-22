@@ -257,6 +257,23 @@ try {
   check('维护页显示「健康分」', maintFlat.includes('健康分'))
   check('维护页显示「发现了什么」', maintFlat.includes('发现了什么'))
   check('维护页显示上次体检时间', maintFlat.includes('上次体检'))
+  // 「关于本插件」卡片：版本 + 最近更新 + 仓库链接
+  fakeState.pluginInfo = { version: '9.9.9', repo: 'https://github.com/jidao888/dsh-whale', releases: [{ title: '[9.9.9] — 测试版', points: ['示例更新要点'] }] }
+  hooks.cursor = 0
+  hooks.values[0] = fakeState
+  hooks.values[1] = 'maint'
+  const aboutFlat = JSON.stringify(expand(Page()))
+  check('维护页「关于本插件」显示版本号', aboutFlat.includes('关于本插件') && aboutFlat.includes('9.9.9'))
+  check('维护页「关于本插件」显示最近更新要点', aboutFlat.includes('示例更新要点'))
+  check('维护页「关于本插件」带 GitHub 链接', aboutFlat.includes('github.com/jidao888/dsh-whale'))
+  // /state 降级时页头必须明确提示（不能静默）
+  fakeState.degraded = true
+  fakeState.error = '模拟某个字段算错'
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'maint'
+  const degFlat = JSON.stringify(expand(Page()))
+  check('降级时显示「部分数据没能算出来」提示', degFlat.includes('部分数据没能算出来'))
+  delete fakeState.degraded; delete fakeState.error; delete fakeState.pluginInfo
+
   // 全部设置页签：从设置动态生成，缺的 25 项都必须在
   hooks.cursor = 0
   hooks.values[0] = fakeState

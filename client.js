@@ -2055,7 +2055,7 @@ window.__ModuleLoader__.load({
               (state.pluginInfo && Array.isArray(state.pluginInfo.releases) && state.pluginInfo.releases.length > 0)
                 ? h('div', { style: { marginTop: 8 } },
                     h('div', { style: { ...C.label, marginBottom: 4 } }, t('aboutUpdates')),
-                    ...state.pluginInfo.releases.map((r, i) => h('div', { key: 'rel' + i, style: { ...line, marginBottom: 6 } },
+                    ...state.pluginInfo.releases.map((r, i) => h('div', { key: 'rel' + i, style: { ...C.item, marginBottom: 6 } },
                       h('div', { style: { fontWeight: 700, marginBottom: 2 } }, r.title),
                       ...(r.points || []).map((pt, j) => h('div', { key: 'pt' + j, style: { paddingLeft: 12 } }, '· ' + pt)),
                     )),
