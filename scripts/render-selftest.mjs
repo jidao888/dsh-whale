@@ -282,6 +282,19 @@ try {
     check('正在办的那条显示「正在办」', q.includes('正在办') && q.includes('我这就去补测试'))
     check('说了要去翻的短视频也显示状态', q.includes('说要去翻的短视频') && q.includes('douyin 办完了'))
 
+    // 办完/办砸了但回报没发出去：卡片上如实说会再试，并带发送错因
+    fakeState.chat.qq.workTasks = [
+      { id: 'wt9', at: Date.now() - 20000, text: '我这就去把测试补上', status: 'done', report: '测试补上了。', reported: false, reportError: 'OneBot HTTP 500', error: '' },
+    ]
+    hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
+    const qPending = JSON.stringify(expand(Page()))
+    check('回报没发出去时显示「回报没发出去，会再试」和原因', qPending.includes('回报没发出去，会再试') && qPending.includes('OneBot HTTP 500'))
+    fakeState.chat.qq.workTasks = [
+      { id: 'wt1', at: Date.now() - 3600000, text: '我这就拿「长期记忆别只剩摘要」这条开刀，做完了回来给你看结果', status: 'done', report: '翻完了那些一行行的备忘，挑出 3 条能还原当时样子的补进去了。', error: '', reported: true },
+      { id: 'wt2', at: Date.now() - 600000, text: '我这就去把 README 的页签数改对', status: 'failed', report: '', error: '这会儿没有活着的会话能干活', reported: true },
+      { id: 'wt3', at: Date.now() - 30000, text: '我这就去补测试', status: 'running', report: '', error: '' },
+    ]
+
     // 上一句出错：不藏，直接把错因显示出来
     fakeState.chat.qq.status = { ok: false, error: '模型 60 秒没返回', at: Date.now() }
     hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'

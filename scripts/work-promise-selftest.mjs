@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 「QQ 里答应的不是翻视频的活儿，也得真去办再回来汇报」自测。
  *
  * 背景（2026-12-22 23:44 的真 QQ 聊天记录）：
@@ -111,7 +111,12 @@ console.log('=== 6. index.js 接线（静态检查） ===')
   check('QQ 发出去之后：浏览承诺走浏览器，不是浏览的才走 queueWorkFromReply', idx.includes('if (!detectBrowsePromise(reply)) queueWorkFromReply(reply)'))
   check('session/event 里运行 reduceWorkEvent，并在 finished 时 reportWork', idx.includes('reduceWorkEvent(stateStore.value.workTasks') && idx.includes('reportWork(task)'))
   check('reportWork 走 getChatSession(\'qq\').adapter.sendText 并记进 qqHistory/memory', /const reportWork = async[\s\S]{0,1200}adapter\.sendText\(text, owner\)/.test(idx) && /const reportWork = async[\s\S]{0,1800}pushQqHistory\(qqHistory, 'assistant', text/.test(idx))
-  check('没处交 / 交失败 / 超半小时没结果 → failed 并如实回主人（不留永远转的圈）', idx.includes('这会儿没有活着的会话能干活') && idx.includes('等了半小时也没等到办完的消息') && idx.includes('catchUpWorkTasks'))
+  check('没处交 / 交失败 → failed 并如实回主人', idx.includes('这会儿没有活着的会话能干活') && idx.includes('交给会话没交成') && idx.includes('catchUpWorkTasks'))
+  check('长活不算没办成：会话还活着且在 running 就不判超时，等两小时才收口', idx.includes('等了半小时也没等到办完的消息') === false && idx.includes('等了半小时也没等到办完的消息') === false && idx.includes('等了半小时') === false && idx.includes('等了两小时也没等到办完的消息') && idx.includes("if (agent && agent.status === 'running') continue"))
+  check('回报没发出去 → 不动 task.error（那写着 task 为什么没办成），单独记 reportError、reported=false', idx.includes('task.reportError = String(sent?.error || \'回话没发出去\')') && !/else \{\s*task\.reported = false\s*task\.error = String\(sent/.test(idx))
+  check('发送失败的回报由看护重发：退避 1/2/4…分钟，最多 8 次，成功才 reported=true', idx.includes('if (finished && t.reported !== true') && idx.includes('if (tries >= 8) continue') && idx.includes('Math.min(15 * 60 * 1000, 60 * 1000 * 2 **') && idx.includes('task.reportTries = tries + 1') && idx.includes('scheduleWorkRetry(task)') && idx.includes('task.reported = true'))
+  check('任务转 done/failed 后 reported 是 false（reportWork 发成功才置 true），所以重发看护只看 reported !== true', idx.includes('task.reported = true') && idx.includes('if (finished && t.reported !== true') && idx.includes('task.reportTries = tries + 1') && idx.includes('if (tries >= 8) continue'))
+  check('重发次数只在 scheduleWorkRetry 里加一，看护自己不重复计数', /const catchUpWorkTasks = \(\) => \{[\s\S]{0,1800}?reportTries = tries \+ 1/.test(idx) === false)
   check('/state 的 qq 里带 workTasks', idx.includes('workTasks: (stateStore.value.workTasks ?? []).slice(-6)'))
   check('启动 20 秒的补办把它也带上', idx.includes('try { catchUpWorkTasks() } catch {} }, 20000)'))
 }

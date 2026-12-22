@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 「QQ 承诺 → 活会话真去办 → 结果发回 QQ」整条链的沙箱端到端自测（19 项）。
  *
  * 为什么要有这一份：workPromise.js 的单测只覆盖纯函数，静态断言只看源码里有没有那几个词。
@@ -25,12 +25,17 @@ process.env.DSH_HOME = tmpHome
 // ---------- 假 OneBot HTTP ----------
 const sentQq = []
 let mid = 1000
+let failSendsLeft = 0 // >0 时接下来的 send_private_msg 返回 HTTP 500，模拟协议端没开 / 抖一下
 const realFetch = globalThis.fetch
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url)
   const body = init.body ? JSON.parse(String(init.body)) : {}
   if (u.endsWith('/get_login_info')) return new Response(JSON.stringify({ status: 'ok', retcode: 0, data: { user_id: 1414188005, nickname: '阿栖' } }), { status: 200, headers: { 'content-type': 'application/json' } })
   if (u.endsWith('/send_private_msg')) {
+    if (failSendsLeft > 0) {
+      failSendsLeft -= 1
+      return new Response('boom', { status: 500 })
+    }
     mid += 1
     sentQq.push({ to: body.user_id, text: body.message, mid })
     return new Response(JSON.stringify({ status: 'ok', retcode: 0, data: { message_id: mid } }), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -159,6 +164,41 @@ const st3 = readState()
 const t3 = (st3.workTasks || []).find((t) => t.status === 'failed') || null
 check('没有活会话 → task failed，并发了「没办成」的实话到 QQ', failReported && !!t3 && sentQq.some((m) => m.text.includes('没办成')), JSON.stringify(sentQq.slice(before)))
 check('失败原因写进了 task.error', !!t3 && /没有活着的会话/.test(t3.error || ''), t3?.error)
+
+console.log('')
+console.log('=== C. 回报发不出去：不覆盖原错因；退避后自动重发成功 ===')
+// 给回一个活会话，让它接下这句承诺
+workAgents.push(fakeAgent)
+const cBase = sentQq.length
+sock.emit('message', { data: JSON.stringify({
+  post_type: 'message', message_type: 'private', self_id: 1414188005, user_id: 10001, message_id: 557,
+  time: Math.floor(Date.now() / 1000),
+  message: [{ type: 'text', data: { text: '放马过来：第三件事，把测试补上' } }],
+}) })
+await waitFor(() => sentQq.length > cBase && followups.length >= 2, 6000) // 承诺回复发出 + followup 进会话
+await waitFor(() => (readState().workTasks || []).some((t) => t.status === 'running' && t.sessionId === 'sess-1' && t.id !== t1?.id), 3000)
+const taskC = readState().workTasks.find((t) => t.status === 'running' && t.sessionId === 'sess-1' && t.id !== t1?.id) || null
+const fuC = followups[followups.length - 1] || {}
+check('C：第三句承诺排成新任务并交给会话', !!taskC && taskC.id !== t3?.id && fuC.source?.taskId === taskC.id, JSON.stringify({ taskC: taskC?.id, src: fuC.source }))
+// 让下一条 send_private_msg 失败（模拟回报那一刻协议端抖了一下）
+failSendsLeft = 1
+emit('sess-1', { type: 'user/message', seq: 11, data: { id: fuC.id, source: fuC.source, role: 'user', content: fuC.content } })
+emit('sess-1', { type: 'assistant/message', seq: 12, data: { message: { role: 'assistant', content: [{ type: 'text', text: '测试补上了：新增 3 条重试断言。' }] } } })
+emit('sess-1', { type: 'turn/end', seq: 13, data: {} })
+await waitFor(() => { const t = readState().workTasks.find((x) => x.id === taskC?.id); return t && t.status === 'done' && t.reportError }, 4000)
+const st4 = readState()
+const t4 = st4.workTasks.find((t) => t.id === taskC?.id) || {}
+check('C：任务本身是 done、report 保住了；回报发送失败单独记在 reportError、reported=false', t4.status === 'done' && /新增 3 条重试断言/.test(t4.report || '') && t4.reported === false && /OneBot HTTP 500|回话没发出去/.test(t4.reportError || ''), JSON.stringify(t4).slice(0, 400))
+check('C：task.error 没被「回话没发出去」盖掉（仍是空，任务没失败）', t4.error === '', t4.error)
+check('C：这次失败已经记了重试次数', Number(t4.reportTries) >= 1, String(t4.reportTries))
+// 第一次退避 15 秒：等它自己重发成功（退避后定时器调 reportWork）
+const retried = await waitFor(() => { const t = readState().workTasks.find((x) => x.id === taskC?.id); return t && t.reported === true }, 25000)
+const st5 = readState()
+const t5 = st5.workTasks.find((t) => t.id === taskC?.id) || {}
+check('C：退避到点后自动重发成功 → reported=true、reportError 清空', retried && t5.reported === true && (t5.reportError || '') === '', JSON.stringify({ reported: t5.reported, reportError: t5.reportError, tries: t5.reportTries }))
+check('C：QQ 最后一条正是那份回报（没发重、没发别的）', sentQq[sentQq.length - 1]?.text === '测试补上了：新增 3 条重试断言。', JSON.stringify(sentQq[sentQq.length - 1] || null))
+const reportCount = sentQq.filter((m) => m.text === '测试补上了：新增 3 条重试断言。').length
+check('C：这份回报只发出去一次', reportCount === 1, `count=${reportCount}`)
 
 console.log('')
 if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f) } else console.log(`通过 ${pass}，失败 0`)

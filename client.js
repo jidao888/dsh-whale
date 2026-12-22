@@ -303,6 +303,7 @@ window.__ModuleLoader__.load({
       qqTaskRunning: '正在办',
       qqTaskDone: '办完了',
       qqTaskFailed: '没办成',
+      qqReportPending: '回报没发出去，会再试',
       qqBrowse: '说要去翻的短视频',
     }
 
@@ -572,6 +573,7 @@ window.__ModuleLoader__.load({
       qqTaskRunning: 'in progress',
       qqTaskDone: 'done',
       qqTaskFailed: 'failed',
+      qqReportPending: 'report not sent, will retry',
       qqBrowse: 'Short-video promises',
     }
 
@@ -1926,6 +1928,9 @@ window.__ModuleLoader__.load({
                       ? h('div', { style: { fontSize: 11, color: THEME.inkDim, marginTop: 2 } }, '↳ ' + String(task.report).replace(/\s+/g, ' ').slice(0, 120))
                       : null,
                     task.error ? h('div', { style: { fontSize: 11, color: THEME.danger, marginTop: 2 } }, String(task.error).slice(0, 120)) : null,
+                    (task.status === 'done' || task.status === 'failed') && task.reported !== true
+                      ? h('div', { style: { fontSize: 11, color: THEME.warn, marginTop: 2 } }, `${t('qqReportPending')}${task.reportError ? '：' + String(task.reportError).slice(0, 80) : ''}`)
+                      : null,
                   )),
                 ),
             qqBrowse.length > 0

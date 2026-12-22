@@ -713,10 +713,37 @@ export function apply(ctx, pluginConfig) {
     } catch (error) { log('whale: 找活会话失败（' + String(error && error.message) + '）'); return null }
   }
 
-  /** 一条办完了/办砸了的 workTask，把结果发回 QQ（只发它那一轮最后一段给人看的话）。 */
-  const reportWork = async (task) => {
+  /** 同一时刻只允许一条 workTask 的回报在发（ttl 定时器 / 看护 / turn/end 可能同时来，别发两遍）。 */
+  const reportingWork = new Set()
+
+  /** 回报没发出去时排一次重试（退避 15/30/60…秒，最多 8 次，和看护里的上限一致）。 */
+  const scheduleWorkRetry = (task) => {
     try {
-      if (settings().chat?.enabled !== true) return
+      const tries = Number(task.reportTries) || 0
+      if (tries >= 8) return
+      const gap = Math.min(15 * 60 * 1000, 15 * 1000 * 2 ** tries)
+      task.reportTries = tries + 1
+      task.lastReportTryAt = Date.now()
+      stateStore.schedule()
+      const t = setTimeout(() => {
+        try { reportWork(task).catch(() => {}) } catch {}
+      }, gap + 250)
+      if (t && typeof t.unref === 'function') t.unref()
+    } catch {}
+  }
+
+  /**
+   * 一条办完了/办砸了的 workTask，把结果发回 QQ（只发它那一轮最后一段给人看的话）。
+   * 发送失败要记着再试（task.reported=false，由 scheduleWorkRetry / catchUpWorkTasks 重发），而且不能把
+   * task.error 写成「回话没发出去」——那是 task 没办成的原因，两个错因要分开存放。
+   * @returns {Promise<boolean>} 是否已发出（或已经没有可发的必要）
+   */
+  const reportWork = async (task) => {
+    if (!task || reportingWork.has(task.id)) return false
+    if (task.reported === true) return true
+    reportingWork.add(task.id)
+    try {
+      if (settings().chat?.enabled !== true) return false
       const owner = String(settings().chat?.onebot?.ownerId || stateStore.value.contact?.lastUserId || '').trim()
       let text
       if (task.status === 'done') {
@@ -724,22 +751,33 @@ export function apply(ctx, pluginConfig) {
       } else {
         text = '刚才答应你的事没办成：' + String(task.error || '没留下结果').slice(0, 160) + '。不糊弄你。'
       }
-      if (!text) return
+      if (!text) return false
       if (text.length > 700) text = text.slice(0, 699) + '…'
       const opened = await getChatSession('qq')
       const sent = await opened.adapter.sendText(text, owner)
       if (sent?.ok) {
         task.reported = true
+        task.reportError = ''
         pushQqHistory(qqHistory, 'assistant', text, Date.now())
         setQqStatus({ ok: true, error: '', last: text.slice(0, 80), workAt: Date.now() })
         try { memory.add({ sessionId: 'qq-' + owner, seq: Date.now(), time: Date.now(), role: 'assistant', text }) } catch {}
         stateStore.schedule()
-      } else {
-        task.reported = false
-        task.error = String(sent?.error || '回话没发出去')
-        stateStore.schedule()
+        return true
       }
-    } catch (error) { task.error = String(error?.message || error).slice(0, 160); stateStore.schedule() }
+      task.reported = false
+      task.reportError = String(sent?.error || '回话没发出去').slice(0, 160)
+      stateStore.schedule()
+      scheduleWorkRetry(task)
+      return false
+    } catch (error) {
+      task.reported = false
+      task.reportError = String(error?.message || error || '回话没发出去').slice(0, 160)
+      stateStore.schedule()
+      scheduleWorkRetry(task)
+      return false
+    } finally {
+      reportingWork.delete(task.id)
+    }
   }
 
   /** 把 queued 的任务交给活会话：followup 一条带 source 的消息；它进了哪一轮靠这个 source/消息 id 认。 */
@@ -1023,8 +1061,10 @@ export function apply(ctx, pluginConfig) {
   }, 'whale: qq inbound ws')
 
   /**
-   * 「这就去办」的补办：重载时还处在 queued 的（分发它的微任务还没跑就被重载了）→ 重新交出去。
-   * 运行超过 30 分钟还没等到那一轮结束的（会话被关了/那轮没跑起来）→ 按没办成如实回主人，不留个永远转的圈。
+   * 「这就去办」的看护，每 5 分钟一次、启动 20 秒后也补一次：
+   *   - queued：重载时分发它的微任务还没跑就被重载了 → 重新交出去
+   *   - 已结束但没发出去的回报（reported=false，比如当时 QQ 没连上 / 协议端没开）→ 重发，退避到 1/2/4…分钟一次，最多 8 次；发成功就 reported=true
+   *   - running 太久：会话还活着且标着 running 就不冤枉它（长活可能在跑）；会话已经不在 / 不在跑才判没办成，2 小时还没等到才收口
    */
   const catchUpWorkTasks = () => {
     try {
@@ -1032,11 +1072,26 @@ export function apply(ctx, pluginConfig) {
       let touched = false
       for (const t of tasks) {
         if (!t) continue
-        if (t.status === 'queued') { Promise.resolve().then(() => dispatchWorkTask(t)).catch(() => {}); touched = true }
-        else if (t.status === 'running' && Date.now() - (Number(t.startedAt) || 0) > 30 * 60 * 1000) {
+        if (t.status === 'queued') { Promise.resolve().then(() => dispatchWorkTask(t)).catch(() => {}); touched = true; continue }
+        const finished = t.status === 'done' || t.status === 'failed'
+        if (finished && t.reported !== true && t.report !== undefined && t.report !== null) {
+          const tries = Number(t.reportTries) || 0
+          if (tries >= 8) continue
+          const last = Number(t.lastReportTryAt) || 0
+          const gap = Math.min(15 * 60 * 1000, 60 * 1000 * 2 ** Math.max(0, tries - 1))
+          if (last && Date.now() - last < gap) continue
+          touched = true
+          Promise.resolve().then(() => reportWork(t)).catch(() => {})
+          continue
+        }
+        if (t.status === 'running' && Date.now() - (Number(t.startedAt) || 0) > 2 * 60 * 60 * 1000) {
+          const agent = liveAgents.get(String(t.sessionId || ''))
+          if (agent && agent.status === 'running') continue
           t.status = 'failed'
-          t.error = '等了半小时也没等到办完的消息（那一轮可能没跑起来）'
+          t.error = '等了两小时也没等到办完的消息（那一轮可能没跑起来）'
           t.finishedAt = Date.now()
+          t.reported = false
+          t.reportTries = 0
           touched = true
           Promise.resolve().then(() => reportWork(t)).catch(() => {})
         }
