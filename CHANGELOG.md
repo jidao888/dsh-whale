@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.36.6] — 2026-12-23（凌晨）
+
+- 0.36.0 让入口模块按 mtime 重新加载，但 `src/` 内部还留着 4 处写死的相对 import：`chat.js → browser.js / onebot.js`、`shortvideo.js → browser.js`、`memory.js → brain.js`。ESM 按 URL 缓存，只改了被依赖的那个文件（比如 brain.js 的衰减/遗忘参数、onebot.js 的协议端修复），重载插件后用的仍是旧模块。
+- 改成和入口一样的带 mtime 动态 import（`await import(new URL(带?v=mtime的相对路径, import.meta.url).href)`）。现在改任何一个子模块再重载，整条依赖链都会重新读。
+- `portability-selftest` 加了 9 条：`src/` 里不许再出现静态相对 import，三处跨模块依赖必须带 mtime，`srcQuery` 每文件只定义一次。全套 43 套。
+
+
 ## [0.36.5] — 2026-12-23（凌晨）
 
 - 23:44 那条「我这就拿『长期记忆别只剩摘要』这条开刀……做完了回来给你看结果」还是空话：QQ 通道只认「去翻短视频」那一种承诺。
