@@ -1450,7 +1450,7 @@ window.__ModuleLoader__.load({
                     (up.lastPull && up.lastPull.note) ? h('div', { style: { ...C.label, marginTop: 6, whiteSpace: 'pre-wrap' } }, '上次升级结果：' + String(up.lastPull.note)) : null,
                     h('div', { style: { ...C.row, marginTop: 6 } },
                       h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(() => call('/upgrades/check', { method: 'POST' }), '自查完成') }, t('upgradeCheck')),
-                      h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(() => call('/upgrades/pull', { method: 'POST' }), '拉取完成') }, t('upgradePull')),
+                      h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(() => call('/upgrades/pull', { method: 'POST' }), '已处理升级；如装了新版本，请重载插件或重启 DSH') }, t('upgradePull')),
                     ),
                   )
                 })(),
