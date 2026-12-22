@@ -11,6 +11,15 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.27.3] — 2026-12-22（上午）
+
+用户：「你妈的设置页是摆设吗？」——查了：不是完全摆设，但**确实漏了 25 个设置项没入口**（memory.brain 的 5 个参数、memory.layers 2 个、growth.maxShift、projects 3 个、contact 6 个、agency.bedMinutes/wakeMinutes、upgrade.checkEveryHours、eighteen 4 个开关、chat.autoReply/replyTimeoutSeconds）。之前是每个页面手写控件，漏一个没人知道。
+
+- **新增「全部设置」页签**：不手写，**直接从 /state 返回的 settings 动态遍历每个叶子字段**，按 section 分组展示。boolean → Toggle（点了立刻 POST），number → NumberField（失焦/回车才存），string → TextField（停手 700ms 自动存）。以后再加设置字段，这里自动就有，不会再漏。
+  - 每条带中文标签 `SETTING_LABELS`（83 条，含 `chat.onebot.*` 等）；`persona` 仍只在人物卡里改（不是漏）。
+  - 类型走 `setDeep(path, value)` 拼出嵌套 patch → `POST /settings` → 后端 withDefaults 递归合并，不冲掉同层别的字段。
+- 复核：`ui-contract-selftest` 加 6 条（每条 DEFAULT_SETTINGS 叶子必须有中文标签；标签数 ≥ 叶子数-1；tab 存在；动态遍历 settings；三类控件走对组件）→ 29 项；`render-selftest` 加 6 条（全部设置页真渲染出「允许私信/回复私信」「允许发布视频」「主人 QQ 号」「自动拉上游新版本」「每几小时查一次上游」「允许发语音」）→ 38 项；页签数 9→10。
+- 全套 34 个脚本通过。
 ## [0.27.2] — 2026-12-21（夜）
 
 查「QQ 让主人去登、网页打不开」「短视频说我没启用」两件事时顺手修的：
