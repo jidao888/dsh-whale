@@ -1423,10 +1423,24 @@ export function apply(ctx, pluginConfig) {
       }
     }
     if (query.trim().length === 0) return ''
-    const hits = memory.search(query, {
+    let hits = memory.search(query, {
       limit: Number(s.memory.recallLimit) || 6,
       excludeSessionId: sessionId,
     })
+    if (hits.length === 0 && sessionId) {
+      // 这一句太短或太泛（「瞅瞅吧」「继续」）就搜不到东西。拿本会话最近几条用户消息拼一个查询再搜一次。
+      const recent = []
+      for (const c of memory.chunks) {
+        if (c.s !== sessionId || c.r !== 'user') continue
+        const t = typeof c.x === 'string' ? c.x.replace(/\s+/g, ' ').trim() : ''
+        if (t.length >= 6) recent.push({ t: Number(c.t) || 0, x: t })
+      }
+      recent.sort((a, b) => b.t - a.t)
+      const broad = recent.slice(0, 6).map((c) => c.x.slice(0, 80)).join(' ')
+      if (broad.length > 0) {
+        hits = memory.search(broad, { limit: Number(s.memory.recallLimit) || 6, excludeSessionId: sessionId })
+      }
+    }
     if (hits.length === 0) return ''
     // 经历记忆分层（对照上游）：7 天内细节 / 7–60 天概要 / 60 天以上淡出默认；偏好与未完成保留细节
     const layersOn = s.memory?.layers?.enabled !== false

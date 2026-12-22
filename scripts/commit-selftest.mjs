@@ -171,5 +171,13 @@ console.log('=== 9. 重载后 lastUserBySession 是空的：查询要从索引�
   check('还是找不到就不召回（不拿别人会话的话凑）', /if \(query\.trim\(\)\.length === 0\) return ''/.test(idx))
 }
 console.log('')
+console.log('=== 10. 最后一句太短/太泛（「瞅瞅吧」）搜不到时，用本会话最近几条用户消息拼一个查询再搜 ===')
+{
+  check('首查为空会退回宽查询', idx.includes('这一句太短或太泛') && idx.includes('const broad = recent.slice(0, 6)'))
+  check('只取本会话的 user 消息、太短的不要（>=6 字）', idx.includes("if (c.s !== sessionId || c.r !== 'user') continue") && idx.includes('t.length >= 6'))
+  check('按时间新的在前、取 6 条、每条截 80 字', idx.includes('recent.sort((a, b) => b.t - a.t)') && idx.includes('.slice(0, 80)') && idx.includes('.slice(0, 6)'))
+  check('宽查询也排除本会话', /memory\.search\(broad, \{ limit: Number\(s\.memory\.recallLimit\) \|\| 6, excludeSessionId: sessionId \}\)/.test(idx))
+}
+console.log('')
 if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }
 console.log(`通过 ${pass}，失败 0`)
