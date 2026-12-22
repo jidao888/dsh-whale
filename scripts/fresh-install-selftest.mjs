@@ -158,6 +158,22 @@ try {
   }
 }
 
+// 给新用户看的四个地方（README、DETAIL、locale、package.json）别再提已经删掉的「模型池」
+{
+  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8')
+  const detail = fs.readFileSync(path.join(ROOT, 'docs', 'DETAIL.md'), 'utf8')
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+  const zh = JSON.parse(fs.readFileSync(path.join(ROOT, 'locale', 'zh.json'), 'utf8'))
+  const en = JSON.parse(fs.readFileSync(path.join(ROOT, 'locale', 'en.json'), 'utf8'))
+  const stale = [pkg.description, ...(pkg.keywords ?? []), zh.meta.description, en.meta.description, detail].join('\n')
+  check('package.json / locale / DETAIL 不再把已删掉的模型池写成现有功能', !/模型池|免费模型候选池|model-pool|free-model candidate pool|模型轮流/.test(stale))
+  check('README 不再把模型池写成现有功能', !/模型池|免费模型池|免费模型额度轮换/.test(readme))
+  check('README 的页签数与实际一致（十个页签，且列出的名字对得上）', readme.includes('十个页签') && ['人格', '情绪', '记忆', '自主', '思维树', '短视频', '聊天', '学习', '维护', '全部设置'].every((n) => readme.includes(n)))
+  check('README 工具表列全 11 个工具', ['whale_recall', 'whale_remember', 'whale_status', 'whale_mood', 'whale_think', 'whale_learn', 'whale_maintain', 'whale_sv', 'whale_chat', 'whale_project', 'whale_garden'].every((n) => readme.includes('`' + n + '`')))
+  check('README 不再有重复的「### 9.」这类测试记录标题', !/^### \d+\./m.test(readme))
+  check('README 从 525 行的测试日志缩成一份说明（< 260 行）', readme.split('\n').length < 260)
+}
+
 for (const t of timers) { try { clearInterval(t); clearTimeout(t) } catch {} }
 for (const d of disposers.reverse()) { try { d() } catch {} }
 try { fs.rmSync(tmpHome, { recursive: true, force: true }) } catch {}

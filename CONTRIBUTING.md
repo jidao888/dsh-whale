@@ -1,6 +1,6 @@
 # 参与 dsh-whale
 
-修改前先读一遍本文。这个插件的行为边界比一般项目多，因为它是**会自动动你账号**的那种东西。
+修改前先读一遍本文。这个插件的行为边界比一般项目多，因为它会**替你去动你的账号**。
 
 ---
 
@@ -26,7 +26,7 @@ node --check client.js
 node scripts/sv-selftest.mjs
 ```
 
-全部通过再提。
+`node scripts/run-all-selftests.mjs` 会跑全套。全部通过再提。
 
 ---
 
@@ -52,14 +52,22 @@ src/
   store.js           JSON 持久化（tmp+rename，合并写）
   memory.js          记忆索引（分块 + 倒排 + idf*tf）
   persona.js         人格 + 七情六欲
-  models.js          模型池
+  settings.js        设置默认值与归一
+  memoryLayers.js    记忆分层（7 天细节 / 60 天概要）
+  inner.js           自主念头
+  agency.js          自己的事 / 项目
+  commit.js          说过的承诺有没有真去做
   browser.js         CDP 客户端（零依赖）
   shortvideo.js      短视频平台适配
-  chat.js            聊天平台适配
+  onebot.js          OneBot 11 协议端（发消息、登录态）
+  napcat.js          NapCat 协议端的检测与拉起
+  qqchat.js          QQ 对话通道的提示词与消息拼装
+  self-update.js     自查新版本、拉取、备份、写回
+  upgrade.js         从 GitHub 安装、升级
 docs/
-  CHAT-PLATFORMS.md  聊天能力矩阵 + 未验证项清单
+  CHAT-PLATFORMS.md  聊天平台能力与没做成的事
 scripts/
-  sv-selftest.mjs    短视频失败路径自测
+  run-all-selftests.mjs  跑全套自测
 ```
 
 **改动前请先确认你在改哪一半。** `index.js` 和 `client.js` 跑在两个不同的进程里，不能互相 import。
@@ -80,7 +88,7 @@ scripts/
 
 ## 选择器
 
-**选择器全部未经实机登录校准。** 平台会改版，改版后选择器失效。
+短视频的选择器跟着平台页面走，平台改版就可能失效。
 
 写新选择器时的规矩：
 
@@ -88,7 +96,7 @@ scripts/
 - 必须有文本兜底（`clickByText`）——类名一改靠文字还能找到
 - 找不到就返回错误，不要静默跳过
 
-`docs/CHAT-PLATFORMS.md` 里列了 12 条明确的未验证事项，改聊天适配器前先看那个。
+`docs/CHAT-PLATFORMS.md` 里记了 QQ 通道做到哪一步、哪些还没验证，改聊天适配器前先看那个。
 
 ---
 
