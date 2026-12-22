@@ -130,6 +130,33 @@ console.log('=== 5. 模块之间不许写死静态 import：改了被依赖的�
 }
 
 console.log('')
+console.log('=== 6. 自测脚本不许写死开发机的绝对路径：别人 clone 到哪都能跑 ===')
+{
+  // 曾经有 3 个脚本把仓库根写成 E:/DSH/whale（text/settings 读 index.js、qq-login 看本机 NapCat）：
+  // 在开发机上全绿，别人把仓库 clone 到别处一跑就 ENOENT。现在从脚本位置推仓库根。
+  const scriptDir = path.join(ROOT, 'scripts')
+  const scriptFiles = fs.readdirSync(scriptDir).filter((n) => n.endsWith('.mjs'))
+  const bad = []
+  for (const f of scriptFiles) {
+    if (f === 'portability-selftest.mjs') continue // 本文件自己就写着这个词当检查条件
+    const lines = read('scripts/' + f).split(/\r?\n/)
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i]
+      if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue // 注释里提旧路径没关系
+      const code = line.replace(/\s\/\/.*$/, '')
+      // render-selftest 的假 /state 里有个 dataDir 只是显示用，不读盘；其余一律算硬编码
+      if (f === 'render-selftest.mjs' && /^\s*dataDir:/.test(code)) continue
+      if (/E:[\\/]DSH|C:[\\/]Users[\\/]/i.test(code)) bad.push(f + ':' + (i + 1) + '  ' + code.trim().slice(0, 80))
+    }
+  }
+  check('scripts/ 里没有写死 E:/DSH 或 C:/Users 的自测代码', bad.length === 0, bad.join(' | '))
+  for (const [f, noun] of [['text-selftest.mjs', 'ROOT'], ['settings-selftest.mjs', 'ROOT'], ['qq-login-selftest.mjs', 'repoRoot']]) {
+    const t = read('scripts/' + f)
+    check(`${f} 的仓库根从脚本位置推出来`, /fileURLToPath\(import\.meta\.url\)/.test(t) && t.includes(`const ${noun} = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')`))
+  }
+}
+
+console.log('')
 if (fail > 0) {
   console.log(`失败 ${fail} 项：`)
   for (const f of failures) console.log('  - ' + f)

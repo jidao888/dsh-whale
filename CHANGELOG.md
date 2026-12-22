@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.0] — 2026-12-23（凌晨）
+
+- 自测脚本里有 3 处写死了开发机路径：`text-selftest` 的扫描根目录、`settings-selftest` 读 `index.js`、`qq-login-selftest` 查本机 NapCat 的 home/dataDir。它们只在 `E:/DSH/whale` 里能跑——别人把仓库 clone 到别处，一运行就是 ENOENT。现在统一从脚本自身位置推仓库根。
+- 实测：把 git 跟踪的文件导到 temp 下一个全新目录（不含 state.json / memory.json），在里面跑全套自测——44 个脚本全过。
+- `portability-selftest` 加了 4 条：scripts/ 下不许再有写死 `E:/DSH` 或 `C:/Users` 的可执行代码（注释不算），三个脚本必须用 `fileURLToPath(import.meta.url)` 推根。全套 44 套。
+
+
 ## [0.36.9] — 2026-12-23（凌晨）
 
 - 修三个「答应去办的事」回报时的坑：

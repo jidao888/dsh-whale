@@ -8,7 +8,12 @@
  * 模拟设置页真实会发的每一种 patch 形状。
  */
 import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { withDefaults, leafPaths } from '../src/settings.js'
+
+// 仓库根从脚本位置推，别人克隆到哪都能跑（以前写死了 E:/DSH/whale）
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 let pass = 0
 let fail = 0
@@ -19,7 +24,7 @@ const check = (label, cond, detail) => {
 }
 
 // ── 从 index.js 抽出 DEFAULT_SETTINGS 的真实值 ──
-const indexText = fs.readFileSync('E:/DSH/whale/index.js', 'utf8')
+const indexText = fs.readFileSync(path.join(ROOT, 'index.js'), 'utf8')
 const start = indexText.indexOf('const DEFAULT_SETTINGS = {')
 let depth = 0
 let end = start

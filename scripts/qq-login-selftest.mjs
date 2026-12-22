@@ -112,7 +112,9 @@ console.log('=== 3. 假 NapCat：auth → 二维码 → 轮询 → 已登录 →
 console.log('')
 console.log('=== 4. 本机真有 NapCat 时能读到（没有就跳过） ===')
 {
-  const dir = findNapCatDir({ home: 'E:/DSH', dataDir: 'E:/DSH/whale' })
+  // 只是看看本机有没有装 NapCat；home / dataDir 从脚本位置推，别的机器没有 E:/DSH 也不会报错
+  const repoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const dir = findNapCatDir({ home: path.dirname(repoRoot), dataDir: repoRoot })
   if (dir) console.log('  SKIP  本机装了 NapCat（' + dir + '），真机联调请另跑一次脚本；这里只做离线断言')
 }
 

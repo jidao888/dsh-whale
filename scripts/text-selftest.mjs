@@ -4,8 +4,10 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const ROOT = 'E:/DSH/whale'
+// 从脚本自己的位置推仓库根，别的机器克隆到哪都能跑（以前写死了 E:/DSH/whale）
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const SKIP_DIRS = new Set(['node_modules', '.git', 'browser-profile', '.browser-profile', 'vendor', 'spill'])
 // 自测脚本自己要写出禁用词，扫它只会自我命中，跳过。
 const SKIP_FILES = new Set(['state.json', 'memory.json', 'mindtree.json', 'backfill.json', 'text-selftest.mjs'])
