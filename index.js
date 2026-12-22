@@ -32,6 +32,7 @@ import { CHAT_PLATFORMS, capabilityMatrix as chatCapabilities, openChat } from '
 import { detectFfmpeg, renderScenes, renderCover, findFont } from './src/render.js'
 import { ensureFfmpeg } from './src/ffmpeg-provision.js'
 import { fetchLatestVersion } from './src/version-feed.js'
+import { downloadNewVersion, downloadNewVersionListing, validateNewVersion, applyFiles } from './src/self-update.js'
 import { readQqLogin, refreshQqCode, startNapCat, findNapCatDir } from './src/napcat.js'
 import {
   createEmotionState, applyStimulus, decayState, renderMood,
@@ -1086,8 +1087,12 @@ export function apply(ctx, pluginConfig) {
     if (settings().upgrade?.pull !== true) return { ok: true, skipped: 'pull-disabled', note: '自动拉取未开（设置 → 自主 → 自动拉取新版本）' }
     const git = resolveGit()
     const nodeExe = process.execPath
-    /** 不是 git 安装（在插件面板填仓库地址装的、或别人打包给你的）：只能比版本号，不能 git pull。 */
-    const checkByVersion = async () => {
+    /**
+     * 不是 git 安装（在插件面板填仓库地址装的、或别人打包给你的）：
+     *   - 只检查：比版本号（多源）
+     *   - 要升级（doUpgrade）：下载新版本归档 → 校验 → 备份 → 换上 → 记下来（新代码要重载/重启才生效）
+     */
+    const checkByVersion = async ({ doUpgrade = false } = {}) => {
       const local = JSON.parse(fs.readFileSync(path.join(pluginDir, 'package.json'), 'utf8')).version || ''
       // 多源：jsDelivr 三个节点 → GitHub raw（国内 raw 常超时）
       const found = await fetchLatestVersion()
@@ -1095,13 +1100,41 @@ export function apply(ctx, pluginConfig) {
       const remote = found.version
       const up = { ok: !!(local && remote), at: Date.now(), mode: 'version', local, remote, behind: !!remote && remote !== local, source: found.source, sourceLabel: found.sourceLabel }
       u.upstream = up
-      if (up.behind) {
-        u.lastPull = {
-          at: Date.now(), upgraded: false,
-          note: `有新版本 ${remote}（当前 ${local}）。这一份不是 git 安装，没法自动覆盖：请在 DSH 插件面板里更新/重装 https://github.com/jidao888/dsh-whale，然后重启 DSH 加载新代码。`,
-        }
+      if (!up.behind) {
+        u.lastPull = { at: Date.now(), upgraded: false, to: local, note: '已经是最新（' + local + '）' }
+      } else if (!doUpgrade) {
+        u.lastPull = { at: Date.now(), upgraded: false, to: local, note: `有新版本 ${remote}（当前 ${local}）。点「升级到新版本」就能直接装。` }
       } else {
-        u.lastPull = { at: Date.now(), upgraded: false, note: '已经是最新（' + local + '）' }
+        // 真升级：下载 → 校验 → 备份 → 写
+        // 先走 jsDelivr 文件清单「按文件增量下载」（实测比 8MB tarball 快得多、也不会被中途掐断）；清单走不通再退回 tarball
+        let dl = await downloadNewVersionListing({ filesDir: pluginDir })
+        let partial = true
+        if (!dl.ok) {
+          log('whale: 自升级·增量下载失败（' + String(dl.error).slice(0, 120) + '），改下整包')
+          dl = await downloadNewVersion({})
+          partial = false
+        }
+        if (!dl.ok) {
+          u.lastPull = { at: Date.now(), upgraded: false, to: local, error: dl.error, note: dl.error }
+        } else {
+          const valid = validateNewVersion(dl.files, local, { partial })
+          if (!valid.ok) {
+            u.lastPull = { at: Date.now(), upgraded: false, to: local, error: valid.error, note: valid.error }
+          } else {
+            const res = applyFiles({ filesDir: pluginDir, newFiles: dl.files, backupRoot: path.join(dataDir, 'upgrade-backup') })
+            if (res.ok) {
+              u.lastPull = {
+                at: Date.now(), upgraded: true, from: local, to: valid.version, files: res.changed.length,
+                backupDir: res.backupDir, reloadNeeded: true,
+                note: `已从 ${local} 升级到 ${valid.version}（下了 ${dl.files.size} 个文件、换了 ${res.changed.length} 个）。新代码要重新加载插件或重启 DSH 才生效；旧文件备份在 ${res.backupDir}。`,
+              }
+              u.upstream = { ...up, local: valid.version, behind: false }
+              log(`whale: 自升级 ${local} → ${valid.version}，换文件 ${res.changed.length} 个`)
+            } else {
+              u.lastPull = { at: Date.now(), upgraded: false, to: local, error: res.error, note: res.error }
+            }
+          }
+        }
       }
       stateStore.value.upgrades = u
       stateStore.schedule()
@@ -1119,7 +1152,7 @@ export function apply(ctx, pluginConfig) {
     try {
       // 代码目录有 .git 才走 git 检查/快进；否则按版本号比（插件面板装的没有 .git）
       const isGit = fs.existsSync(path.join(pluginDir, '.git'))
-      if (!isGit) return await checkByVersion()
+      if (!isGit) return await checkByVersion({ doUpgrade: true })
       const up = await checkUpstream({ repoDir: pluginDir, run, now: Date.now() })
       u.upstream = up
       if (!up.ok) { u.lastPull = { at: Date.now(), upgraded: false, error: up.error }; stateStore.value.upgrades = u; stateStore.schedule(); return up }

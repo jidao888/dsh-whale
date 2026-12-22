@@ -114,8 +114,9 @@ try {
   check('远端 9.9.9 > 本地 → behind=true', up.behind === true, JSON.stringify(up))
   check('没有「not a git repository」这类错误', !/not a git repository|不是 git|没有 git 仓库/i.test(String(up.error || res.json?.lastPull?.error || '')), String(up.error || ''))
   check('拉取用 fetch 去取远端 package.json（不是 git）', fetchCalls.some((u) => u.includes('package.json') && u.includes('dsh-whale')), fetchCalls.join(','))
-  check('lastPull 给出人话提示：不是 git 安装，去插件面板更新并重启', /不是 git 安装/.test(String(res.json?.lastPull?.note || '')) && /重启/.test(String(res.json?.lastPull?.note || '')), String(res.json?.lastPull?.note || ''))
-  check('lastPull.note 里点名了远端新版本号', String(res.json?.lastPull?.note || '').includes('9.9.9'))
+  // 有新版且点了「升级」：会去下新版本归档；这里假 fetch 只给了 package.json（归档 404）→ 应如实报「下载失败」，不谎称已升级
+  check('点了升级但归档下不到 → 如实说下载失败（不谎称成功）', /下载新版本失败/.test(String(res.json?.lastPull?.note || '')) && res.json?.lastPull?.upgraded === false, String(res.json?.lastPull?.note || '').slice(0, 120))
+  check('失败原因写清了（HTTP 404）', /HTTP 404/.test(String(res.json?.lastPull?.error || '')), String(res.json?.lastPull?.error || '').slice(0, 120))
 } catch (error) { check('版本号模式检查', false, String(error && error.stack || error)) }
 
 console.log('')

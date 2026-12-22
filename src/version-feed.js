@@ -8,6 +8,9 @@
  * 单独成模块是为了能被自测直接注入 fetch、不用真网络。
  */
 export const VERSION_URLS = [
+  // GitHub API 取 main 上的 package.json：**最新**（实测 0.5~9 秒内返回），内容 base64 编码在 content 字段
+  { id: 'github-api', label: 'GitHub API', api: true, url: 'https://api.github.com/repos/jidao888/dsh-whale/contents/package.json?ref=main' },
+  // jsDelivr @main：很快，但有 CDN 缓存，刚推的新版本可能还能看到旧版号（当兜底）
   { id: 'jsdelivr', label: 'jsDelivr CDN', url: 'https://cdn.jsdelivr.net/gh/jidao888/dsh-whale@main/package.json' },
   { id: 'jsdelivr-fastly', label: 'jsDelivr Fastly', url: 'https://fastly.jsdelivr.net/gh/jidao888/dsh-whale@main/package.json' },
   { id: 'jsdelivr-gcore', label: 'jsDelivr Gcore', url: 'https://gcore.jsdelivr.net/gh/jidao888/dsh-whale@main/package.json' },
@@ -34,10 +37,19 @@ export async function fetchLatestVersion({ fetchImpl = fetch, timeoutMs = 8000, 
   const tried = []
   for (const item of urls) {
     try {
-      const res = await fetchImpl(item.url, { signal: AbortSignal.timeout(timeoutMs), headers: { 'cache-control': 'no-cache' } })
+      const headers = { 'cache-control': 'no-cache', 'user-agent': 'dsh-whale-updater' }
+      if (item.api) headers.accept = 'application/vnd.github+json'
+      const res = await fetchImpl(item.url, { signal: AbortSignal.timeout(timeoutMs), headers })
       if (!res.ok) { tried.push({ source: item.id, error: 'HTTP ' + res.status }); continue }
       const body = await res.json()
-      const version = String(body?.version || '').trim()
+      let pkg = body
+      if (item.api) {
+        // GitHub contents API：{ content: base64, encoding: 'base64' }
+        const raw = String(body?.content || '').replace(/\s+/g, '')
+        if (!raw) { tried.push({ source: item.id, error: 'API 没返回内容' }); continue }
+        pkg = JSON.parse(Buffer.from(raw, 'base64').toString('utf8'))
+      }
+      const version = String(pkg?.version || '').trim()
       if (!version) { tried.push({ source: item.id, error: '没读到版本号' }); continue }
       return { ok: true, version, source: item.id, sourceLabel: item.label, tried }
     } catch (error) {

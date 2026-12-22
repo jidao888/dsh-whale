@@ -118,7 +118,7 @@ try {
 } catch (error) { check('写入后 /state', false, String(error)) }
 
 // 数据目录里确实落了文件（说明新用户不用预先准备数据）
-await new Promise((r) => setTimeout(r, 300))
+await new Promise((r) => realSetTimeout(r, 300))
 try {
   const files = fs.readdirSync(path.join(tmpHome, 'whale'))
   console.log('  沙箱数据目录:', tmpHome, '->', fs.readdirSync(tmpHome))
