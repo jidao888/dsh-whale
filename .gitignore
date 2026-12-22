@@ -57,3 +57,6 @@ spill/
 # 本地同步/调试脚本产物
 sync.local.*
 scripts/_*.html
+
+# 临时诊断输出（调试用，别提交）
+diag-*.txt
