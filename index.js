@@ -390,6 +390,12 @@ export function apply(ctx, pluginConfig) {
     const removed = memory.prune((c) => c.s === 'whale:auto' && String(c.x ?? '').includes('（阿栖auto:intent）'))
     if (removed > 0) log(`whale: 清掉自主念头模板噪音 ${removed} 条`)
   } catch {}
+  // 自主唤醒的念头（「（你自己起的念头）攒了不少想法，想说出来」）曾被当成 role=user 存进记忆，
+  // 召回时显示成「[user 熟]」——像主人说过的话。清掉，以后 indexEvent 不再收它们。
+  try {
+    const removedIntents = memory.prune((c) => c.r === 'user' && /^\s*（你自己起的念头）/.test(String(c.x ?? '')))
+    if (removedIntents > 0) log(`whale: 清掉被当成用户消息的自主念头 ${removedIntents} 条`)
+  } catch {}
 
   // 清残留：QQ 历史里那几条被当消息发出去的模板原句（旧 bug 留下的），删掉，
   // 否则主人下次聊天时模型会以为「自己说过这些」，而且「没翻到记录」的对话也接不上。
@@ -957,7 +963,15 @@ export function apply(ctx, pluginConfig) {
   ]
   const isSystemInjected = (text) => {
     const head = String(text ?? '').trimStart().slice(0, 48)
+    // （你自己起的念头）… 是自主唤醒自己投给自己的话（source.kind = whale-autonomy），不是主人说的
+    if (head.startsWith('（你自己起的念头）')) return true
     return SYSTEM_INJECTED_PREFIXES.some((prefix) => head.startsWith(prefix))
+  }
+
+  /** 事件是不是鲸鱼自己投进去的自主念头（autonomyMessage 的 source.kind 是 whale-autonomy）。 */
+  const isSelfAutonomyEvent = (event) => {
+    const kind = event?.data?.source?.kind ?? event?.data?.message?.source?.kind
+    return kind === 'whale-autonomy'
   }
 
   // ---------------------------------------------------------------- 索引消息
@@ -974,6 +988,9 @@ export function apply(ctx, pluginConfig) {
       // 教训：曾把 memory.add 写在过滤之前，结果 system 文本照进记忆 ——
       // 启动清理清完，下一轮 goal_round 又进来了。所以过滤必须在最前面。
       if (isSystemInjected(text)) return
+      // 自主唤醒的念头（（你自己起的念头）…，source.kind = whale-autonomy）虽然 role 是 user，
+      // 其实是鲸鱼自己投给自己的模板——不能当成「主人说过的话」进记忆/推情绪/学事实/长印记。
+      if (isSelfAutonomyEvent(event)) return
       memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
       lastUserBySession.set(sessionId, text)
       lastActiveSessionId = sessionId
@@ -1128,6 +1145,8 @@ export function apply(ctx, pluginConfig) {
         if (role === null) continue
         const text = extractMessageText(event.data)
         if (text.length === 0) continue
+        // 回填老会话时同样别把「系统注入 / 自主念头」当主人说的
+        if (role === 'user' && (isSystemInjected(text) || isSelfAutonomyEvent(event))) continue
         memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
         indexed += 1
       }
@@ -1433,7 +1452,7 @@ export function apply(ctx, pluginConfig) {
       for (const c of memory.chunks) {
         if (c.s !== sessionId || c.r !== 'user') continue
         const t = typeof c.x === 'string' ? c.x.replace(/\s+/g, ' ').trim() : ''
-        if (t.length >= 6) recent.push({ t: Number(c.t) || 0, x: t })
+        if (t.length >= 6 && !t.startsWith('（你自己起的念头）')) recent.push({ t: Number(c.t) || 0, x: t })
       }
       recent.sort((a, b) => b.t - a.t)
       const broad = recent.slice(0, 6).map((c) => c.x.slice(0, 80)).join(' ')
@@ -1441,6 +1460,8 @@ export function apply(ctx, pluginConfig) {
         hits = memory.search(broad, { limit: Number(s.memory.recallLimit) || 6, excludeSessionId: sessionId })
       }
     }
+    // 自主唤醒的念头模板曾被当成 role=user 存进来，绝不能显示成「主人说过的话」
+    hits = hits.filter((h) => !(h.role === 'user' && String(h.text ?? '').trimStart().startsWith('（你自己起的念头）')))
     if (hits.length === 0) return ''
     // 经历记忆分层（对照上游）：7 天内细节 / 7–60 天概要 / 60 天以上淡出默认；偏好与未完成保留细节
     const layersOn = s.memory?.layers?.enabled !== false

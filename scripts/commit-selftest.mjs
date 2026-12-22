@@ -179,5 +179,15 @@ console.log('=== 10. 最后一句太短/太泛（「瞅瞅吧」）搜不到时�
   check('宽查询也排除本会话', /memory\.search\(broad, \{ limit: Number\(s\.memory\.recallLimit\) \|\| 6, excludeSessionId: sessionId \}\)/.test(idx))
 }
 console.log('')
+console.log('=== 11. 自主唤醒的念头不能当「主人说过的话」进记忆 ===')
+{
+  check('isSystemInjected 认「（你自己起的念头）」前缀', idx.includes("if (head.startsWith('（你自己起的念头）')) return true"))
+  check('indexEvent 用 isSelfAutonomyEvent 挡住 source.kind=whale-autonomy', idx.includes("const isSelfAutonomyEvent = (event) =>") && idx.includes("kind === 'whale-autonomy'") && idx.includes('if (isSelfAutonomyEvent(event)) return'))
+  check('回填老会话也跳过 系统注入/自主念头 的 user 消息', idx.includes("if (role === 'user' && (isSystemInjected(text) || isSelfAutonomyEvent(event))) continue"))
+  check('启动时清掉 role=user 的「（你自己起的念头）」旧块', idx.includes("c.r === 'user' && /^\\s*（你自己起的念头）/.test(String(c.x ?? ''))") || idx.includes('清掉被当成用户消息的自主念头'))
+  check('召回结果里再过滤一道（role=user 且以该前缀开头）', idx.includes("hits = hits.filter((h) => !(h.role === 'user' && String(h.text ?? '').trimStart().startsWith('（你自己起的念头）')))"))
+  check('宽查询也跳过这类消息', idx.includes("!t.startsWith('（你自己起的念头）')"))
+}
+console.log('')
 if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }
 console.log(`通过 ${pass}，失败 0`)
