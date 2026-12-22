@@ -1,0 +1,138 @@
+/**
+ * QQ 登录入口自测（设置页直接出二维码）。
+ *
+ * 背景：以前设置页「打开网页版」调的是 /chat/open → OneBot HTTP 地址（发消息的接口），
+ * 不是登录页；用户点了没反应，只能手找 NapCat 6099 与 token。现在改成：
+ *   src/napcat.js：读 NapCat 配置 → 换凭证 → 取二维码链接 → 自己画 SVG → 查登录态/刷新/拉起。
+ * 这里用假 NapCat 服务器把整条链路走一遍（不连真 QQ、不扫码），并验证真配置能被读到。
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { findNapCatDir, readWebUiConfig, qrSvg, loginPhaseText, readQqLogin, refreshQqCode } from '../src/napcat.js'
+
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+let pass = 0, fail = 0
+const check = (label, cond, detail = '') => { if (cond) { pass++; console.log(`  PASS  ${label}`) } else { fail++; console.log(`  FAIL  ${label}  ${String(detail).slice(0, 280)}`) } }
+
+console.log('=== 1. QR 编码器随插件走（不依赖宿主其它包） ===')
+{
+  const svg = qrSvg('https://txz.qq.com/p?k=test-unit&f=1600001604')
+  check('qrSvg 能生成 SVG', svg.startsWith('<svg') && svg.includes('</svg>'), svg.slice(0, 80))
+  check('SVG 有白底黑块（深色主题可扫）', svg.includes('#ffffff') && svg.includes('#000000'))
+  check('二维码有实际模块路径', /<path d="M/.test(svg) && svg.length > 1500, 'len=' + svg.length)
+  check('src/qrcode 随包发布（在 src 下）', fs.existsSync(path.join(ROOT, 'src/qrcode/core/qrcode.js')))
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+  check('package.json files 带 src（qrcode 会被带上）', Array.isArray(pkg.files) && pkg.files.includes('src'))
+}
+
+console.log('')
+console.log('=== 2. 中文状态文案 ===')
+{
+  check('waiting_qrcode → 请用手机 QQ 扫这个二维码', loginPhaseText('waiting_qrcode').includes('扫这个二维码'))
+  check('qrcode_scanned → 已扫码，去手机确认', loginPhaseText('qrcode_scanned').includes('确认登录'))
+  check('qrcode_expired → 过期要刷新', loginPhaseText('qrcode_expired').includes('刷新'))
+  check('ready → 已登录', loginPhaseText('ready').includes('已登录'))
+}
+
+console.log('')
+console.log('=== 3. 假 NapCat：auth → 二维码 → 轮询 → 已登录 → 刷新 ===')
+{
+  // 假 WebUI：/api/auth/login 收 {hash=sha256(token+'.napcat')}，返回 Credential；其余要 Bearer
+  const token = 'unit-token-abc'
+  const expected = (await import('node:crypto')).createHash('sha256').update(token + '.napcat').digest('hex')
+  let phase = 'waiting_qrcode'
+  let qrSeq = 0
+  let authCalls = 0
+  const calls = []
+  const fakeFetch = async (url, opts) => {
+    const u = new URL(String(url))
+    calls.push({ path: u.pathname, method: opts?.method || 'GET', auth: String(opts?.headers?.authorization || '') })
+    const reply = (obj, status = 200) => ({ ok: status < 400, status, json: async () => obj })
+    if (u.pathname === '/api/auth/login') {
+      authCalls++
+      const body = JSON.parse(String(opts?.body || '{}'))
+      return body.hash === expected ? reply({ code: 0, data: { Credential: 'cred-xyz' } }) : reply({ code: -1, message: 'token mismatch' })
+    }
+    if (!String(opts?.headers?.authorization || '').includes('cred-xyz')) return reply({ code: -1, message: 'Unauthorized' })
+    if (u.pathname === '/api/QQLogin/CheckLoginStatus') {
+      return reply({ code: 0, data: { isLogin: phase === 'ready', loginPhase: phase, qrcodeurl: phase === 'ready' ? '' : `https://txz.qq.com/p?k=${qrSeq ? 'refreshed' : 'first'}&f=1600001604`, loginError: '' } })
+    }
+    if (u.pathname === '/api/QQLogin/RefreshQRcode') { qrSeq++; return reply({ code: 0, data: { qrcodeurl: 'https://txz.qq.com/p?k=refreshed&f=1600001604' } }) }
+    if (u.pathname === '/api/QQLogin/GetQQLoginQrcode') { return reply({ code: 0, data: { qrcode: 'https://txz.qq.com/p?k=first&f=1600001604' } }) }
+    return reply({ code: -1, message: 'not found' }, 404)
+  }
+
+  // 用临时 NapCat 目录：写 webui.json → 让 readWebUiConfig/findNapCatDir 真读到
+  const tmpRoot = fs.mkdtempSync(path.join((await import('node:os')).tmpdir(), 'whale-qq-'))
+  const nap = path.join(tmpRoot, 'napcat')
+  const cfgDir = path.join(nap, 'node', 'napcat', 'config')
+  fs.mkdirSync(cfgDir, { recursive: true })
+  fs.writeFileSync(path.join(cfgDir, 'webui.json'), JSON.stringify({ port: 6099, token }))
+  fs.writeFileSync(path.join(nap, 'node', 'index.js'), '// fake\n')
+
+  check('findNapCatDir 能在给定的 home 下找到 napcat 目录', findNapCatDir({ home: tmpRoot, dataDir: path.join(tmpRoot, 'whale') }) === nap)
+  const cfg = readWebUiConfig(nap)
+  check('readWebUiConfig 读到端口和 token', cfg && cfg.port === 6099 && cfg.token === token)
+
+  const r = await readQqLogin({ napcatDir: nap, autoStart: false, fetchImpl: fakeFetch })
+  check('未登录时返回 ok 且带二维码', r.ok === true && r.loggedIn === false && r.phase === 'waiting_qrcode')
+  check('二维码链接来自 NapCat（不是假造）', r.qrUrl.includes('txz.qq.com/p?k=first'))
+  check('同时返回可显示的 SVG', r.qrSvg.startsWith('<svg') && r.qrSvg.length > 1500)
+  check('文案是可读中文（不是 loginPhase 英文原样）', !r.text.includes('waiting_qrcode') && r.text.includes('扫'))
+  check('auth 用的是 sha256(token+.napcat)（NapCat 规则）', authCalls === 1 && calls[0].path === '/api/auth/login')
+  check('CheckLoginStatus 带 Bearer 凭证', calls.some((c) => c.path.endsWith('/CheckLoginStatus') && c.auth === 'Bearer cred-xyz'))
+
+  phase = 'qrcode_scanned'
+  const r2 = await readQqLogin({ napcatDir: nap, autoStart: false, fetchImpl: fakeFetch })
+  check('已扫码 → phase=qrcode_scanned，文案提示去手机确认', r2.phase === 'qrcode_scanned' && r2.text.includes('确认登录'), r2.text)
+
+  phase = 'ready'
+  const r3 = await readQqLogin({ napcatDir: nap, autoStart: false, fetchImpl: fakeFetch })
+  check('已登录 → loggedIn=true，不再给二维码', r3.loggedIn === true && r3.phase === 'ready' && !r3.qrSvg)
+
+  const rf = await refreshQqCode({ napcatDir: nap, fetchImpl: fakeFetch })
+  check('刷新二维码：拿到新链接并出 SVG', rf.ok === true && rf.qrUrl.includes('refreshed') && rf.qrSvg.startsWith('<svg'))
+
+  // token 错 → auth 失败，报人话（不崩）
+  fs.writeFileSync(path.join(cfgDir, 'webui.json'), JSON.stringify({ port: 6099, token: 'wrong' }))
+  const bad = await readQqLogin({ napcatDir: nap, autoStart: false, fetchImpl: fakeFetch })
+  check('token 不对 → 如实报错（不崩）', bad.ok === false && /token|拒绝|连不上/i.test(String(bad.text) + String(bad.error)), bad.text)
+
+  // 连不上 → napcat-down（界面据此显示「启动 QQ」按钮）
+  const down = await readQqLogin({ napcatDir: nap, autoStart: false, fetchImpl: async () => { throw new Error('ECONNREFUSED') } })
+  check('NapCat 没跑 → error=napcat-down（界面给出启动按钮）', down.ok === false && down.error === 'napcat-down', JSON.stringify(down).slice(0, 140))
+
+  // 没装 NapCat → 说清楚
+  const none = await readQqLogin({ napcatDir: path.join(tmpRoot, 'nope'), autoStart: false, fetchImpl: fakeFetch })
+  check('找不到 NapCat → 提示安装协议端（error=no-napcat）', none.ok === false && none.error === 'no-napcat')
+  fs.rmSync(tmpRoot, { recursive: true, force: true })
+}
+
+console.log('')
+console.log('=== 4. 本机真有 NapCat 时能读到（没有就跳过） ===')
+{
+  const dir = findNapCatDir({ home: 'E:/DSH', dataDir: 'E:/DSH/whale' })
+  if (dir) console.log('  SKIP  本机装了 NapCat（' + dir + '），真机联调请另跑一次脚本；这里只做离线断言')
+}
+
+console.log('')
+console.log('=== 5. 接线：/qq/login、/qq/refresh、/qq/start 与设置页卡片 ===')
+{
+  const idx = fs.readFileSync(path.join(ROOT, 'index.js'), 'utf8')
+  check('index.js 挂了 GET /qq/login', idx.includes("route === '/qq/login' && method === 'GET'"))
+  check('index.js 挂了 POST /qq/refresh 与 /qq/start', idx.includes("route === '/qq/refresh'") && idx.includes("route === '/qq/start'"))
+  check('默认设置里有 chat.napcatDir', idx.includes('napcatDir:'))
+  const client = fs.readFileSync(path.join(ROOT, 'client.js'), 'utf8')
+  check('设置页聊天卡片：有 QQ 登录标题', client.includes("qqLoginTitle: 'QQ 登录'"))
+  check('设置页会轮询 /qq/login', client.includes("call('/qq/login')") && client.includes("call('/qq/refresh'"))
+  check('卡片把 SVG 直接渲染在页面里（不用外部图片/外部网页）', client.includes('__html: L.qrSvg'))
+  check('聊天页不再用「打开网页版」误导人（改成检查连接）', client.includes("chatOpen: '检查连接'") && !client.includes("chatOpen: '打开网页版'"))
+  check('有登录态时显示「已登录」', client.includes("qqLoginOk: '已登录'"))
+  check('二维码过期/未登录可点刷新', client.includes("qqLoginRefresh: '刷新二维码'"))
+  check('NapCat 没跑时给「启动 QQ」按钮', client.includes("qqLoginStart: '启动 QQ'") && client.includes("call('/qq/start'"))
+}
+
+console.log('')
+console.log(`通过 ${pass}，失败 ${fail}`)
+process.exit(fail === 0 ? 0 : 1)

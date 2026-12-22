@@ -11,6 +11,15 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.32.0] — 2026-12-22（傍晚）
+
+- **QQ 登录入口搬进设置页**：设置 → 聊天 顶部新增「QQ 登录」卡片。打开就该页时，插件自己连本机 NapCat（QQ 协议端）拿二维码，用随插件携带的二维码编码器画在卡片里——**不用离开 DSH，不用自己找 6099 网页，也不用填 token**。手机 QQ 扫完，卡片会从「请用手机 QQ 扫这个二维码」变成「已扫码，请在手机上点确认登录」→「已登录」。
+- **「打开网页版」是错的东西，已拿掉**：那个按钮以前调 `/chat/open`，返回的是 OneBot 的 HTTP 接口地址（发消息用的），不是登录页，点了当然没反应。现在改成「检查连接」。
+- 卡片带「刷新二维码」（过期了点一下）和「启动 QQ」（NapCat 没运行时拉起）；不填任何东西也能用，`chat.napcatDir` 留空会自动找 `$DSH_HOME/napcat`。
+- 新增 `src/napcat.js`（找目录/读配置/换凭证/取码/轮询/刷新/拉起），`GET /qq/login`、`POST /qq/refresh`、`POST /qq/start` 三条接口；二维码编码器放 `src/qrcode`（MIT，随包发布，不装新依赖）。
+- 新增 `qq-login-selftest` 33 项：假 NapCat 走完 取码→已扫码→已登录→刷新→token 错→连不上→没装；本机真 NapCat 读到了 `waiting_qrcode` 二维码链接并画出 9.5KB 的 SVG。
+- 修上一轮误加进 `scripts/` 的私有 `_degraded_state.json`（一份真机 state 快照）：撤掉，改用合成降级数据；渲染自测 51 项。全套 **39 套**通过。
+
 ## [0.31.1] — 2026-12-22（下午）
 
 - **修「克隆到含中文或空格的目录后，自测读不到文件」**：`portability-selftest` 和 `upgrade-selftest` 以前用 `new URL(...).pathname` 当文件路径——那串是百分号编码的（`C:\Users\%E6%9E%81%E9%81%93\…`）。本机刚好在 `E:\DSH\whale` 看不出来；从 GitHub 浅克隆到用户目录一跑就 ENOENT。改用 `fileURLToPath` / 直接 `new URL(...).href` 动态 import。

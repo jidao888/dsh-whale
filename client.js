@@ -125,8 +125,17 @@ window.__ModuleLoader__.load({
       onebotTokenHint: '协议端设置里填的 access token，没有就留空',
       onebotOwnerHint: '你的 QQ 号，用来发私聊',
       onebotWs: 'OneBot WebSocket（收消息）',
-      chatOpen: '打开网页版',
+      onebotNapcat: 'NapCat（QQ 协议端）目录',
+      onebotNapcatHint: '留空会自动在本机找；不用填也能登录',
+      chatOpen: '检查连接',
       chatLogin: '检查登录',
+      qqLoginTitle: 'QQ 登录',
+      qqLoginHint: '手机 QQ 扫这个码登录阿栖用的 QQ 号；登录成功后返回 DSH 就能收发消息。',
+      qqLoginScan: '用手机 QQ 扫码',
+      qqLoginOk: '已登录',
+      qqLoginRefresh: '刷新二维码',
+      qqLoginStart: '启动 QQ',
+      qqLoginNeedScan: '请用手机 QQ 扫这个二维码',
       chatRead: '读消息',
       chatSend: '发文字',
       chatReply: '回复最后一条',
@@ -370,8 +379,17 @@ window.__ModuleLoader__.load({
       onebotTokenHint: 'access token configured in the protocol side, empty if none',
       onebotOwnerHint: 'your QQ number for private chat',
       onebotWs: 'OneBot WebSocket (inbound)',
-      chatOpen: 'Open web',
+      onebotNapcat: 'NapCat (QQ protocol side) folder',
+      onebotNapcatHint: 'Leave empty to auto-detect on this PC; login works without filling it',
+      chatOpen: 'Check connection',
       chatLogin: 'Check login',
+      qqLoginTitle: 'QQ login',
+      qqLoginHint: 'Scan this code with mobile QQ to sign in the account the whale uses. Once signed in, come back to DSH to chat.',
+      qqLoginScan: 'Scan with mobile QQ',
+      qqLoginOk: 'Signed in',
+      qqLoginRefresh: 'Refresh code',
+      qqLoginStart: 'Start QQ',
+      qqLoginNeedScan: 'Scan this code with mobile QQ',
       chatRead: 'Read messages',
       chatSend: 'Send text',
       chatReply: 'Reply last',
@@ -710,7 +728,8 @@ window.__ModuleLoader__.load({
   "chat.onebot.baseURL": "OneBot HTTP 地址",
   "chat.onebot.accessToken": "OneBot access token",
   "chat.onebot.ownerId": "主人 QQ 号",
-  "chat.onebot.wsUrl": "OneBot WebSocket 地址"
+  "chat.onebot.wsUrl": "OneBot WebSocket 地址",
+  "chat.napcatDir": "NapCat（QQ）目录（留空自动找）"
 }
 
     function Stat(props) {
@@ -931,6 +950,7 @@ window.__ModuleLoader__.load({
         const [svScenes, setSvScenes] = React.useState('')
         const [chatText, setChatText] = React.useState('')
         const [chatResult, setChatResult] = React.useState('')
+        const [qqLogin, setQqLogin] = React.useState(null)
         const [learnText, setLearnText] = React.useState('')
         const [learnResult, setLearnResult] = React.useState('')
         const [health, setHealth] = React.useState(null)
@@ -947,6 +967,18 @@ window.__ModuleLoader__.load({
         }, [])
 
         React.useEffect(() => { load() }, [])
+
+        // 在「聊天」页时自动看 QQ 登录态：未登录会拿到二维码；已登录就停。
+        React.useEffect(() => {
+          if (tab !== 'chat') return undefined
+          let alive = true
+          const pull = async () => {
+            try { const r = await call('/qq/login'); if (alive) setQqLogin((prev) => (r && r.ok === false && prev && prev.qrSvg ? { ...prev, text: r.text || prev.text } : r)) } catch {}
+          }
+          pull()
+          const timer = setInterval(() => { if (alive) pull() }, 4000)
+          return () => { alive = false; clearInterval(timer) }
+        }, [tab])
 
         const run = async (fn, message) => {
           setBusy(true)
@@ -1771,6 +1803,48 @@ window.__ModuleLoader__.load({
         if (tab === 'chat') {
           const chat = settings.chat || {}
           const chatState = state.chat || {}
+          const L = qqLogin || null
+          const refreshQq = () => run(async () => {
+            const r = await call('/qq/refresh', { method: 'POST', body: '{}' })
+            if (r && r.ok) setQqLogin((prev) => ({ ...(prev || {}), qrSvg: r.qrSvg, qrUrl: r.qrUrl, phase: 'waiting_qrcode', text: t('qqLoginNeedScan'), error: '' }))
+            else throw new Error((r && r.error) || '刷新失败')
+          })
+          const loadQq = () => run(async () => {
+            let r = await call('/qq/login')
+            if (r && r.ok === false && (r.error === 'napcat-down' || r.error === 'no-webui-config')) {
+              await call('/qq/start', { method: 'POST', body: '{}' })
+              await new Promise((resolve) => setTimeout(resolve, 4000))
+              r = await call('/qq/login')
+            }
+            setQqLogin(r)
+          })
+          const qqLoginCard = h('div', {
+            style: { marginTop: 14, padding: 14, borderRadius: 12, border: `1px solid ${THEME.accentLine}`, background: 'rgba(90,209,255,0.06)' },
+          },
+            h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 6 } },
+              h('strong', { style: { fontSize: 15 } }, t('qqLoginTitle')),
+              h('div', { style: C.row },
+                h('button', { type: 'button', style: C.buttonPrimary, disabled: busy, onClick: loadQq }, t('qqLoginScan')),
+                h('button', { type: 'button', style: C.button, disabled: busy || !L || L.loggedIn === true, onClick: refreshQq }, t('qqLoginRefresh')),
+              ),
+            ),
+            h('p', { style: C.hint }, t('qqLoginHint')),
+            L && L.loggedIn === true
+              ? h('div', { style: C.ok }, `${t('qqLoginOk')}${L.userId ? '：' + L.userId : ''}`)
+              : !L
+                ? h('div', { style: C.hint }, t('qqLoginScan'))
+                : h('div', {},
+                    h('div', { style: { ...C.label, marginTop: 4 } }, L.text || ''),
+                    L.qrSvg
+                      ? h('div', { style: { background: '#ffffff', padding: 10, borderRadius: 12, width: 220, margin: '10px auto' }, dangerouslySetInnerHTML: { __html: L.qrSvg } })
+                      : null,
+                    (L.error === 'napcat-down' || L.error === 'no-webui-config' || L.error === 'no-napcat')
+                      ? h('div', { style: { ...C.row, marginTop: 6 } },
+                          h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(async () => { await call('/qq/start', { method: 'POST', body: '{}' }); await new Promise((resolve) => setTimeout(resolve, 4000)); setQqLogin(await call('/qq/login')) }) }, t('qqLoginStart')),
+                        )
+                      : null,
+                  ),
+          )
           const platforms = (chatState.platforms || ['qq'])
           const caps = chatState.capabilities || []
           const simple = [
@@ -1779,6 +1853,7 @@ window.__ModuleLoader__.load({
             ['read', t('chatRead')],
           ]
           body = h(Card, {},
+            qqLoginCard,
             h('p', { style: C.hint }, t('chatHint')),
             h('div', { style: C.row },
               h(Toggle, {
@@ -1814,6 +1889,12 @@ window.__ModuleLoader__.load({
                   h(TextField, {
                     placeholder: 'ws://127.0.0.1:3001', value: ob.wsUrl || '',
                     onCommit: (v) => saveSettings({ chat: { onebot: { wsUrl: v.trim() } } }),
+                  }),
+                ),
+                h(Field, { label: t('onebotNapcat') },
+                  h(TextField, {
+                    placeholder: t('onebotNapcatHint'), value: chat.napcatDir || '',
+                    onCommit: (v) => saveSettings({ chat: { napcatDir: v.trim() } }),
                   }),
                 ),
               )

@@ -249,6 +249,13 @@ try {
   check('人物卡显示「我的活法（机制）」', cardFlat.includes('我的活法（机制）'))
   check('人物卡有成长开关与经历阈值', cardFlat.includes('会成长（经历会改变我）') && cardFlat.includes('多少条经历沉淀成一条教训'))
 
+  // QQ 登录卡片：设置页聊天页里直接出码，不再叫用户自己找网页
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
+  const chatLoginFlat = JSON.stringify(Page(), (k, v) => (typeof v === 'function' ? undefined : v))
+  check('聊天页有「QQ 登录」卡片', chatLoginFlat.includes('QQ 登录'))
+  check('QQ 登录卡片带「用手机 QQ 扫码」按钮', chatLoginFlat.includes('用手机 QQ 扫码'))
+  check('QQ 登录卡片提示在设置页内直接扫码', chatLoginFlat.includes('手机 QQ 扫这个码'))
+  check('聊天页不再有「打开网页版」按钮', !chatLoginFlat.includes('打开网页版'))
   // 维护页签：健康分 + 发现的毛病 + 修复动作
   hooks.cursor = 0
   hooks.values[0] = fakeState
@@ -315,6 +322,46 @@ try {
   check('情绪页显示「三层情感」', moodFlat.includes('三层情感'))
 } catch (error) {
   check('HUD 读数渲染', false, String(error && error.message))
+}
+
+// 降级渲染用的小工具：把组件函数（Card/Toggle/...）像真 React 那样调用出来
+const expandDeg = (node, st, key) => {
+  if (!node || typeof node !== 'object') return node
+  if (typeof node.type === 'function') {
+    hooks.cursor = 0; hooks.values[0] = st; hooks.values[1] = key
+    const rendered = node.type(node.props || {})
+    return expandDeg(rendered, st, key)
+  }
+  return { type: node.type, props: node.props, children: (node.children || []).map((c) => expandDeg(c, st, key)) }
+}
+
+// 降级 state（合成数据，不用任何真机内容）：字段缺失/为空时逐个页签也要能渲染，横幅要显示原因
+{
+  const degraded = {
+    ok: true, degraded: true, error: '模拟：/state 组装某段算错',
+    settings: { enabled: true, chat: { enabled: true, onebot: {} }, shortvideo: { enabled: false }, memory: {}, growth: {}, autonomy: {}, upgrade: {}, eighteen: {}, agency: {}, projects: {}, contact: {}, maintenance: {}, learning: {} },
+    emotion: null, dominantEmotion: null, dominantDrive: null, mood: '', emotions: [], drives: [], emotionLabels: {}, driveLabels: {},
+    growth: { enabled: true, traits: {}, lessons: [], experienceCount: 0, lastAt: 0, text: '', lessonEvery: 3 }, growthLabels: {},
+    affect: { enabled: true, other: null, otherLabels: {} }, human: null, concerns: { total: 0, pending: [], items: [] },
+    rhythm: { enabled: true, phase: 'day', rendered: '', quiet: false }, projects: { enabled: true, stats: {}, items: [], due: [] },
+    contact: { enabled: true }, eighteen: { enabled: true, mimosa: null, atlas: null, dream: null, loci: { total: 0 }, seeds: [], moonlamp: { summary: '', text: '' } },
+    life: '', lifeState: null, memory: { chunks: 0, sessions: 0, brain: {}, layers: null }, mindTree: { total: 0 },
+    learning: { enabled: true, total: 0, lastAt: 0 }, influence: { total: 0, byKey: {}, last: null },
+    shortvideo: { enabled: false, defaultPlatform: 'douyin' }, chat: { platforms: [], capabilities: [] },
+    autonomy: { lastRunAt: 0, lastAct: null, inner: null, agency: null, intents: [] },
+    dataDir: '', pluginInfo: { version: '0.0.0', repo: '', releases: [] }, maintenance: { score: 0, items: [], lastAt: 0 },
+  }
+  const keys = ['persona', 'mood', 'memory', 'auto', 'mind', 'sv', 'chat', 'learn', 'maint', 'all']
+  let okDeg = 0
+  for (const key of keys) {
+    try {
+      hooks.cursor = 0; hooks.values[0] = degraded; hooks.values[1] = key
+      const flat = JSON.stringify(expandDeg(Page(), degraded, key))
+      if (key === 'persona') check('降级 state：页头显示「部分数据没能算出来」横幅', flat.includes('部分数据没能算出来'))
+      okDeg++
+    } catch (error) { check('降级 state 能渲染 tab=' + key, false, String(error && error.stack || error).slice(0, 400)) }
+  }
+  check('降级 state 下全部 ' + keys.length + ' 个页签都能渲染（不白屏）', okDeg === keys.length, okDeg + '/' + keys.length)
 }
 
 console.log('')

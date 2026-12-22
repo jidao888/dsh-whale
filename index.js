@@ -31,6 +31,7 @@ import { PLATFORMS, openPlatform } from './src/shortvideo.js'
 import { CHAT_PLATFORMS, capabilityMatrix as chatCapabilities, openChat } from './src/chat.js'
 import { detectFfmpeg, renderScenes, renderCover, findFont } from './src/render.js'
 import { ensureFfmpeg } from './src/ffmpeg-provision.js'
+import { readQqLogin, refreshQqCode, startNapCat, findNapCatDir } from './src/napcat.js'
 import {
   createEmotionState, applyStimulus, decayState, renderMood,
   dominantEmotion, dominantDrive, DEFAULT_PERSONA, LEGACY_PERSONAS,
@@ -178,6 +179,8 @@ const DEFAULT_SETTINGS = {
     // OneBot HTTP 端（默认本机 3000）。accessToken 对应协议端设置的 access token。
     // wsUrl：OneBot 的 WebSocket 服务器（NapCat 默认 3001），用来收主人发来的消息。
     onebot: { baseURL: 'http://127.0.0.1:3000', accessToken: '', ownerId: '', wsUrl: 'ws://127.0.0.1:3001' },
+    // NapCat（QQ 协议端）目录；空 = 自动找（$DSH_HOME/napcat 等）
+    napcatDir: '',
   },
 }
 
@@ -3038,6 +3041,25 @@ export function apply(ctx, pluginConfig) {
         return
       }
       sendJson(res, 200, { ok: true, intent })
+      return
+    }
+
+    // ---------------------------------------------------------------- QQ 登录（设置页里直接出二维码）
+    if (route === '/qq/login' && method === 'GET') {
+      const info = await readQqLogin({ settings: settings(), log }).catch((e) => ({ ok: false, loggedIn: false, phase: '', text: String(e?.message || e), qrUrl: '', qrSvg: '', error: 'exception' }))
+      sendJson(res, 200, info)
+      return
+    }
+    if (route === '/qq/refresh' && method === 'POST') {
+      const r = await refreshQqCode().catch((e) => ({ ok: false, error: String(e?.message || e) }))
+      sendJson(res, 200, r)
+      return
+    }
+    if (route === '/qq/start' && method === 'POST') {
+      const dir = String(settings().chat?.napcatDir || '').trim() || findNapCatDir({ home: resolveDshHome(), dataDir })
+      if (!dir) { sendJson(res, 200, { ok: false, error: '没找到 NapCat 目录；设置里填「NapCat 目录」' }); return }
+      const r = startNapCat(dir, settings())
+      sendJson(res, 200, r)
       return
     }
 
