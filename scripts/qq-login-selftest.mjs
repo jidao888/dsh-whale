@@ -131,6 +131,9 @@ console.log('=== 5. 接线：/qq/login、/qq/refresh、/qq/start 与设置页卡
   check('有登录态时显示「已登录」', client.includes("qqLoginOk: '已登录'"))
   check('二维码过期/未登录可点刷新', client.includes("qqLoginRefresh: '刷新二维码'"))
   check('NapCat 没跑时给「启动 QQ」按钮', client.includes("qqLoginStart: '启动 QQ'") && client.includes("call('/qq/start'"))
+  check('避免 call() 抛错：/qq/login 永远 ok:true，可用性放 available', idx.includes('available: info.ok === true') && idx.includes("{ ...info, ok: true, available"))
+  check('客户端按 available 判断是否自动拉起 NapCat（不是按 ok:false）', client.includes("r.available === false") && !client.includes("r.ok === false && (r.error === 'napcat-down'"))
+  check('客户端轮询拿到什么就显示什么（不吞掉失败文案）', client.includes("const r = await call('/qq/login'); if (alive) setQqLogin(r)"))
 }
 
 console.log('')

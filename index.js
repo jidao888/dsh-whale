@@ -3045,18 +3045,22 @@ export function apply(ctx, pluginConfig) {
     }
 
     // ---------------------------------------------------------------- QQ 登录（设置页里直接出二维码）
+    // QQ 协议端（NapCat）目录：设置里填了就用；没填自动在 ${DSH_HOME}/napcat 等位置找
+    const qqDir = () => String(settings().chat?.napcatDir || '').trim() || findNapCatDir({ home: resolveDshHome(), dataDir })
     if (route === '/qq/login' && method === 'GET') {
-      const info = await readQqLogin({ settings: settings(), log }).catch((e) => ({ ok: false, loggedIn: false, phase: '', text: String(e?.message || e), qrUrl: '', qrSvg: '', error: 'exception' }))
-      sendJson(res, 200, info)
+      // 只看状态、不拉起：轮询每 4 秒一次，不能每次都去 spawn；拉起只在 /qq/start（按钮点击）
+      const info = await readQqLogin({ napcatDir: qqDir(), settings: settings(), log, autoStart: false }).catch((e) => ({ ok: false, loggedIn: false, phase: '', text: String(e?.message || e), qrUrl: '', qrSvg: '', error: 'exception' }))
+      // 注意：客户端 call() 见 ok:false 就抛错；这里「接口调通」永远是 ok:true，可用性单独放 available
+      sendJson(res, 200, { ...info, ok: true, available: info.ok === true })
       return
     }
     if (route === '/qq/refresh' && method === 'POST') {
-      const r = await refreshQqCode().catch((e) => ({ ok: false, error: String(e?.message || e) }))
+      const r = await refreshQqCode({ napcatDir: qqDir() }).catch((e) => ({ ok: false, error: String(e?.message || e) }))
       sendJson(res, 200, r)
       return
     }
     if (route === '/qq/start' && method === 'POST') {
-      const dir = String(settings().chat?.napcatDir || '').trim() || findNapCatDir({ home: resolveDshHome(), dataDir })
+      const dir = qqDir()
       if (!dir) { sendJson(res, 200, { ok: false, error: '没找到 NapCat 目录；设置里填「NapCat 目录」' }); return }
       const r = startNapCat(dir, settings())
       sendJson(res, 200, r)

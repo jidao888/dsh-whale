@@ -973,7 +973,7 @@ window.__ModuleLoader__.load({
           if (tab !== 'chat') return undefined
           let alive = true
           const pull = async () => {
-            try { const r = await call('/qq/login'); if (alive) setQqLogin((prev) => (r && r.ok === false && prev && prev.qrSvg ? { ...prev, text: r.text || prev.text } : r)) } catch {}
+            try { const r = await call('/qq/login'); if (alive) setQqLogin(r) } catch {}
           }
           pull()
           const timer = setInterval(() => { if (alive) pull() }, 4000)
@@ -1811,8 +1811,8 @@ window.__ModuleLoader__.load({
           })
           const loadQq = () => run(async () => {
             let r = await call('/qq/login')
-            if (r && r.ok === false && (r.error === 'napcat-down' || r.error === 'no-webui-config')) {
-              await call('/qq/start', { method: 'POST', body: '{}' })
+            if (r && r.available === false && (r.error === 'napcat-down' || r.error === 'no-webui-config')) {
+              try { await call('/qq/start', { method: 'POST', body: '{}' }) } catch {}
               await new Promise((resolve) => setTimeout(resolve, 4000))
               r = await call('/qq/login')
             }
@@ -1840,7 +1840,7 @@ window.__ModuleLoader__.load({
                       : null,
                     (L.error === 'napcat-down' || L.error === 'no-webui-config' || L.error === 'no-napcat')
                       ? h('div', { style: { ...C.row, marginTop: 6 } },
-                          h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(async () => { await call('/qq/start', { method: 'POST', body: '{}' }); await new Promise((resolve) => setTimeout(resolve, 4000)); setQqLogin(await call('/qq/login')) }) }, t('qqLoginStart')),
+                          h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(async () => { try { await call('/qq/start', { method: 'POST', body: '{}' }) } catch {} await new Promise((resolve) => setTimeout(resolve, 4000)); setQqLogin(await call('/qq/login')) }) }, t('qqLoginStart')),
                         )
                       : null,
                   ),

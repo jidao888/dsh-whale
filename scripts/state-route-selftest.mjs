@@ -125,6 +125,16 @@ if (typeof handler === 'function') {
     check('/state 里也带了 pluginInfo', !!(st2.json && st2.json.pluginInfo && st2.json.pluginInfo.version), '')
   } catch (error) { check('GET /about', false, String(error && error.stack || error)) }
 
+  // QQ 登录入口：沙箱里没有 NapCat → 接口本身仍要 200 + ok:true，只在 available/error 里说实情
+  // （客户端 call() 对 ok:false 会抛错，之前那样写会让卡片停在初始提示、不显示原因也不给启动按钮）
+  try {
+    const res = await call('GET', '/dsh-whale/qq/login')
+    const q = res.json || {}
+    check('GET /qq/login 在没装 NapCat 的机器上仍返回 200 且 ok:true', res.status === 200 && q.ok === true, `status=${res.status} body=${res.raw.slice(0, 140)}`)
+    check('/qq/login 用 available:false 说明不可用（不是 ok:false）', q.available === false && q.error === 'no-napcat', JSON.stringify({ available: q.available, error: q.error }))
+    check('/qq/login 给出可读原因和下一步', typeof q.text === 'string' && q.text.length > 5 && /NapCat|协议端/.test(q.text), q.text)
+  } catch (error) { check('GET /qq/login', false, String(error && error.stack || error)) }
+
   // 写接口（只测纯本地、不触网的部分）
   console.log('')
   console.log('=== 写接口（本地）===')
