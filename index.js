@@ -608,6 +608,16 @@ export function apply(ctx, pluginConfig) {
     task.status = result?.ok === false ? 'failed' : (seen.length > 0 ? 'done' : 'empty')
     if (result?.ok === false) task.error = String(result?.error || result?.warning || '没翻成').slice(0, 200)
     stateStore.schedule()
+    // 翻到的东西留下来：小本子 + 长期记忆 + 思维树。不然看完就忘，被问「你翻到啥了」只能瞎编。
+    if (seen.length > 0) {
+      const names = { douyin: '抖音', toutiao: '头条', bilibili: 'B站' }
+      const pname = names[task.platform] || task.platform || '短视频'
+      const line = `去${pname}翻了 ${seen.length} 条：${seen.slice(0, 5).map((t) => '《' + String(t).replace(/\s+/g, ' ').slice(0, 60) + '》').join(' ')}`
+      try { stateStore.value.notebook = appendNotebook(stateStore.value.notebook, { kind: 'saw', text: line, at: Date.now() }) } catch {}
+      try { memory.add({ sessionId: 'whale:saw', seq: Date.now(), time: Date.now(), role: 'act', text: '（阿栖自己去翻的）' + line }) } catch {}
+      try { addMindNode(`[去看了·${task.platform}] ${line}`, { kind: 'note', source: 'saw' }) } catch {}
+      stateStore.schedule()
+    }
     await reportBrowse(task, seen, task.status === 'done' ? '' : (task.error || '一条标题都没读到（可能没登录、或被登录墙/改版挡住了）'))
     return task
   }

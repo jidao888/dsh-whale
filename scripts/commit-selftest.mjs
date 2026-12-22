@@ -124,5 +124,20 @@ console.log('=== 5. 20:18 那句「我现在是真去，翻完回来告诉你具
 }
 
 console.log('')
+console.log('=== 6. 翻到的东西要留下来（不然被问「你翻到啥了」只能瞎编）+ QQ 说话别推活给主人 ===')
+{
+  check('翻到标题后写进小本子（kind: saw）', idx.includes("kind: 'saw'") && idx.includes('appendNotebook(stateStore.value.notebook, { kind'))
+  check('同时写进长期记忆（sessionId whale:saw）', idx.includes("sessionId: 'whale:saw'"))
+  check('同时记进思维树（kind: note，source: saw）', idx.includes("addMindNode(`[去看了·${task.platform}]") && idx.includes("kind: 'note', source: 'saw'"))
+  check('只在一根标题都没读到时不留记号', idx.includes('if (seen.length > 0) {') && idx.includes('（阿栖自己去翻的）'))
+  check('QQ 系统提示词：两到三句、说具体的事、别套话', qqchat.includes('两到三句就够') && qqchat.includes('别说「这话扎心但我认」这种套话'))
+  check('QQ 系统提示词：别把决定推回给主人，最多问一个真不清楚的问题', qqchat.includes('别把决定推回给他') && qqchat.includes('最多问一个真不清楚的问题'))
+  // buildQqSystem 真的带上这些
+  const { buildQqSystem } = await import('../src/qqchat.js')
+  const sys = buildQqSystem({ persona: '阿栖' })
+  check('buildQqSystem 输出里有这两段', sys.includes('两到三句就够') && sys.includes('别把决定推回给他'))
+}
+
+console.log('')
 if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }
 console.log(`通过 ${pass}，失败 0`)
