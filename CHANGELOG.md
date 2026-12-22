@@ -11,6 +11,12 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.31.1] — 2026-12-22（下午）
+
+- **修「克隆到含中文或空格的目录后，自测读不到文件」**：`portability-selftest` 和 `upgrade-selftest` 以前用 `new URL(...).pathname` 当文件路径——那串是百分号编码的（`C:\Users\%E6%9E%81%E9%81%93\…`）。本机刚好在 `E:\DSH\whale` 看不出来；从 GitHub 浅克隆到用户目录一跑就 ENOENT。改用 `fileURLToPath` / 直接 `new URL(...).href` 动态 import。
+- 实测：从 GitHub 公开仓库 `git clone --depth 1` 到一个含中文的临时目录，**38 套自测全部通过**（38/38）；修之前同一份克隆 15 套后 `portability-selftest` 就挂了。
+- `fresh-install-selftest` 加 3 项守卫：全仓库脚本与源码不得再用 `.pathname` 当文件路径；portability / upgrade 两个自测分别用 fileURLToPath 与 URL.href。共 33 项。
+
 ## [0.31.0] — 2026-12-22（下午）
 
 - **修「检查更新 / 拉新版本」对错了目录**：以前拿数据目录（`$DSH_HOME/whale`）去跑 git，只有本机碰巧把代码也放那儿才对。现在统一用**插件代码目录**（`import.meta.url` 所在目录）去读 package.json、CHANGELOG 和 .git——插件装在 profile 的 node_modules 里也能正确找到自己。

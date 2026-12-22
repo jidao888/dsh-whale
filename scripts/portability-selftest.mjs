@@ -13,8 +13,10 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\//, '')), '..')
+// 用 fileURLToPath：仓库路径带中文/空格时 .pathname 是百分号编码的，直接喂给 readFileSync 会 ENOENT
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 let pass = 0
 let fail = 0

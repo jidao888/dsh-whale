@@ -137,6 +137,18 @@ try {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   check('package.json files 覆盖 src（新模块会被带上）', Array.isArray(pkg.files) && pkg.files.includes('src'))
   check('package.json 发布不带 vendor 二进制（ffmpeg 自动下载）', !pkg.files.some((f) => /vendor/.test(f)))
+  // 仓库克隆到含中文/空格的路径时，.pathname 是百分号编码的，readFileSync 会 ENOENT。禁止用 .pathname 拼路径。
+  {
+    const files = ['index.js', 'client.js', ...fs.readdirSync(path.join(ROOT, 'src')).filter((x) => x.endsWith('.js')).map((x) => 'src/' + x), ...fs.readdirSync(path.join(ROOT, 'scripts')).filter((x) => x.endsWith('.mjs')).map((x) => 'scripts/' + x)]
+    const bad = []
+    for (const rel of files) {
+      const text = fs.readFileSync(path.join(ROOT, rel), 'utf8')
+      if (/import\.meta\.url\)?\.pathname/.test(text) || /new URL\([^\n]*import\.meta\.url\)[^\n]*\)\.pathname/.test(text)) bad.push(rel)
+    }
+    check('脚本/源码不再拿 .pathname 当文件路径（中文路径会 ENOENT）', bad.length === 0, bad.join(', '))
+    check('portability-selftest 用 fileURLToPath', fs.readFileSync(path.join(ROOT, 'scripts', 'portability-selftest.mjs'), 'utf8').includes('fileURLToPath(import.meta.url)'))
+    check('upgrade-selftest 用 URL.href 动态 import', fs.readFileSync(path.join(ROOT, 'scripts', 'upgrade-selftest.mjs'), 'utf8').includes("new URL('../src/upgrade.js', import.meta.url).href"))
+  }
 }
 
 for (const t of timers) { try { clearInterval(t); clearTimeout(t) } catch {} }

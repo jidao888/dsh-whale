@@ -5,9 +5,9 @@
  * 这里测 upgrade.js：自查开单 / 达标自动划掉 / 白名单自愈 / 上游快进+自测+回退。
  */
 import fs from 'node:fs'
-import { pathToFileURL } from 'node:url'
 
-const m = await import(pathToFileURL(new URL('../src/upgrade.js', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')).href)
+// 直接用 URL 对象：不再经过 .pathname（中文/空格路径会被百分号编码，导致找不到模块）
+const m = await import(new URL('../src/upgrade.js', import.meta.url).href)
 let pass = 0, fail = 0
 const check = (label, cond, detail = '') => { if (cond) { pass++; console.log(`  PASS  ${label}`) } else { fail++; console.log(`  FAIL  ${label} ${detail}`) } }
 const src = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
