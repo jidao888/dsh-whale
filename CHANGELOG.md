@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.30.3] — 2026-12-22（下午）
+
+- `fresh-install-selftest` 加 7 项安装文档守卫（扩到 30 项）：README 不得再教 `dsh plugin add dsh-whale`、不得把不存在的 `dsh plugin enable` 当命令推荐、要给出 GitHub 仓库地址、要明确警告 npm 同名包是第三方的；`package.json` 的 `files` 要覆盖 `src`、且不带 vendor 二进制。
+- 顺手核对：核心 41 个文件全在 git 里；所有相对 import 都能解析（没有「源码里引了但没提交」的模块）。全套 **37 套**通过。
+
 ## [0.30.2] — 2026-12-22（下午）
 
 - **修安装说明装错包的问题**：npm 上的 `dsh-whale` 是第三方的同名占位包（`0.0.1`，作者不是本仓库，简介写着 name reserved）。旧 README 让人 `dsh plugin add dsh-whale`，新用户会装到那份空壳而不是这里。

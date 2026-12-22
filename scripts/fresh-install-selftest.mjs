@@ -125,6 +125,20 @@ try {
   check('数据目录自动创建并写入 state.json', files.includes('state.json'), files.join(','))
 } catch (error) { check('数据目录自动创建', false, String(error)) }
 
+// 安装文档：别再把人引到 npm 上那个第三方同名的 dsh-whale 占位包
+{
+  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8')
+  check('README 不再让人 dsh plugin add dsh-whale（npm 同名是别人的占位包）', !/dsh plugin add dsh-whale/.test(readme))
+  // 允许在「说明它不存在」的句子里出现；但不许再把它当命令推荐（顶格写成命令）
+  check('README 不再把不存在的 dsh plugin enable 当命令推荐', !/^\s*dsh plugin enable\b/m.test(readme))
+  check('README 明确说没有 dsh plugin enable 这个子命令', readme.includes('没有 `dsh plugin enable` 这个子命令'))
+  check('README 给出 GitHub 仓库地址', readme.includes('github.com/jidao888/dsh-whale'))
+  check('README 明确警告 npm 上的同名包是第三方的', /npm[^\n]*同名[^\n]*(第三|占位)/.test(readme) || /第三方占用/.test(readme))
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+  check('package.json files 覆盖 src（新模块会被带上）', Array.isArray(pkg.files) && pkg.files.includes('src'))
+  check('package.json 发布不带 vendor 二进制（ffmpeg 自动下载）', !pkg.files.some((f) => /vendor/.test(f)))
+}
+
 for (const t of timers) { try { clearInterval(t); clearTimeout(t) } catch {} }
 for (const d of disposers.reverse()) { try { d() } catch {} }
 try { fs.rmSync(tmpHome, { recursive: true, force: true }) } catch {}
