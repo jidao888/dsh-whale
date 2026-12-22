@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.27.4] — 2026-12-22（中午）
+
+**「设置页打不开」的真凶，是我自己 0.27.0 引入的**：
+
+- 自主升级 `selfCheckUpgrade` 里，同一条升级单（如 `autonomy-runs`）先 resolved 再重新 open 时，用 `delete u.items[i]` 从数组移走旧的 resolved 项——**delete 数组元素只留空洞，JSON 持久化后是 `null`**。之后 `u.items.find((x) => x.id === req.id ...)` 对 `null` 读 `.id` 直接 TypeError，被维护节拍整体 try/catch 吞掉；`/state` 的 `upgradeView()` → `pendingUpgrades()` 也同样抛错 → **整个设置页收不到 state，整页空白**。今天上午 11:27 重启后真的踩到了（state 里 `items[2] === null`）。
+- 修：open 时改用 `splice`；`norm()` 和 index.js 加载时都过滤掉 `!x || typeof x !== 'object'` 的洞（旧数据自愈）；selfCheckUpgrade 开头也过一遍。
+- 回归：`upgrade-selftest` +4 条（已解决→再打开不留空洞、同 id 唯一、pendingUpgrades 不炸、旧数据带 null 空洞能自愈）→ 54 项；全套 34 套通过。
 ## [0.27.3] — 2026-12-22（上午）
 
 用户：「你妈的设置页是摆设吗？」——查了：不是完全摆设，但**确实漏了 25 个设置项没入口**（memory.brain 的 5 个参数、memory.layers 2 个、growth.maxShift、projects 3 个、contact 6 个、agency.bedMinutes/wakeMinutes、upgrade.checkEveryHours、eighteen 4 个开关、chat.autoReply/replyTimeoutSeconds）。之前是每个页面手写控件，漏一个没人知道。
