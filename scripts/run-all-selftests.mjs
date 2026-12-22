@@ -41,6 +41,7 @@ const order = [
   'agency-selftest.mjs',
   'research-selftest.mjs',
   'upgrade-selftest.mjs',
+  'state-route-selftest.mjs',
   'inner-selftest.mjs',
   'human-selftest.mjs',
   'qqchat-selftest.mjs',
