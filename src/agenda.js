@@ -166,6 +166,8 @@ export function agendaView(agenda) {
   return (agenda.items ?? []).map((a) => ({
     id: a.id, title: a.title, why: a.why, status: a.status, openedAt: a.openedAt, lastStepAt: a.lastStepAt,
     result: a.result || '', stuck: Number(a.stuck) || 0,
+    // 为什么放下的要能让设置页显示出来：之前 view 只带了 status，closeWhy 在来源里却到不了界面。
+    closeWhy: a.closeWhy || '', closedAt: Number(a.closedAt) || 0,
     steps: (a.steps ?? []).map((s) => ({ at: s.at, kind: s.kind, text: s.text })),
   }))
 }

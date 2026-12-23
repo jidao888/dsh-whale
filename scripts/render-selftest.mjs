@@ -347,6 +347,17 @@ try {
   check('失败账本用中文标签而不是只显示英文 reason', coolFlat.includes('模型额度用完了（今天的免费额度） — 北京时间 2026-12-24 00:00 恢复'))
   delete fakeState.autonomy
 
+  // 线索为什么被放一放要看得见（真机那条食欲素线索走了 9 步没结果，状态只剩个「先放了」）
+  fakeState.autonomy = { agency: { agenda: [{ id: 'ag1', title: '弄明白：睡眠剥夺后食欲素神经元激活…', why: '自己冒出来的好奇心', status: 'archived', stuck: 1, closeWhy: '走了 9 步还没结果，先放一放', steps: [{ at: Date.now() - 90000, kind: 'stuck', text: '搜回来的东西不对题' }] }] } }
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  const parkFlat = JSON.stringify(expand(Page()))
+  check('自主页的线索显示放下的原因', parkFlat.includes('放下了：走了 9 步还没结果，先放一放'))
+  check('线索的步骤也显示出来', parkFlat.includes('stuck: 搜回来的东西不对题'))
+  delete fakeState.autonomy.agency
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  check('没有放下原因时不显示「放下了：」空行', !JSON.stringify(expand(Page())).includes('放下了：'))
+  delete fakeState.autonomy
+
   // 「关于本插件」卡片：版本 + 最近更新 + 仓库链接
   fakeState.pluginInfo = { version: '9.9.9', repo: 'https://github.com/jidao888/dsh-whale', releases: [{ title: '[9.9.9] — 测试版', points: ['示例更新要点'] }] }
   hooks.cursor = 0

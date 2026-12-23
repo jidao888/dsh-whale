@@ -187,6 +187,7 @@ window.__ModuleLoader__.load({
       agencyTitle: '自主的小日子（她在做什么 · 说话验真 · 兜底）',
       agendaTitle: '她手边在想的线索',
       agendaEmpty: '现在没有开着的线索',
+      agendaWhyClosed: '放下了：',
       notebookTitle: '自己想过的事',
       researchTitle: '最近自己查的',
       voiceTitle: '最近想说的话（验真结果）',
@@ -452,6 +453,7 @@ window.__ModuleLoader__.load({
       agencyTitle: 'Her own days (what she is doing · truth check · safety net)',
       agendaTitle: 'Threads she is thinking about',
       agendaEmpty: 'No open thread right now',
+      agendaWhyClosed: 'Put down: ',
       notebookTitle: 'Things she thought about herself',
       researchTitle: 'Last looked up herself',
       voiceTitle: 'Last things she wanted to say (truth-checked)',
@@ -1441,6 +1443,7 @@ window.__ModuleLoader__.load({
                   ? h('div', { style: line }, t('agendaEmpty'))
                   : agenda.map((a) => h('div', { key: a.id, style: { ...C.item, marginTop: 4 } },
                     `${a.title}  ·  ${t('status' + a.status.charAt(0).toUpperCase() + a.status.slice(1)) || a.status}${a.why ? '  ·  ' + a.why : ''}`,
+                    a.closeWhy ? h('div', { style: line }, `${t('agendaWhyClosed')}${String(a.closeWhy).slice(0, 120)}`) : null,
                     ...(a.steps || []).slice(-2).map((st, i) => h('div', { key: i, style: line }, `  ${st.kind}: ${String(st.text).slice(0, 140)}`)),
                   )),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('notebookTitle')),

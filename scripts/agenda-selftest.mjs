@@ -105,6 +105,13 @@ console.log('=== 4. 给提示词 / 设置页看 ===')
   check('没有线索就不说', renderAgenda(createAgenda()) === '')
   const v = agendaView(a)
   check('视图有状态/步骤', v[0].status === 'open' && v[0].steps.length === 1 && typeof v[0].lastStepAt === 'number')
+  // 设置页只读 agendaView：放下的原因不带出去，界面上就只剩一个「先放了」。
+  const p = createAgenda()
+  const q = openAgenda(p, { title: '放下的那条' }, T0)
+  markStuck(p, q.id, '没进展', T0 + 1); parkAgenda(p, q.id, '走了 9 步还没结果，先放一放', T0 + 2)
+  const pv = agendaView(p)[0]
+  check('视图带 closeWhy / closedAt（界面能说清为什么放下）', pv.status === 'archived' && pv.closeWhy === '走了 9 步还没结果，先放一放' && pv.closedAt === T0 + 2, JSON.stringify(pv).slice(0, 200))
+  check('开着的线索 closeWhy 是空串不是 undefined', v[0].closeWhy === '')
 }
 
 console.log('')
