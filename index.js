@@ -1600,12 +1600,14 @@ export function apply(ctx, pluginConfig) {
   }
 
   /**
-   * 真去拉一次上游新版本（gate: settings.upgrade.pull 为 true 才允许网络+合并）。
-   * 拉完跑全套自测，失败自动回退；结果写进 state.upgrades.upstream / lastPull。
+   * 真去拉一次上游新版本。拉完跑全套自测，失败自动回退；结果写进 state.upgrades.upstream / lastPull。
+   *
+   * `manual: true` 是用户自己在设置页点了「升级到新版本」。那个开关叫「自动拉上游新版本」，
+   * 关掉它只是别在后台自己动手；用户亲手点了就该升（以前把它也挡了，点了没反应还让人以为坏了）。
    */
-  const runUpgradePull = async () => {
+  const runUpgradePull = async ({ manual = false } = {}) => {
     const u = stateStore.value.upgrades ?? createUpgrades()
-    if (settings().upgrade?.pull !== true) return { ok: true, skipped: 'pull-disabled', note: '自动拉取未开（设置 → 自主 → 自动拉取新版本）' }
+    if (!manual && settings().upgrade?.pull !== true) return { ok: true, skipped: 'pull-disabled', note: '自动拉取未开（设置 → 自主 → 自动拉取新版本）' }
     const git = resolveGit()
     const nodeExe = process.execPath
     /**
@@ -3287,9 +3289,9 @@ export function apply(ctx, pluginConfig) {
       return
     }
 
-    // 真去拉上游新版本（拉完跑自测，失败回退）
+    // 真去拉上游新版本（拉完跑自测，失败回退）。这是用户亲手点的按钮 → manual：自动拉取开关关着也让升。
     if (method === 'POST' && route === '/upgrades/pull') {
-      const r = await runUpgradePull()
+      const r = await runUpgradePull({ manual: true })
       sendJson(res, 200, { ok: !r.error || r.upgraded === true, pull: r, ...upgradeView() })
       return
     }

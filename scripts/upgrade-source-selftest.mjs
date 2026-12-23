@@ -120,6 +120,27 @@ try {
 } catch (error) { check('版本号模式检查', false, String(error && error.stack || error)) }
 
 console.log('')
+console.log('=== 关掉「自动拉上游新版本」：用户手动点「升级到新版本」照样升（只停后台自动） ===')
+try {
+  await call('POST', '/dsh-whale/settings', { upgrade: { pull: false } })
+  remoteVersion = '9.9.9'
+  fetchCalls = []
+  const res = await call('POST', '/dsh-whale/upgrades/pull', {})
+  const up = res.json?.upstream || {}
+  check('pull=false 时手动点升级不被跳过（没有 skipped=pull-disabled）', res.json?.pull?.skipped !== 'pull-disabled', JSON.stringify(res.json?.pull || {}).slice(0, 160))
+  check('pull=false 时手动点升级真的去查了上游（behind=true）', up.behind === true && up.remote === '9.9.9', JSON.stringify(up).slice(0, 120))
+  check('手动升级区里不出现「自动拉取未开」的提示', !String(res.json?.pull?.note || '').includes('自动拉取未开'), String(res.json?.pull?.note || ''))
+} catch (error) { check('pull=false 手动升级', false, String(error)) }
+try { await call('POST', '/dsh-whale/settings', { upgrade: { pull: true } }) } catch {}
+{
+  // 后台自动那条路仍要受开关限制：定时器调用 runUpgradePull() 不带 manual；只有 /upgrades/pull 带 manual: true
+  const src = fs.readFileSync(path.join(pluginCopy, 'index.js'), 'utf8')
+  check('定时自动检查仍是不带 manual 的 runUpgradePull()', src.includes('await runUpgradePull()') && !src.includes('runUpgradePull({ manual: true }) } else'))
+  check('只有用户手点的 /upgrades/pull 传 manual: true', /route === '\/upgrades\/pull'\) \{[\s\S]{0,200}runUpgradePull\(\{ manual: true \}\)/.test(src))
+  check('manual 时不看 pull 开关：if (!manual && settings().upgrade?.pull !== true)', src.includes('if (!manual && settings().upgrade?.pull !== true)'))
+}
+
+console.log('')
 console.log('=== 远端已是最新 → behind=false ===')
 remoteVersion = pkg.version
 fetchCalls = []
