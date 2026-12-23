@@ -538,6 +538,15 @@ export function apply(ctx, pluginConfig) {
    */
   const chatSessions = new Map()
 
+  /** 适配器有没有这个能力：QQ（OneBot）只实现了文字/群发/主动找主人，语音、表情、通话、回复都没有。
+   *  没有就如实说未适配，别让 `adapter.xxx is not a function` 的 TypeError 冒到界面上。 */
+  const adapterHas = (adapter, method) => !!adapter && typeof adapter[method] === 'function'
+  const adapterUnsupported = (adapter, method, what) => ({
+    ok: false,
+    unsupported: true,
+    error: `该平台适配器（${String(adapter?.label ?? adapter?.platform ?? '当前平台')}）没有实现 ${method}：${what}`,
+  })
+
   const getChatSession = async (platformKey) => {
     if (!settings().chat.enabled) throw new Error('聊天模块未启用，请先在设置里打开')
     const key = String(platformKey ?? settings().chat.defaultPlatform ?? 'qq')
@@ -2897,6 +2906,7 @@ export function apply(ctx, pluginConfig) {
       }
       if (action === 'reply') {
         const sent = String(args?.text ?? '')
+        if (!adapterHas(adapter, 'replyLast')) return adapterUnsupported(adapter, 'replyLast', '回复最后一条')
         const result = await adapter.replyLast(sent)
         if (result.ok) influence({ source: 'chat', action: 'reply', detail: sent })
         return result
@@ -2905,20 +2915,23 @@ export function apply(ctx, pluginConfig) {
         if (settings().chat.allowVoice !== true) {
           return { ok: false, error: '发语音未开启：请先在设置里打开 chat.allowVoice' }
         }
+        if (!adapterHas(adapter, 'sendVoice')) return adapterUnsupported(adapter, 'sendVoice', '发语音')
         return adapter.sendVoice({ recordSeconds: Number(args?.seconds) || 2 })
       }
       if (action === 'sticker') {
         if (settings().chat.allowSticker !== true) {
           return { ok: false, error: '发表情未开启：请先在设置里打开 chat.allowSticker' }
         }
+        if (!adapterHas(adapter, 'sendSticker')) return adapterUnsupported(adapter, 'sendSticker', '发表情')
         return adapter.sendSticker(String(args?.name ?? ''))
       }
       if (action === 'call') {
         // 设置页「允许打电话」那一项以前只是个开关，没任何地方读它 —— 现在接上：
-        // 没开 → 直接拒；开了但适配器没这本事（如 QQ OneBot）→ 适配器自己的如实报错。
+        // 没开 → 直接拒；开了但适配器没这本事（如 QQ OneBot）→ 如实说未适配。
         if (settings().chat.allowCall !== true) {
           return { ok: false, error: '打电话未开启：请先在设置里打开 chat.allowCall' }
         }
+        if (!adapterHas(adapter, 'startVoiceCall')) return adapterUnsupported(adapter, 'startVoiceCall', '打电话')
         return adapter.startVoiceCall()
       }
       if (action === 'seek') {
@@ -3740,21 +3753,27 @@ export function apply(ctx, pluginConfig) {
           return
         }
         if (action === 'send') { sendJson(res, 200, await adapter.sendText(String(body?.text ?? ''))); return }
-        if (action === 'reply') { sendJson(res, 200, await adapter.replyLast(String(body?.text ?? ''))); return }
+        if (action === 'reply') {
+          if (!adapterHas(adapter, 'replyLast')) { sendJson(res, 200, adapterUnsupported(adapter, 'replyLast', '回复最后一条')); return }
+          sendJson(res, 200, await adapter.replyLast(String(body?.text ?? '')))
+          return
+        }
         if (action === 'voice') {
           if (settings().chat.allowVoice !== true) {
             sendJson(res, 200, { ok: false, error: '发语音未开启（chat.allowVoice）' })
             return
           }
+          if (!adapterHas(adapter, 'sendVoice')) { sendJson(res, 200, adapterUnsupported(adapter, 'sendVoice', '发语音')); return }
           sendJson(res, 200, await adapter.sendVoice({ recordSeconds: Number(body?.seconds) || 2 }))
           return
         }
         if (action === 'call') {
-          // 设置页「允许打电话」open 没开就直接拦；开了也按适配器真实能力回话（QQ OneBot 没有通话能力，会如实说未适配）。
+          // 设置页「允许打电话」没开就直接拦；开了也按适配器真实能力回话（QQ OneBot 没有通话能力，会如实说未适配）。
           if (settings().chat.allowCall !== true) {
             sendJson(res, 200, { ok: false, error: '打电话未开启（chat.allowCall）' })
             return
           }
+          if (!adapterHas(adapter, 'startVoiceCall')) { sendJson(res, 200, adapterUnsupported(adapter, 'startVoiceCall', '打电话')); return }
           sendJson(res, 200, await adapter.startVoiceCall())
           return
         }
@@ -3763,6 +3782,7 @@ export function apply(ctx, pluginConfig) {
             sendJson(res, 200, { ok: false, error: '发表情未开启（chat.allowSticker）' })
             return
           }
+          if (!adapterHas(adapter, 'sendSticker')) { sendJson(res, 200, adapterUnsupported(adapter, 'sendSticker', '发表情')); return }
           sendJson(res, 200, await adapter.sendSticker(String(body?.name ?? '')))
           return
         }

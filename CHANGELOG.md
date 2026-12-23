@@ -11,6 +11,10 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.32] — 2026-12-24
+
+- QQ（OneBot）是唯一聊天平台，它只有 sendText / sendGroupText / seekOwner / readMessages，没有 replyLast / sendVoice / sendSticker / startVoiceCall。设置页的「发语音」「发表情」「打电话」「回复最后一条」按钮不管平台有没有这能力都会调——打开开关再点，就得到一句 `adapter.replyLast is not a function`。现在四处调用（工具 whale_chat + HTTP /chat/* 各两处）都先看 `typeof adapter.xxx === 'function'`，没有就回 `{ ok:false, unsupported:true, error:'该平台适配器（QQ（OneBot））没有实现 sendVoice：发语音' }`，不再把 TypeError 当错误信息丢给用户。正常发文字不受影响。新增 `scripts/chat-unsupported-e2e-selftest.mjs`（走真 HTTP 与工具 execute 各测一遍，19 项），全套 50 套。
+
 ## [0.37.31] — 2026-12-24
 
 - README 里「运行环境」还写着「收发 QQ 用 Chrome 或 Edge」、服务器一节写着「短视频和 QQ 需要浏览器和协议端」——QQ 早改成走 OneBot 协议端了、不走浏览器。现在写清：短视频用本机 Chrome/Edge；QQ 要本机装一个 OneBot 11 协议端（NapCat / LLOneBot / Lagrange），在「聊天」里填 HTTP 地址和主人 QQ 号。只改这两句，没动别的。

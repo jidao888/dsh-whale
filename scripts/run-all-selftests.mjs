@@ -54,6 +54,7 @@ const order = [
   'qq-claim-guard-e2e-selftest.mjs',
   'speak-repeat-e2e-selftest.mjs',
   'speak-stash-e2e-selftest.mjs',
+  'chat-unsupported-e2e-selftest.mjs',
   'work-history-catchup-e2e-selftest.mjs',
   'browse-report-e2e-selftest.mjs',
   'inner-selftest.mjs',
