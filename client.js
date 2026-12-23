@@ -1917,6 +1917,10 @@ window.__ModuleLoader__.load({
               ? h('div', { style: { ...C.label, marginTop: 10 } },
                   `${t('qqBrowse')}：` + qqBrowse.slice(-3).map((task) => `${task.platform || ''} ${taskLabel(task.status)}`).join(' · '))
               : null,
+            qqBrowse.some((task) => (task.status === 'done' || task.status === 'failed' || task.status === 'empty') && task.reported !== true && (task.reportError || Number(task.reportTries) > 0))
+              ? h('div', { style: { fontSize: 11, color: THEME.warn, marginTop: 2 } },
+                  `${t('qqReportPending')}（${qqBrowse.filter((task) => (task.status === 'done' || task.status === 'failed' || task.status === 'empty') && task.reported !== true && (task.reportError || Number(task.reportTries) > 0)).length}）`)
+              : null,
           )
           body = h(Card, {},
             qqLoginCard,

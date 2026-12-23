@@ -289,6 +289,13 @@ try {
     hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
     const qPending = JSON.stringify(expand(Page()))
     check('回报没发出去时显示「回报没发出去，会再试」和原因', qPending.includes('回报没发出去，会再试') && qPending.includes('OneBot HTTP 500'))
+    // 短视频那种「去翻」的回报发不出去时，也要说会再试——不是只在「去办」的任务里提示
+    fakeState.chat.qq.workTasks = []
+    fakeState.chat.qq.browseTasks = [{ id: 'bt9', platform: 'douyin', status: 'failed', reported: false, reportError: 'OneBot HTTP 500', reportTries: 1, error: '短视频模块没开（设置 → 短视频）' }]
+    hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
+    const qBrowsePending = JSON.stringify(expand(Page()))
+    check('短视频回报没发出去也显示「会再试」', qBrowsePending.includes('回报没发出去，会再试') && qBrowsePending.includes('douyin'))
+    fakeState.chat.qq.browseTasks = [{ platform: 'douyin', status: 'done' }]
     fakeState.chat.qq.workTasks = [
       { id: 'wt1', at: Date.now() - 3600000, text: '我这就拿「长期记忆别只剩摘要」这条开刀，做完了回来给你看结果', status: 'done', report: '翻完了那些一行行的备忘，挑出 3 条能还原当时样子的补进去了。', error: '', reported: true },
       { id: 'wt2', at: Date.now() - 600000, text: '我这就去把 README 的页签数改对', status: 'failed', report: '', error: '这会儿没有活着的会话能干活', reported: true },

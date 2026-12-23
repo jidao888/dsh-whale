@@ -89,7 +89,7 @@ console.log('=== 4. index.js 接线：承诺 → 真去翻 → 拿真标题回�
   check('queueBrowseFromReply 存任务并真去跑 runBrowseTask', idx.includes('const queueBrowseFromReply = (reply) =>') && idx.includes('runBrowseTask(task)'))
   check('runBrowseTask 用真会话 getSvSession + session.scroll', /const session = await getSvSession\(platform\)/.test(idx) && /session\.scroll\(/.test(idx))
   check('读到的标题进了 task.seen', idx.includes('task.seen = seen'))
-  check('回话只用真正读到的标题（seen.slice）', /seen\.slice\(0, 6\)/.test(idx))
+  check('回话只用真正读到的标题（got=传进来的 seen / task.seen，再 slice 6 条）', /const got = Array\.isArray\(seen\)/.test(idx) && /got\.slice\(0, 6\)/.test(idx))
   check('没读到不装：说「没翻着就是没翻着」', idx.includes('没翻着就是没翻着'))
   check('没登录/没标题 → status 是 empty 不是 done', idx.includes("seen.length > 0 ? 'done' : 'empty'"))
   check('失败 → status failed 并记 error', idx.includes("task.status = 'failed'"))
@@ -113,7 +113,7 @@ console.log('=== 5. 20:18 那句「我现在是真去，翻完回来告诉你具
   check('单独这句「我现在是真去…」不算「声称已经做过」', claimsPastAction(onlyNow) === false)
   check('index 有 catchUpBrowsePromise', idx.includes('const catchUpBrowsePromise = () =>'))
   check('只认最近 2 小时内的最后一句 assistant', idx.includes('2 * 60 * 60 * 1000') && idx.includes("msgs[i].role === 'assistant'"))
-  check('重载后 20 秒补做一次', idx.includes('catchUpBrowsePromise() } catch {}; try { backfillBrowseNotes() } catch {}; try { catchUpWorkTasks() } catch {} }, 20000)'))
+  check('重载后 20 秒补做一次', idx.includes('catchUpBrowsePromise() } catch {}; try { backfillBrowseNotes() } catch {}; try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 20000)'))
   check('任务 id 用消息时间戳，重复启动不排两次', idx.includes("'bt-h' + at") && idx.includes('t.id === id || t.at === at'))
   {
     const seg = idx.slice(idx.indexOf('const catchUpBrowsePromise'), idx.indexOf('const answerQq = async (item)'))
@@ -159,7 +159,7 @@ console.log('=== 8. 老版本翻过但没记的那次，启动后补记 ===')
   check('只看 done 且真读到标题的任务', idx.includes("t.status === 'done' && Array.isArray(t.seen) && t.seen.filter(Boolean).length > 0"))
   check('已经有了就不重复记（noted 标记）', idx.includes('task.noted === true') && idx.includes('task.noted = true'))
   check('补记写 notebook(saw) / memory(whale:saw) / mindTree(note)', /backfillBrowseNotes[\s\S]{0,2500}kind: 'saw'/.test(idx) && /backfillBrowseNotes[\s\S]{0,2500}whale:saw/.test(idx) && /backfillBrowseNotes[\s\S]{0,2500}source: 'saw'/.test(idx))
-  check('启动 20 秒后同时做补承诺和补记', idx.includes('catchUpBrowsePromise() } catch {}; try { backfillBrowseNotes() } catch {}; try { catchUpWorkTasks() } catch {} }, 20000)'))
+  check('启动 20 秒后同时做补承诺和补记', idx.includes('catchUpBrowsePromise() } catch {}; try { backfillBrowseNotes() } catch {}; try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 20000)'))
 }
 
 console.log('')

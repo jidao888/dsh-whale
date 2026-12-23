@@ -641,34 +641,97 @@ export function apply(ctx, pluginConfig) {
     return task
   }
 
-  /** 干完回来跟主人讲真话：只讲刚读到的标题；没读到就说没读到。 */
-  const reportBrowse = async (task, seen, why) => {
+  /** 正在发回报的浏览任务（同一任务同时只发一条，别发重）。 */
+  const reportingBrowse = new Set()
+
+  /** 浏览任务的回报没发出去：排一次重试（15s 起翻倍，封顶 15 分钟，和看护里的上限一致）。 */
+  const scheduleBrowseRetry = (task) => {
     try {
-      if (settings().chat?.enabled !== true) return
+      const tries = Number(task.reportTries) || 0
+      if (tries >= 8) return
+      const gap = Math.min(15 * 60 * 1000, 15 * 1000 * 2 ** tries)
+      task.reportTries = tries + 1
+      task.lastReportTryAt = Date.now()
+      stateStore.schedule()
+      const t = setTimeout(() => { try { reportBrowse(task).catch(() => {}) } catch {} }, gap + 250)
+      if (t && typeof t.unref === 'function') t.unref()
+    } catch {}
+  }
+
+  /**
+   * 干完回来跟主人讲真话：只讲刚读到的标题；没读到就说没读到。
+   * 不传 seen/why 时从 task 自己取（重发时用）。发送失败不能覆盖 task.error（那是没翻成的原因），
+   * 另记 reportError / reported=false，由 catchUpBrowseReports 隔一会儿再试。
+   * @returns {Promise<boolean>} 是否已发出
+   */
+  const reportBrowse = async (task, seen, why) => {
+    if (!task || reportingBrowse.has(task.id)) return false
+    if (task.reported === true) return true
+    reportingBrowse.add(task.id)
+    try {
+      if (settings().chat?.enabled !== true) return false
       const owner = String(settings().chat?.onebot?.ownerId || stateStore.value.contact?.lastUserId || '').trim()
-      if (!owner) return
+      if (!owner) return false
       const names = { douyin: '抖音', toutiao: '头条', bilibili: 'B站' }
       const pname = names[task.platform] || task.platform || '短视频'
+      const got = Array.isArray(seen) ? seen.filter(Boolean) : (Array.isArray(task.seen) ? task.seen.filter(Boolean) : [])
+      const reason = why !== undefined && why !== null ? String(why) : String(task.error || '')
       let text
-      if (seen && seen.length > 0) {
-        const titles = seen.slice(0, 6).map((t) => '《' + String(t).replace(/\s+/g, ' ').slice(0, 60) + '》').join('  ')
-        text = '翻完了，' + pname + '这' + seen.length + '条：' + titles + '。' + (seen.length ? '就是这些，别的没看出啥名堂。' : '')
+      if (got.length > 0) {
+        const titles = got.slice(0, 6).map((t) => '《' + String(t).replace(/\s+/g, ' ').slice(0, 60) + '》').join('  ')
+        text = '翻完了，' + pname + '这' + got.length + '条：' + titles + '。' + (got.length ? '就是这些，别的没看出啥名堂。' : '')
       } else {
-        text = '本来要去' + pname + '翻，没翻成：' + String(why || '一条标题都没读到') + '。没翻着就是没翻着，不糊弄你。'
+        text = '本来要去' + pname + '翻，没翻成：' + (reason || '一条标题都没读到') + '。没翻着就是没翻着，不糊弄你。'
       }
       text = text.slice(0, 500)
       const opened = await getChatSession('qq')
       const sent = await opened.adapter.sendText(text, owner)
       if (sent?.ok) {
+        task.reported = true
+        task.reportError = ''
         pushQqHistory(qqHistory, 'assistant', text, Date.now())
         setQqStatus({ ok: true, error: '', last: text.slice(0, 80), browseAt: Date.now() })
         try { memory.add({ sessionId: 'qq-' + owner, seq: Date.now(), time: Date.now(), role: 'assistant', text }) } catch {}
         stateStore.schedule()
-      } else {
-        task.error = String(sent?.error || '回话没发出去')
-        stateStore.schedule()
+        return true
       }
-    } catch (error) { task.error = String(error?.message || error).slice(0, 160); stateStore.schedule() }
+      task.reported = false
+      task.reportError = String(sent?.error || '回话没发出去').slice(0, 160)
+      stateStore.schedule()
+      scheduleBrowseRetry(task)
+      return false
+    } catch (error) {
+      task.reported = false
+      task.reportError = String(error?.message || error || '回话没发出去').slice(0, 160)
+      stateStore.schedule()
+      scheduleBrowseRetry(task)
+      return false
+    } finally {
+      reportingBrowse.delete(task.id)
+    }
+  }
+
+  /** 翻完了但回报没发出去（当时 QQ 没连上/协议端没开）：退避重发，最多 8 次、封顶 15 分钟一次。 */
+  const catchUpBrowseReports = () => {
+    try {
+      const tasks = stateStore.value.browseTasks ?? []
+      let touched = false
+      for (const t of tasks) {
+        if (!t || t.reported === true) continue
+        const finished = t.status === 'done' || t.status === 'failed' || t.status === 'empty'
+        if (!finished) continue
+        // 只补发「发过但没发成」的：有 reportError（发送失败）或 reportTries>0（排过重试）。从没试过发的老数据别翻旧账。
+        if (!t.reportError && !(Number(t.reportTries) > 0)) continue
+        const tries = Number(t.reportTries) || 0
+        if (tries >= 8) continue
+        const last = Number(t.lastReportTryAt) || 0
+        const gap = Math.min(15 * 60 * 1000, 15 * 1000 * 2 ** Math.max(0, tries - 1))
+        if (last && Date.now() - last < gap) continue
+        touched = true
+        Promise.resolve().then(() => reportBrowse(t)).catch(() => {})
+      }
+      if (touched) stateStore.schedule()
+    } catch (error) { log('whale: 补发浏览回报失败（' + String(error && error.message) + '）') }
   }
 
   const queueBrowseFromReply = (reply) => {
@@ -1102,13 +1165,13 @@ export function apply(ctx, pluginConfig) {
 
   // 重载后 20 秒补一次：把「说了要去翻但还没做」的承诺接上（那次她说完就重载了，任务丢了）
   {
-    const t = setTimeout(() => { try { catchUpBrowsePromise() } catch {}; try { backfillBrowseNotes() } catch {}; try { catchUpWorkTasks() } catch {} }, 20000)
+    const t = setTimeout(() => { try { catchUpBrowsePromise() } catch {}; try { backfillBrowseNotes() } catch {}; try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 20000)
     if (typeof t.unref === 'function') t.unref()
     ctx.effect(() => () => clearTimeout(t), 'whale: catch-up browse promise')
   }
   // 每 5 分钟看一眼有没有卡住的「这就去办」
   {
-    const w = setInterval(() => { try { catchUpWorkTasks() } catch {} }, 5 * 60 * 1000)
+    const w = setInterval(() => { try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 5 * 60 * 1000)
     if (typeof w.unref === 'function') w.unref()
     ctx.effect(() => () => clearInterval(w), 'whale: work promise timer')
   }

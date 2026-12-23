@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 「QQ 里答应的不是翻视频的活儿，也得真去办再回来汇报」自测。
  *
  * 背景（2026-12-22 23:44 的真 QQ 聊天记录）：
@@ -118,7 +118,7 @@ console.log('=== 6. index.js 接线（静态检查） ===')
   check('任务转 done/failed 后 reported 是 false（reportWork 发成功才置 true），所以重发看护只看 reported !== true', idx.includes('task.reported = true') && idx.includes('if (finished && t.reported !== true') && idx.includes('task.reportTries = tries + 1') && idx.includes('if (tries >= 8) continue'))
   check('重发次数只在 scheduleWorkRetry 里加一，看护自己不重复计数', /const catchUpWorkTasks = \(\) => \{[\s\S]{0,1800}?reportTries = tries \+ 1/.test(idx) === false)
   check('/state 的 qq 里带 workTasks', idx.includes('workTasks: (stateStore.value.workTasks ?? []).slice(-6)'))
-  check('启动 20 秒的补办把它也带上', idx.includes('try { catchUpWorkTasks() } catch {} }, 20000)'))
+  check('启动 20 秒的补办把它也带上', idx.includes('try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 20000)'))
 }
 
 void visibleAssistantText
