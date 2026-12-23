@@ -358,6 +358,19 @@ try {
   check('没有放下原因时不显示「放下了：」空行', !JSON.stringify(expand(Page())).includes('放下了：'))
   delete fakeState.autonomy
 
+  // 最近自己查的：搜到四条睡眠科普、跟问题对不上，不能只写「4 条结果」让人以为查着了
+  fakeState.autonomy = { agency: { research: { query: '睡眠剥夺后食欲素神经元激活和进食量增加的动物实验', ok: true, results: [{ title: '睡眠（医学名词）_百度百科', snippet: '睡眠是生命的需要' }], relevant: false } } }
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  const offFlat = JSON.stringify(expand(Page()))
+  check('搜索结果对不上问题时显示「搜到 1 条，但都对不上问题」', offFlat.includes('搜到 1 条，但都对不上问题（没查到正题）'))
+  fakeState.autonomy.agency.research.relevant = true
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  check('对得上问题照常显示「1 条结果」', JSON.stringify(expand(Page())).includes('1 条结果'))
+  delete fakeState.autonomy.agency.research.relevant
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  check('旧 state 没有 relevant 字段：照常显示条数（不误报对不上）', JSON.stringify(expand(Page())).includes('1 条结果') && !JSON.stringify(expand(Page())).includes('都对不上问题'))
+  delete fakeState.autonomy
+
   // 「关于本插件」卡片：版本 + 最近更新 + 仓库链接
   fakeState.pluginInfo = { version: '9.9.9', repo: 'https://github.com/jidao888/dsh-whale', releases: [{ title: '[9.9.9] — 测试版', points: ['示例更新要点'] }] }
   hooks.cursor = 0

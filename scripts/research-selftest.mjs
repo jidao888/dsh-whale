@@ -161,6 +161,7 @@ console.log('=== 6. index.js 接线 ===')
   check('查到的写进 state.research', /stateStore\.value\.research = research/.test(src))
   check('查询结果给「自己想」的提示词', /buildResearchPrompt\(intent/.test(src))
   check('查不到也记下来（不编）', /没想出具体要查什么/.test(src))
+  check('state.research 带 relevant（搜到网页 ≠ 对题）', /relevant: !!res\.ok && researchMatches\(query, res\.results \?\? \[\]\)/.test(src))
   check('state.research 记下用了哪个引擎/试过哪些', /engine: res\.engine/.test(src) && /tried: res\.tried/.test(src))
   check('/state 暴露 research', /research: stateStore\.value\.research \?\? null/.test(src))
 }

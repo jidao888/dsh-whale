@@ -1450,7 +1450,7 @@ window.__ModuleLoader__.load({
                 notes.length === 0 ? h('div', { style: line }, t('none')) : notes.map((n, i) => h('div', { key: i, style: line }, String(n.text).slice(0, 180))),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('researchTitle')),
                 ag.research
-                  ? h('div', { style: line }, `${ag.research.query || '—'}  ·  ${ag.research.ok ? (ag.research.results || []).length + ' 条结果' : '没查到：' + (ag.research.error || '')}`)
+                  ? h('div', { style: line }, `${ag.research.query || '—'}  ·  ${!ag.research.ok ? '没查到：' + (ag.research.error || '') : ag.research.relevant === false ? `搜到 ${(ag.research.results || []).length} 条，但都对不上问题（没查到正题）` : (ag.research.results || []).length + ' 条结果'}`)
                   : h('div', { style: line }, t('none')),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('voiceTitle')),
                 audit.length === 0 ? h('div', { style: line }, t('none')) : audit.map((a, i) => h('div', { key: i, style: line }, `${a.ok ? '✓ ' + t('voicePass') : '✗ ' + t('voiceBlock')}  ${a.evidence || a.why || a.reason || ''}\n   ${String(a.text || '').slice(0, 140)}`)),
