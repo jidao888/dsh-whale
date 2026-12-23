@@ -96,6 +96,29 @@ console.log('=== 3. 真的会睡、会醒（不是数字一直 10）===')
     const full = careTick(nap, at(3, 50, 21), { tick: tickLife, sleep: goSleep, wake: wakeUp })
     check('睡够 8 小时才自然醒', full.asleep === false && full.careEvents.includes('woke-full'))
   }
+  // 回归（真机 2026-12-24 02:54）：睡满 8 小时自然醒（02:54），下一拍 02:57 又被「还没到 7:00、仍在就寝时段」按回去睡了。
+  // 醒的是今天这一觉 → 到下一个起床点（7:00）前不该再被「到点该睡」按回被窝。
+  {
+    let slept = { ...createLifeState(at(18, 48)), asleep: true, sleepSince: at(18, 48), sleepiness: 1.6, hunger: 7, lastAt: at(18, 48) }
+    const woke = careTick(slept, at(2, 54, 21), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+    check('回归：02:54 睡满 8h 自然醒', woke.asleep === false && woke.careEvents.includes('woke-full'), JSON.stringify(woke.careEvents))
+    const after = careTick(woke, at(2, 57, 21), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+    check('回归：醒来下一拍（02:57）不会又被按回被窝', after.asleep === false && !after.careEvents.includes('slept'), JSON.stringify({ asleep: after.asleep, ev: after.careEvents }))
+    const later = careTick(after, at(3, 30, 21), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+    check('回归：03:30 仍醒着（不会隔两拍又睡）', later.asleep === false, JSON.stringify(later.careEvents))
+    const morning = careTick(later, at(7, 30, 21), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+    check('回归：到 07:30 一直醒着', morning.asleep === false)
+    const nextNight = careTick(morning, at(23, 10, 21), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+    check('回归：当晚 23:10 照常再睡（没把「今晚不睡」带到第二天）', nextNight.asleep === true && nextNight.careEvents.includes('slept'), JSON.stringify(nextNight.careEvents))
+    // 到点醒（睡过夜、07:30 醒）：醒来后也正常，不往回睡
+    const timed = careTick({ ...createLifeState(at(22, 30, 21)), asleep: true, sleepiness: 3, hunger: 4, sleepSince: at(22, 30, 21) }, at(7, 30, 22), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+    check('到点醒（07:30）也是醒着', timed.asleep === false && timed.wokeAt === at(7, 30, 22), JSON.stringify(timed.careEvents))
+    const timedAfter = careTick(timed, at(7, 40, 22), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+    check('到点醒后 07:40 仍醒着', timedAfter.asleep === false, JSON.stringify(timedAfter.careEvents))
+    // 白天困到 9.5 仍然会睡（这条不能因为上面的修复被挡掉）
+    const dozy = careTick({ ...timedAfter, sleepiness: 9.6 }, at(10, 1, 22), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+    check('白天困到 9.5 仍然会睡', dozy.asleep === true && dozy.careEvents.includes('slept'), JSON.stringify(dozy.careEvents))
+  }
   // 困到 9.5 也会提前睡（白天）
   let sleepy = { ...life, sleepiness: 9.6, lastAt: at(10) }
   check('困到 9.5 也睡', careTick(sleepy, at(10, 1), { tick: tickLife, sleep: goSleep, wake: wakeUp }).asleep === true)

@@ -146,6 +146,8 @@ export function repeatSaid(notebook, message, now = Date.now(), { hours = 6, thr
  * 规则（确定性，可自测）：
  *   - 每分钟由维护节拍调一次：清醒 → 困倦/饿 涨（涨速由 life.js tickLife 定）；
  *   - 到点（默认 23:00 后）或困到 9.5+ → 睡；睡着 8 小时或到起床点（7:00 后且睡够 1 小时）→ 醒；
+ *   - 睡饱醒来（8 小时自然醒 / 到点醒）后，到下一个起床点之前不会被「到点该睡」再按回被窝
+ *     （真机 02:54 睡满 8h 醒、02:56 又被「还没到 7:00」按回去睡了 —— 自然醒等于白醒）；
  *   - 睡醒时「吃了早饭」：饿回落到 2（建模的日常，不是真的吃了）；
  *   - 被主人说话 → 饿减 1.5（被喂了一口）。
  *
@@ -187,7 +189,15 @@ export function careTick(life, now = Date.now(), opts = {}) {
     const target = last + 2 * 3600 * 1000 < now ? last + 2 * 3600 * 1000 : now
     next = safeTick(next, target)
     const pastBed = minutes >= bed || minutes < wakeMin
-    if (pastBed || (Number(next.sleepiness) || 0) >= 9.5) {
+    // 今晚这一觉已经醒了（比如 02:54 睡满 8h 自然醒）→ 别在同一个夜里又被「到点该睡」按回被窝。
+    // 睡眠窗口从最近一次上床点算起：凌晨时是昨天那个 23:00，夜里过了点是今天这个 23:00。
+    const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+    const bedAt = dayStart + bed * 60000
+    const wakeAt = dayStart + wakeMin * 60000
+    const windowStart = now < wakeAt ? bedAt - 24 * 3600 * 1000 : bedAt
+    const wokeAt = Number(next.wokeAt) || 0
+    const wokeThisNight = wokeAt >= windowStart && wokeAt <= now
+    if ((pastBed && !wokeThisNight) || (Number(next.sleepiness) || 0) >= 9.5) {
       next = goSleep ? goSleep(next, now) : { ...next, asleep: true, sleepSince: now }
       events.push('slept')
     }
