@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import {
   appendNotebook, thoughtEntry, saidEntry, growByEvent, growthEvents, careTick, feedFromOwner,
   buildGroundedVoiceSystem, buildGroundedVoicePrompt, workLedger, EVENT_GROWTH, NOTEBOOK_LIMIT,
-  recentSaid, repeatSaid,
+  recentSaid, repeatSaid, textSimilarity,
 } from '../src/agency.js'
 import { tickLife, goSleep, wakeUp, createLifeState, renderLife } from '../src/life.js'
 
@@ -153,6 +153,14 @@ console.log('=== 5. 主动说话：只说真事引出来的话，不许演身体
   check('没说过 identical 的话不算重复', repeatSaid(notebook0, '你今天吃的什么？', T) === null)
   check('说过的不含「thought」', repeatSaid([{ at: at(15, 50), kind: 'thought', text: lie2 }], lie2, T) === null)
   check('6 小时后同一句可以再说', repeatSaid(notebook0, lie2, at(22, 30)) === null)
+
+  // 短句只看一模一样的整句：一点语气词就超 0.7，会把正常寒暄误拦。
+  // 实测 晚安/晚安呀 0.50、早点睡/早点睡吧 0.67、你说得对/你说得对呀 0.75。
+  const shortNb = [{ at: at(20, 0), kind: 'said', text: '你说得对' }, { at: at(20, 1), kind: 'said', text: '早点睡' }]
+  check('短句加个语气词不算重复（不误拦寒暄）', repeatSaid(shortNb, '你说得对呀', at(20, 5)) === null && repeatSaid(shortNb, '早点睡吧', at(20, 5)) === null)
+  check('短句一字不差的照抄仍算重复', !!repeatSaid(shortNb, '你说得对', at(20, 5)))
+  check('短句加字后即便相似度高也不靠相似度拦（minChars=20）', textSimilarity('你说得对', '你说得对呀') >= 0.7 && repeatSaid(shortNb, '你说得对呀', at(20, 5), { minChars: 3 }) !== null)
+  check('长句（真机那两条五十多字）照旧走相似度', repeatSaid(notebook0, lie2, T, { minChars: 20 }) !== null)
   const withSaid = buildGroundedVoicePrompt({ intent: { text: 'x' }, said: recentSaid(notebook0, T) })
   check('提示词列出最近主动说过的 + 不许重说/换说法', withSaid.includes('最近几小时你已经主动发给他的') && withSaid.includes('同一件事别再说第二遍') && withSaid.includes('要不现在一起'))
   check('没说过什么就不加这一段', !buildGroundedVoicePrompt({ intent: { text: 'x' } }).includes('最近几小时你已经主动发给他的'))

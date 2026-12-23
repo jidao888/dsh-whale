@@ -17,7 +17,7 @@
  * 两句文本的二字组 Jaccard 相似度（0..1）。跟 rummage.similarity 同一套算法，
  * 但不能静态 import（src 模块必须走 loadSrc 的带 mtime 动态加载，portability 自测会拦）。
  */
-function textSimilarity(a, b) {
+export function textSimilarity(a, b) {
   const grams = (s) => {
     const t = String(s ?? '').replace(/\s+/g, '').toLowerCase()
     const out = new Set()
@@ -121,11 +121,19 @@ export function recentSaid(notebook, now = Date.now(), hours = 6) {
  * 2026-12-23 真机：13:30:41 和 16:02:39 两条主动 QQ 消息相似度 0.838——
  * 「上次那两篇动物实验原文我还没去翻……现在一起？」把「要不」改成了「」，其余照抄。两条都是实话，
  * 但同一件事两小时内问两遍就是复读。0.7 以上、6 小时内算重复。
+ *
+ * 短句只比整句相等：`晚安` / `晚安呀`、`早点睡` / `早点睡吧`、`你说得对` / `你说得对呀` 的
+ * 二字组相似度都在 0.5–0.75——轻轻加个语气词就超 0.7，会把正常的寒暄误拦。相似度只在两句
+ * 都不少于 minChars 字时才用（真机那两条都说五十多字）。
  */
-export function repeatSaid(notebook, message, now = Date.now(), { hours = 6, threshold = 0.7 } = {}) {
+export function repeatSaid(notebook, message, now = Date.now(), { hours = 6, threshold = 0.7, minChars = 20 } = {}) {
   const text = String(message ?? '').trim()
   if (!text) return null
+  const bare = (s) => String(s ?? '').replace(/\s+/g, '')
   for (const s of recentSaid(notebook, now, hours)) {
+    if (s.text === text) return s
+    const shorter = Math.min(bare(s.text).length, bare(text).length)
+    if (shorter < minChars) continue
     if (textSimilarity(s.text, text) >= threshold) return s
   }
   return null
