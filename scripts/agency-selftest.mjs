@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import {
   appendNotebook, thoughtEntry, saidEntry, growByEvent, growthEvents, careTick, feedFromOwner,
-  buildGroundedVoiceSystem, buildGroundedVoicePrompt, EVENT_GROWTH, NOTEBOOK_LIMIT,
+  buildGroundedVoiceSystem, buildGroundedVoicePrompt, workLedger, EVENT_GROWTH, NOTEBOOK_LIMIT,
 } from '../src/agency.js'
 import { tickLife, goSleep, wakeUp, createLifeState, renderLife } from '../src/life.js'
 
@@ -135,6 +135,20 @@ console.log('=== 5. 主动说话：只说真事引出来的话，不许演身体
   check('没料也能生成但不该被调用：index 检查 hasMaterial', /const hasMaterial = notes\.length > 0 \|\| recent\.some/.test(src) && /skipped: 'nothing-happened'/.test(src))
   check('主动说成功 → 记 said + 表达成长', /appendNotebook\(stateStore\.value\.notebook, saidEntry\(message\)\)/.test(src) && /growByEvent\(stateStore\.value\.growth, 'speak', message\)/.test(src))
   check('主动说用 Grounded 提示词（不带生活数字）', /buildGroundedVoiceSystem\(\{ persona: personaText\(\), growth: growthText\(\), mood: moodText\(\) \}\)/.test(src))
+
+  // 2026-12-23：两次假话（08:55「已经补进去了」、10:58「我动手补了几条记忆」）都是看不到「今天到底干成了什么」时编的。
+  // 现在把 workTasks 里真 done 的事单独摊出来；一件没有就明说一件没有。
+  const now = Date.now()
+  const empty = workLedger([], now)
+  check('今天一件没办成：明说一件也没有，别把想过说过当做过', empty.includes('一件真办成的活也没有') && empty.includes('想过、说过、答应过都不算做过'))
+  const failedOnly = workLedger([{ status: 'failed', report: '', at: now - 1000 }, { status: 'running', text: '在做', at: now - 500 }], now)
+  check('没办成的（failed）和还在做的（running）都不算办成', failedOnly.includes('一件真办成的活也没有'))
+  const withOne = workLedger([{ status: 'done', report: '把长期记忆那几条补回了原文，改了 2 个文件', finishedAt: now - 60000 }], now)
+  check('真办成的：列出干了什么', withOne.includes('今天你真办成的事') && withOne.includes('把长期记忆那几条补回了原文'))
+  check('昨天的办成不算今天', workLedger([{ status: 'done', report: '昨天的事', finishedAt: now - 2 * 24 * 3600 * 1000 }], now).includes('一件真办成的活也没有'))
+  const withLedger = buildGroundedVoicePrompt({ intent: { text: 'x' }, ledger: empty })
+  check('主动说话的提问里带着这份清单', withLedger.includes('一件真办成的活也没有'))
+  check('index：QQ 回复和主动说话两处都把清单塞给模型', /qqExtra \+= .*workLedger\(stateStore\.value\.workTasks/.test(src) && /ledger = workLedger\(stateStore\.value\.workTasks/.test(src) && /buildGroundedVoicePrompt\(\{ intent, notes, recent, memories, ledger \}\)/.test(src))
 }
 
 console.log('')

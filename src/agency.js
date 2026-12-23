@@ -167,11 +167,33 @@ export function buildGroundedVoiceSystem(parts = {}) {
 }
 
 /**
+ * 给模型看的一份「今天真办成的活」清单（只管 workTasks 里 status=done 且带结果的）。
+ * 没做过什么就明说一条也没有——模型看不到这条就容易自己脑补「我补了几条记忆」。
+ * @param {Array<{status?:string, report?:string, text?:string, finishedAt?:number}>} workTasks
+ * @param {number} now
+ */
+export function workLedger(workTasks = [], now = Date.now()) {
+  const since = new Date(now)
+  since.setHours(0, 0, 0, 0)
+  const done = (Array.isArray(workTasks) ? workTasks : [])
+    .filter((t) => t && t.status === 'done' && String(t.report ?? '').trim() && Number(t.finishedAt || t.at || 0) >= since.getTime())
+    .slice(-5)
+  if (done.length === 0) return '今天到这会儿，你一件真办成的活也没有（没有补过什么、改过什么文件）；想过、说过、答应过都不算做过。别把它说成做过。'
+  const rows = done.map((t) => {
+    const at = new Date(Number(t.finishedAt || t.at) || now).toLocaleTimeString('zh-CN', { hour12: false })
+    return `- ${at} ${String(t.report || '').replace(/\s+/g, ' ').slice(0, 100)}`
+  })
+  return '今天你真办成的事（只有这些能说「做过」）：\n' + rows.join('\n')
+}
+
+/**
  * 主动开口的提问：把「真发生过的事」摊在她面前（最近聊的 + 自己想的 + 记得的）。
  */
-export function buildGroundedVoicePrompt({ intent, notes = [], recent = [], memories = [] }) {
+export function buildGroundedVoicePrompt({ intent, notes = [], recent = [], memories = [], ledger = '' }) {
   const lines = []
   lines.push(`你心里此刻的念头：${intent?.text ?? ''}（这只是由头，不是要发的话）`)
+  // 真实干过的活（workTasks 里 status=done 的）单独列出来——不想过/说过不能算数。
+  if (ledger) lines.push(ledger)
   if (recent.length > 0) {
     lines.push('你们最近聊的：\n' + recent.map((m) => `- ${m.role === 'user' ? '主人' : '你'}：${String(m.text ?? '').replace(/\s+/g, ' ').slice(0, 90)}`).join('\n'))
   }

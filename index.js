@@ -71,7 +71,7 @@ const {
 } = await loadSrc('inner.js')
 const {
   appendNotebook, thoughtEntry, saidEntry, growByEvent, growthEvents, careTick, feedFromOwner,
-  buildGroundedVoiceSystem, buildGroundedVoicePrompt, EVENT_GROWTH,
+  buildGroundedVoiceSystem, buildGroundedVoicePrompt, workLedger, EVENT_GROWTH,
 } = await loadSrc('agency.js')
 const {
   researchQuery, searchWeb, renderResearch, buildResearchPrompt, parseBingResults, buildQuestionPrompt, cleanQuestion,
@@ -982,6 +982,8 @@ export function apply(ctx, pluginConfig) {
         if (nb.length > 0) qqExtra += (qqExtra ? '\n' : '') + '你自己最近琢磨出来的：' + nb.map((n) => String(n.text).slice(0, 120)).join('；')
         const mt = renderMindTree(3); if (mt) qqExtra += (qqExtra ? '\n' : '') + mt
       } catch {}
+      // 真办成的活单独摆在眼前：没有记录就只能说没做过（10:58 那次就是看不到这份清单，自己补了一句「补了几条记忆」）。
+      try { qqExtra += (qqExtra ? '\n' : '') + workLedger(stateStore.value.workTasks ?? [], Date.now()) } catch {}
       const system = buildQqSystem(chatParts(qqExtra))
       // 3) 历史：把这条用户消息先塞进历史，再一起给模型
       pushQqHistory(qqHistory, 'user', item.text, startedAt)
@@ -3908,7 +3910,9 @@ export function apply(ctx, pluginConfig) {
     const hasMaterial = notes.length > 0 || recent.some((m) => m.role === 'user') || memories.length > 0
     if (!hasMaterial) return { ok: false, skipped: 'nothing-happened' }
     const timeoutMs = Math.max(10, Number(s.chat?.replyTimeoutSeconds ?? 60)) * 1000
-    const messages = [{ role: 'user', content: [{ type: 'text', text: buildGroundedVoicePrompt({ intent, notes, recent, memories }) }], source: { kind: 'user' } }]
+    let ledger = ''
+    try { ledger = workLedger(stateStore.value.workTasks ?? [], Date.now()) } catch {}
+    const messages = [{ role: 'user', content: [{ type: 'text', text: buildGroundedVoicePrompt({ intent, notes, recent, memories, ledger }) }], source: { kind: 'user' } }]
     let raw
     try {
       raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildGroundedVoiceSystem({ persona: personaText(), growth: growthText(), mood: moodText() }), messages, maxTokens: 600, temperature: 0.85, timeoutMs })
