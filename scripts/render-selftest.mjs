@@ -339,6 +339,14 @@ try {
   check('已是最新时首页不出现升级提示', !JSON.stringify(expand(Page())).includes('发现新版本'))
   delete fakeState.autonomy
 
+  // 兜底账本：在等多久要显示出来（额度用完时人得知道「几点恢复」而不是以为坏了）
+  fakeState.autonomy = { agency: { failures: { counts: { 'model-quota': 2 }, cooling: [{ reason: 'model-quota', waitSec: 2400, label: '模型额度用完了（今天的免费额度）' }], last: [{ at: Date.now() - 60000, where: 'think', reason: 'model-quota', label: '模型额度用完了（今天的免费额度）', detail: '北京时间 2026-12-24 00:00 恢复' }] }, quietReason: '这次没成的是「think」：模型额度用完了（今天的免费额度）。不是插件坏了。' } }
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  const coolFlat = JSON.stringify(expand(Page()))
+  check('兜底里显示「在等：模型额度用完了」和还剩多少分钟', coolFlat.includes('在等：模型额度用完了') && coolFlat.includes('40'))
+  check('失败账本用中文标签而不是只显示英文 reason', coolFlat.includes('模型额度用完了（今天的免费额度） — 北京时间 2026-12-24 00:00 恢复'))
+  delete fakeState.autonomy
+
   // 「关于本插件」卡片：版本 + 最近更新 + 仓库链接
   fakeState.pluginInfo = { version: '9.9.9', repo: 'https://github.com/jidao888/dsh-whale', releases: [{ title: '[9.9.9] — 测试版', points: ['示例更新要点'] }] }
   hooks.cursor = 0

@@ -17,6 +17,7 @@ export const FAIL = {
   TIMEOUT: 'timeout',
   EMPTY: 'empty',
   QUOTA: 'quota',
+  MODEL_QUOTA: 'model-quota',
   NOTHING: 'nothing-to-say',
   SEND: 'send-failed',
   NO_LLM: 'no-llm',
@@ -25,6 +26,10 @@ export const FAIL = {
 
 /** 每种失败：意思是啥、下一步怎么办、要不要自动重试（等多久）。 */
 export const FAIL_POLICY = {
+  // 429 里最常见的是「今天的免费额度用完了」（不是插件坏了、也不是模型吐空字）。
+  // 以前它跟「空回复」混在一起，界面说「换个问法再试」，结果每 15 分钟又去撞一次墙。
+  'model-quota': { label: '模型额度用完了（今天的免费额度）', next: '不是插件坏了。等额度恢复再用（看下面写的恢复时间）；这期间不再反复请求模型，只做不用模型的事。', retryAfterSec: 1800, retryable: true },
+  'model-busy': { label: '模型太忙（429）', next: '不是插件坏了。等一会儿再试，别连着刷。', retryAfterSec: 60, retryable: true },
   'no-model': { label: '读不到当前模型', next: '在 DSH 的「模型」里选一个能用的；选之前先别开口。', retryAfterSec: 600, retryable: true },
   'no-llm': { label: '模型服务不可用', next: '等 DSH 的 llm 服务恢复；期间只做不需要模型的事（睡觉/记账）。', retryAfterSec: 300, retryable: true },
   'no-net': { label: '查不到网', next: '这一轮就承认没查到，先靠自己的记忆；下个节拍再试。', retryAfterSec: 900, retryable: true },
@@ -41,6 +46,9 @@ export const FAIL_POLICY = {
 export function classifyError(error) {
   const m = String(error?.message ?? error ?? '').toLowerCase()
   if (!m) return 'unknown'
+  // 先认 429：额度用完 / 太忙。留着原话里的「空回复（finish=429…）」也照样归这两类。
+  if (m.includes('额度用完') || m.includes('daily usage limit') || m.includes('insufficient_quota') || m.includes('quota exceeded')) return 'model-quota'
+  if (m.includes('at capacity') || m.includes('model is busy') || m.includes('overloaded') || m.includes('rate limit') || m.includes('太忙') || /finish=429\b/.test(m)) return 'model-busy'
   if (m.includes('timeout') || m.includes('没返回') || m.includes('aborted') || m.includes('abort')) return 'timeout'
   if (m.includes('fetch failed') || m.includes('enotfound') || m.includes('econnrefused') || m.includes('network') || m.includes('没有 fetch')) return 'no-net'
   if (m.includes('空回复')) return 'empty'
@@ -49,15 +57,29 @@ export function classifyError(error) {
 }
 
 /**
+ * 服务端 429 的「几点恢复」：能读出来就用它（比固定退避准），读不出返回 0。
+ * 例：It resets at 2026-12-23 16:00 UTC (2026-12-24 00:00 Beijing time).
+ */
+export function quotaResetAt(text, now = Date.now()) {
+  const m = String(text ?? '').match(/resets? at (\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}) UTC/i)
+  if (!m) return 0
+  const at = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]))
+  if (!Number.isFinite(at) || at <= now) return 0
+  return at + 30 * 1000 // 留半分钟，别卡在整点上又撞一次
+}
+
+/**
  * 记一次失败（有界历史）。返回 record。
  * @param {object} ledger { events:[], counts:{}, lastAt }
  */
-export function recordFail(ledger, { where = '', reason = 'unknown', detail = '' } = {}, now = Date.now()) {
+export function recordFail(ledger, { where = '', reason = 'unknown', detail = '', retryAt = 0 } = {}, now = Date.now()) {
   const l = ledger && typeof ledger === 'object' ? ledger : { events: [], counts: {} }
   if (!Array.isArray(l.events)) l.events = []
   if (!l.counts || typeof l.counts !== 'object') l.counts = {}
   const policy = FAIL_POLICY[reason] ?? FAIL_POLICY.unknown
-  const rec = { at: now, where: String(where).slice(0, 40), reason, detail: String(detail).replace(/\s+/g, ' ').slice(0, 160), retryAt: policy.retryAfterSec > 0 ? now + policy.retryAfterSec * 1000 : 0 }
+  // 服务端说得出具体恢复时间（额度 429）就用它，比固定退避准；说不出还是按策略退避。
+  const nextAt = Number(retryAt) > now ? Number(retryAt) : (policy.retryAfterSec > 0 ? now + policy.retryAfterSec * 1000 : 0)
+  const rec = { at: now, where: String(where).slice(0, 40), reason, detail: String(detail).replace(/\s+/g, ' ').slice(0, 160), retryAt: nextAt }
   l.events.push(rec)
   if (l.events.length > 40) l.events.splice(0, l.events.length - 40)
   l.counts[reason] = (Number(l.counts[reason]) || 0) + 1
@@ -74,8 +96,10 @@ export function shouldRetry(ledger, reason, now = Date.now()) {
   if (!last) return { ok: true, waitSec: 0, because: '第一次' }
   const count = (l.events ?? []).filter((e) => e.reason === reason && e.at >= last.at - 3600 * 1000).length
   const wait = Math.min(3600, policy.retryAfterSec * Math.max(1, Math.pow(2, Math.min(3, count - 1))))
-  const waitSec = Math.max(0, Math.ceil((last.at + wait * 1000 - now) / 1000))
-  return { ok: waitSec <= 0, waitSec, because: waitSec > 0 ? `退避中，还要等 ${waitSec} 秒` : '可以再试' }
+  // 服务端明确说了几点恢复（recordFail 把它写进 retryAt）就听它的，别在恢复前又去撞。
+  const until = Math.max(last.at + wait * 1000, Number(last.retryAt) || 0)
+  const waitSec = Math.max(0, Math.ceil((until - now) / 1000))
+  return { ok: waitSec <= 0, waitSec, because: waitSec > 0 ? `退避中，还要等 ${waitSec} 秒` : '可以再试', until: waitSec > 0 ? until : 0 }
 }
 
 /** 成功后把某类失败的连续计数清掉（避免一直退避）。 */
@@ -92,7 +116,7 @@ export function failureSummary(ledger, now = Date.now()) {
     const r = shouldRetry(l, reason, now)
     if (r.waitSec > 0) cooling.push({ reason, waitSec: r.waitSec, label: FAIL_POLICY[reason].label })
   }
-  return { counts: { ...(l.counts ?? {}) }, last: events.slice(-5).map((e) => ({ at: e.at, where: e.where, reason: e.reason, detail: e.detail })), cooling, total: events.length }
+  return { counts: { ...(l.counts ?? {}) }, last: events.slice(-5).map((e) => ({ at: e.at, where: e.where, reason: e.reason, label: (FAIL_POLICY[e.reason] ?? FAIL_POLICY.unknown).label, detail: e.detail })), cooling, total: events.length }
 }
 
 /**

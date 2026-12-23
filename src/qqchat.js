@@ -119,7 +119,24 @@ export async function askModel(llm, { provider, model, system, messages, maxToke
   if (!text) {
     const fin = chunks.find((c) => c && c.type === 'finish')
     const why = fin?.reason?.kind === 'error' ? (fin.reason.failure?.message ?? '模型报错') : fin?.reason?.kind ?? '空'
+    // 429 不是「空回复」：把服务端原话读成人话，别让人以为换个问法就能好。
+    const raw = String(why)
+    if (/429/.test(raw)) {
+      if (/daily usage limit|insufficient_quota|quota exceeded|额度/i.test(raw)) {
+        const reset = raw.match(/resets? at (\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}) UTC/i)
+        const when = reset ? `北京时间 ${addHours(reset, 8)} 恢复` : '按服务端说明的时间恢复'
+        throw new Error(`模型额度用完（今天的免费额度）：${when}，期间不再请求模型。`)
+      }
+      throw new Error('模型太忙（429），等一会儿再试。')
+    }
     throw new Error(`模型空回复（finish=${why}）`)
   }
   return text
+}
+
+/** 把 UTC 时间字符串往后挪 N 小时，显示成 YYYY-MM-DD HH:MM。 */
+function addHours(m, hours) {
+  const at = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5])) + hours * 3600 * 1000)
+  const p = (n) => String(n).padStart(2, '0')
+  return `${at.getUTCFullYear()}-${p(at.getUTCMonth() + 1)}-${p(at.getUTCDate())} ${p(at.getUTCHours())}:${p(at.getUTCMinutes())}`
 }

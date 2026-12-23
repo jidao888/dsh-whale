@@ -3,7 +3,7 @@
  */
 import { readFileSync } from 'node:fs'
 import {
-  FAIL, FAIL_POLICY, classifyError, recordFail, shouldRetry, clearFail, failureSummary, beat, heartbeatSummary, explainQuiet,
+  FAIL, FAIL_POLICY, classifyError, recordFail, shouldRetry, clearFail, failureSummary, beat, heartbeatSummary, explainQuiet, quotaResetAt,
 } from '../src/reliability.js'
 
 let pass = 0, fail = 0
@@ -16,7 +16,7 @@ const T0 = new Date(2026, 11, 20, 20, 0, 0).getTime()
 console.log('=== 1. 每种失败都说得出「怎么办」 ===')
 {
   const keys = Object.keys(FAIL_POLICY)
-  check('覆盖 10 种情况', keys.length === 10, String(keys.length))
+  check('覆盖 12 种情况（新增 模型额度用完 / 模型太忙）', keys.length === 12 && !!FAIL_POLICY['model-quota'] && !!FAIL_POLICY['model-busy'], String(keys.length))
   check('每种都有中文名/下一步/是否可重试', keys.every((k) => FAIL_POLICY[k].label && FAIL_POLICY[k].next && typeof FAIL_POLICY[k].retryable === 'boolean'))
   check('quota 不是坏了（不可重试、不报错）', FAIL_POLICY.quota.retryable === false && FAIL_POLICY.quota.next.includes('规矩'))
   check('nothing-to-say 是正常（闭嘴是对的）', FAIL_POLICY['nothing-to-say'].next.includes('闭嘴是对的'))
@@ -32,6 +32,26 @@ console.log('=== 2. 错误归类 ===')
   check('abort → timeout', classifyError(new Error('The operation was aborted')) === 'timeout')
   check('断网 → no-net', classifyError(new Error('fetch failed')) === 'no-net')
   check('空回复 → empty', classifyError(new Error('模型空回复（finish=stop）')) === 'empty')
+  // 429：以前一律归成 empty（「模型空回复，下一轮换个问法再试」），真正原因是额度/忙。
+  const limitText = '模型空回复（finish=429: {"message":"Daily usage limit exceeded: at most 5 pts per day (Beijing time) for this key. It resets at 2026-12-23 16:00 UTC (2026-12-24 00:00 Beijing time)."})'
+  check('免费额度用完（Daily usage limit）→ model-quota，不是 empty', classifyError(new Error(limitText)) === 'model-quota')
+  check('429 at capacity → model-busy', classifyError(new Error('模型空回复（finish=429 {"detail":{"error":{"message":"Model is at capacity; please retry in 7 seconds"}}}')) === 'model-busy')
+  const reset = quotaResetAt(limitText, T0)
+  check('从服务端原话读出恢复时间：2026-12-23 16:00 UTC + 缓冲', new Date(reset).toISOString().slice(0, 16) === '2026-12-23T16:00' || new Date(reset).toISOString().slice(0, 16) === '2026-12-23T16:01', new Date(reset).toISOString())
+  check('读不出恢复时间 → 0（不瞎猜）', quotaResetAt('quota exceeded', T0) === 0 && quotaResetAt(limitText, Date.parse('2026-12-24T00:00:00Z')) === 0)
+  {
+    // 额度失败记进账本后，冷却要一直到服务端说的恢复时间，不能 30 分钟后就再撞
+    let q = recordFail({ events: [], counts: {} }, { where: 'think', reason: 'model-quota', detail: limitText, retryAt: reset }, T0)
+    check('记额度失败：retryAt 用服务端恢复时间', q.events[0].retryAt === reset)
+    check('恢复前一直冷却（离恢复还有 1 分钟时仍不让试，等 60 秒）', shouldRetry(q, 'model-quota', reset - 60 * 1000).ok === false && shouldRetry(q, 'model-quota', reset - 60 * 1000).waitSec === 60, JSON.stringify(shouldRetry(q, 'model-quota', reset - 60 * 1000)))
+    check('过了恢复时间可以再试', shouldRetry(q, 'model-quota', reset + 1000).ok === true)
+    const msg = explainQuiet(q, reset - 60 * 1000)
+    check('「为什么安静」说人话：额度用完、不是插件坏了、看恢复时间', msg.includes('模型额度用完了') && msg.includes('不是插件坏了'))
+  }
+  {
+    // 只认 429 里的 429，不把普通空回复拖下水
+    check('普通空回复（finish=stop）仍归 empty 且不冷却很久', shouldRetry(recordFail({ events: [], counts: {} }, { where: 'think', reason: 'empty' }, T0), 'empty', T0 + 301 * S).ok === true)
+  }
   check('没 llm → no-llm', classifyError(new Error('llm 不可用')) === 'no-llm')
   check('乱码错误 → unknown', classifyError(new Error('什么鬼')) === 'unknown')
   check('空 → unknown', classifyError('') === 'unknown')
@@ -109,6 +129,11 @@ console.log('=== 7. index.js 接线 ===')
   check('成功清失败计数', /clearFail\(stateStore\.value\.failures, FAIL\.NO_MODEL\)/.test(src) && /okClear\('timeout'\); okClear\('empty'\)/.test(src))
   check('心跳：自主/维护/QQ', /beat\(stateStore\.value\.heartbeat, 'autonomy'/.test(src) && /beat\(stateStore\.value\.heartbeat, 'maintain'/.test(src) && /beat\(stateStore\.value\.heartbeat, 'qq'/.test(src))
   check('/state 有 failures/heartbeat/quietReason', /failures: (?:safeCall\(\(\) => )?failureSummary\(stateStore\.value\.failures\)/.test(src) && /heartbeat: (?:safeCall\(\(\) => )?heartbeatSummary\(stateStore\.value\.heartbeat\)/.test(src) && /quietReason: (?:safeCall\(\(\) => )?explainQuiet\(stateStore\.value\.failures\)/.test(src))
+  // 额度用完要真接线：noteFail 把服务端恢复时间写进 retryAt；自主节拍在冷却里就不动
+  check('noteFail 对额度失败读服务端恢复时间并写 retryAt', /quotaResetAt\(rawText, Date\.now\(\)\)/.test(src) && /\.\.\.\(resetAt \? \{ retryAt: resetAt \} : \{\}\)/.test(src))
+  check('自主节拍的冷却包含 model-quota / model-busy', /\[FAIL\.NO_MODEL, FAIL\.TIMEOUT, FAIL\.EMPTY, FAIL\.MODEL_QUOTA, 'model-busy'\]/.test(src))
+  check('成功时清掉 model-quota / model-busy', (src.match(/okClear\('model-quota'\)/g) || []).length >= 2 && /FAIL\.MODEL_QUOTA, 'model-busy'\]\) clearFail/.test(src))
+  check('QQ 回复的模型错误也读恢复时间', /\(why === 'model-quota'\) \? quotaResetAt\(msg, Date\.now\(\)\) : 0/.test(src))
 }
 
 console.log('')

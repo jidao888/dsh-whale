@@ -62,5 +62,23 @@ console.log('=== 4. 拼流式文本 ===')
 }
 
 console.log('')
+console.log('=== 5. askModel：429 不是「空回复」 ===')
+{
+  const { askModel } = await import('../src/qqchat.js')
+  const llmWith = (reason) => ({ async *stream() { yield { type: 'finish', reason } } })
+  const errOf = async (llm) => { try { await askModel(llm, { provider: 'p', model: 'm', system: 's', messages: [] }); return '' } catch (e) { return String(e.message) } }
+  const limit = '429: {"message":"Daily usage limit exceeded: at most 5 pts per day (Beijing time) for this key. It resets at 2026-12-23 16:00 UTC (2026-12-24 00:00 Beijing time)."}'
+  const e1 = await errOf(llmWith({ kind: 'error', failure: { message: limit } }))
+  check('额度用完：错误话里说「额度用完」+ 北京时间恢复点 12-24 00:00', e1.includes('模型额度用完') && e1.includes('2026-12-24 00:00'), e1)
+  check('额度用完不再说成「空回复」', !e1.includes('空回复'), e1)
+  const e2 = await errOf(llmWith({ kind: 'error', failure: { message: '429: {"detail":{"error":{"message":"Model \'x\' is at capacity; please retry in 7 seconds."}}}' } }))
+  check('at capacity：说「模型太忙（429），等一会儿再试」', e2.includes('模型太忙') && e2.includes('等一会儿'), e2)
+  const e3 = await errOf(llmWith({ kind: 'stop' }))
+  check('真的空回复（stop）照旧说「模型空回复（finish=stop）」', e3.includes('模型空回复') && e3.includes('finish=stop'), e3)
+  const ok = await askModel({ async *stream() { yield { type: 'text-delta', text: '在。' }; yield { type: 'finish', reason: { kind: 'stop' } } } }, { provider: 'p', model: 'm', system: 's', messages: [] })
+  check('正常回复照旧返回文本', ok === '在。', ok)
+}
+
+console.log('')
 if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }
 console.log(`通过 ${pass}，失败 0`)

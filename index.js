@@ -1,4 +1,4 @@
-/**
+﻿/**
  * dsh-whale 宿主半侧。
  *
  * 六块能力都在这里接线，具体算法在各 src/ 模块：
@@ -81,7 +81,7 @@ const {
   AGENDA_LIMITS, isAgendaActionAllowed,
 } = await loadSrc('agenda.js')
 const {
-  FAIL, FAIL_POLICY, classifyError, recordFail, shouldRetry, clearFail, failureSummary, beat, heartbeatSummary, explainQuiet,
+  FAIL, FAIL_POLICY, classifyError, recordFail, shouldRetry, clearFail, failureSummary, beat, heartbeatSummary, explainQuiet, quotaResetAt,
 } = await loadSrc('reliability.js')
 const { verifyVoice, explainVoice, contentTokens } = await loadSrc('credible.js')
 const { rummage, renderRummage } = await loadSrc('rummage.js')
@@ -994,7 +994,8 @@ export function apply(ctx, pluginConfig) {
       } catch (error) {
         const msg = String(error?.message ?? error)
         const why = classifyError(error)
-        stateStore.value.failures = recordFail(stateStore.value.failures, { where: 'qq-reply', reason: why, detail: msg })
+        const resetAt = (why === 'model-quota') ? quotaResetAt(msg, Date.now()) : 0
+        stateStore.value.failures = recordFail(stateStore.value.failures, { where: 'qq-reply', reason: why, detail: msg, ...(resetAt ? { retryAt: resetAt } : {}) })
         setQqStatus({ ok: false, error: msg, reason: why })
         log(`whale: QQ 模型调用失败（${msg}）`)
         return
@@ -1034,7 +1035,7 @@ export function apply(ctx, pluginConfig) {
       queueBrowseFromReply(reply)
       // 不是去翻视频的「这就去办」：交给活会话真去办，办完把最后那段话发回来
       if (!detectBrowsePromise(reply)) queueWorkFromReply(reply)
-      for (const k of [FAIL.NO_MODEL, FAIL.TIMEOUT, FAIL.EMPTY, FAIL.SEND, FAIL.NO_LLM]) clearFail(stateStore.value.failures, k)
+      for (const k of [FAIL.NO_MODEL, FAIL.TIMEOUT, FAIL.EMPTY, FAIL.SEND, FAIL.NO_LLM, FAIL.MODEL_QUOTA, 'model-busy']) clearFail(stateStore.value.failures, k)
       stateStore.value.heartbeat = beat(stateStore.value.heartbeat, 'qq', Date.now())
       setQqStatus({ ok: true, error: '', elapsedMs: Date.now() - startedAt, last: reply.slice(0, 80) })
       log(`whale: QQ 回了 ${item.userId}（${Math.round((Date.now() - startedAt) / 1000)}s）：${reply.slice(0, 60)}`)
@@ -3720,7 +3721,10 @@ export function apply(ctx, pluginConfig) {
   const noteFail = (where, reasonOrError, detail = '') => {
     try {
       const reason = typeof reasonOrError === 'string' && FAIL_POLICY[reasonOrError] ? reasonOrError : classifyError(reasonOrError)
-      stateStore.value.failures = recordFail(stateStore.value.failures, { where, reason, detail: detail || String(reasonOrError?.message ?? reasonOrError ?? '') })
+      // 额度用完：服务端原话里写了「几点恢复」，记进 retryAt，冷却到那时候再说（别每 15 分钟又去撞）。
+      const rawText = detail || String(reasonOrError?.message ?? reasonOrError ?? '')
+      const resetAt = (reason === FAIL.MODEL_QUOTA || reason === 'model-quota') ? quotaResetAt(rawText, Date.now()) : 0
+      stateStore.value.failures = recordFail(stateStore.value.failures, { where, reason, detail: rawText, ...(resetAt ? { retryAt: resetAt } : {}) })
       stateStore.schedule()
     } catch {}
     return ''
@@ -3792,7 +3796,7 @@ export function apply(ctx, pluginConfig) {
     try {
       const messages = [{ role: 'user', content: [{ type: 'text', text: prompt }], source: { kind: 'user' } }]
       raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages, maxTokens: 700, temperature: 0.9, timeoutMs })
-      okClear('timeout'); okClear('empty')
+      okClear('timeout'); okClear('empty'); okClear('model-quota'); okClear('model-busy')
     } catch (error) {
       noteFail('think', error)
       return { ok: false, skipped: classifyError(error) }
@@ -3850,7 +3854,7 @@ export function apply(ctx, pluginConfig) {
     let raw
     try {
       raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildGroundedVoiceSystem({ persona: personaText(), growth: growthText(), mood: moodText() }), messages, maxTokens: 600, temperature: 0.85, timeoutMs })
-      okClear('timeout'); okClear('empty')
+      okClear('timeout'); okClear('empty'); okClear('model-quota'); okClear('model-busy')
     } catch (error) {
       noteFail('speak', error)
       return { ok: false, skipped: classifyError(error) }
@@ -3933,7 +3937,8 @@ export function apply(ctx, pluginConfig) {
       // 太久没动的线索自动归档（不占着位置）
       try { archiveStale(stateStore.value.agenda, Date.now()) } catch {}
       // 退避：上一次同类失败还在冷却里就先别动（不狂刷）
-      for (const reason of [FAIL.NO_MODEL, FAIL.TIMEOUT, FAIL.EMPTY]) {
+      // 额度用完 / 模型太忙也算：恢复时间前不反复请求模型（以前把 429 当成「空回复」，每 15 分钟撞一次）。
+      for (const reason of [FAIL.NO_MODEL, FAIL.TIMEOUT, FAIL.EMPTY, FAIL.MODEL_QUOTA, 'model-busy']) {
         if (!shouldRetry(stateStore.value.failures, reason, Date.now()).ok) {
           stateStore.value.autonomy.lastAct = { at: Date.now(), kind: 'cooling', ok: false, skipped: reason }
           return
