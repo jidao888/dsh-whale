@@ -1,4 +1,4 @@
-﻿/**
+/**
  * dsh-whale 宿主半侧。
  *
  * 六块能力都在这里接线，具体算法在各 src/ 模块：
@@ -63,7 +63,7 @@ const { humanityOf, renderHumanity, humanityView, SEVEN_SINS, FIVE_POISONS, SIX_
 const {
   createQqHistory, pushQqHistory, buildQqSystem, toModelMessages, collectStreamText, trimReply, askModel,
 } = await loadSrc('qqchat.js')
-const { detectBrowsePromise, claimsPastAction, promisePlatform } = await loadSrc('commit.js')
+const { detectBrowsePromise, classifyPastClaim, claimBackedBy, promisePlatform } = await loadSrc('commit.js')
 const { detectWorkPromise, buildWorkPrompt, createWorkTask, reduceWorkEvent, renderWorkReport } = await loadSrc('workPromise.js')
 const {
   INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, buildMindSystem, buildMindPrompt,
@@ -1006,19 +1006,31 @@ export function apply(ctx, pluginConfig) {
       }
       // 4.5) 没真干过就不许说「刚才翻过 / 我查过了」：先看最近 24 小时有没有一次成功的浏览任务（读到了标题）。
       // 20:14 那条「刚才翻了一圈别的大肥鱼」就是在这条通道里编出来的——当时没查。
-      if (claimsPastAction(reply)) {
-        const done = (stateStore.value.browseTasks ?? []).filter((t) => t && t.status === 'done' && (t.seen ?? []).length > 0 && Date.now() - (Number(t.finishedAt) || Number(t.at) || 0) < 24 * 3600 * 1000)
-        if (done.length === 0) {
-          stateStore.value.voiceAudit = [...(stateStore.value.voiceAudit ?? []), { at: Date.now(), text: String(reply).slice(0, 120), ok: false, reason: 'claim-without-action', why: 'QQ 回复里说「刚翻过」，但最近 24 小时没有一次成功的浏览记录', channel: 'qq' }].slice(-20)
+      {
+        const claim = classifyPastClaim(reply)
+        const ev = claim ? claimEvidence() : null
+        if (claim && !claimBackedBy(claim.kind, ev)) {
+          // 说「翻过视频」→ 看浏览记录；说「活干完了/补进去了」→ 看 workTasks done。不能互相顶账。
+          stateStore.value.voiceAudit = [...(stateStore.value.voiceAudit ?? []), { at: Date.now(), text: String(reply).slice(0, 120), ok: false, reason: 'claim-without-action', why: claim.kind === 'work' ? 'QQ 回复里说「已经动手办完了」，但最近 24 小时没有一条真办成的活（workTasks 没有 done）' : 'QQ 回复里说「刚翻过」，但最近 24 小时没有一次成功的浏览记录', kind: claim.kind, channel: 'qq' }].slice(-20)
           stateStore.schedule()
           log('whale: QQ 回复里有一句没做过却说做过的话，没发出去：' + String(reply).slice(0, 50))
-          // 不装作没这回事：把嘴上的空话收回，让他知道刚才那句不作数
-          const honest = '刚才那句「翻过了」是嘴上说说，我还没真去。现在真去，翻完把看到的说给你。'
-          try {
-            const opened = await getChatSession('qq')
-            const sent2 = await opened.adapter.sendText(honest, item.userId)
-            if (sent2?.ok) { pushQqHistory(qqHistory, 'assistant', honest, Date.now()); queueBrowseFromReply(honest); setQqStatus({ ok: true, error: '', last: honest.slice(0, 80) }) }
-          } catch {}
+          if (claim.kind === 'browse') {
+            // 不装作没这回事：把嘴上的空话收回，让他知道刚才那句不作数；浏览这事现在真去
+            const honest = '刚才那句「翻过了」是嘴上说说，我还没真去。现在真去，翻完把看到的说给你。'
+            try {
+              const opened = await getChatSession('qq')
+              const sent2 = await opened.adapter.sendText(honest, item.userId)
+              if (sent2?.ok) { pushQqHistory(qqHistory, 'assistant', honest, Date.now()); queueBrowseFromReply(honest); setQqStatus({ ok: true, error: '', last: honest.slice(0, 80) }) }
+            } catch {}
+          } else {
+            // 说干完活但没干：不拿空话顶，老实说还没动手
+            const honest = '刚才那句「办完了」是嘴上说说，其实还没动手。这回不乱讲了。'
+            try {
+              const opened = await getChatSession('qq')
+              const sent2 = await opened.adapter.sendText(honest, item.userId)
+              if (sent2?.ok) { pushQqHistory(qqHistory, 'assistant', honest, Date.now()); setQqStatus({ ok: true, error: '', last: honest.slice(0, 80) }) }
+            } catch {}
+          }
           return
         }
       }
@@ -3824,6 +3836,14 @@ export function apply(ctx, pluginConfig) {
     return { ok: true, text, ...(agendaId ? { agenda: agendaId } : {}), ...(research ? { researched: research.query, results: research.results.length } : {}) }
   }
 
+  /** 最近 24 小时真干成的事：刷过视频（browseTasks done）/ 办完活（workTasks done）。两类分开算。 */
+  const claimEvidence = (now = Date.now()) => {
+    const fresh = (t) => now - (Number(t.finishedAt) || Number(t.at) || 0) < 24 * 3600 * 1000
+    const browseDone = (stateStore.value.browseTasks ?? []).filter((t) => t && t.status === 'done' && (t.seen ?? []).length > 0 && fresh(t)).length
+    const workDone = (stateStore.value.workTasks ?? []).filter((t) => t && t.status === 'done' && String(t.report ?? '').trim() && fresh(t)).length
+    return { browseDone, workDone }
+  }
+
   /**
    * 「真的想对主人说点什么」：只说由**真发生过的事**引出的具体话，说完要验真。
    * 演身体感觉、空话、跟真事接不上的 → 不发（并记下为什么没发）。
@@ -3863,13 +3883,21 @@ export function apply(ctx, pluginConfig) {
     if (!message) return { ok: false, skipped: 'nothing-to-say' }
 
     // ---- 没真干过就别声称干过（20:14 那条「刚才翻了一圈」是模型现编的，验真只对了「别的」两字就放行）
-    if (claimsPastAction(message)) {
-      const bt = (stateStore.value.browseTasks ?? []).filter((t) => t.status === 'done' && Date.now() - (t.finishedAt || t.at || 0) < 24 * 3600 * 1000)
-      if (bt.length === 0) {
-        stateStore.value.voiceAudit = [ ...(stateStore.value.voiceAudit ?? []), { at: Date.now(), text: message.slice(0, 120), ok: false, reason: 'claim-without-action', why: '说『刚翻过』但最近 24 小时没有一次成功的浏览记录' } ].slice(-20)
-        stateStore.schedule()
-        log('whale: 拦下一句没做过却说得像做过的话：' + message.slice(0, 40))
-        return { ok: false, skipped: 'unreal-claim-without-action' }
+    // 2026-12-23 08:55 更糟：说「备忘录我翻了一遍…已经补进去了」，拿前一晚刷视频的记录顶账。
+    // 现在分两种：说翻过视频 → 看浏览记录；说干完了活 → 看 workTasks 里真 done 的。
+    {
+      const claim = classifyPastClaim(message)
+      if (claim) {
+        const ev = claimEvidence()
+        if (!claimBackedBy(claim.kind, ev)) {
+          const why = claim.kind === 'work'
+            ? '说「已经动手办完了」，但最近 24 小时没有一条真办成的活（workTasks 里没有 done）'
+            : '说「刚翻过」，但最近 24 小时没有一次成功的浏览记录'
+          stateStore.value.voiceAudit = [ ...(stateStore.value.voiceAudit ?? []), { at: Date.now(), text: message.slice(0, 120), ok: false, reason: 'claim-without-action', why, kind: claim.kind } ].slice(-20)
+          stateStore.schedule()
+          log('whale: 拦下一句没做过却说得像做过的话：' + message.slice(0, 40))
+          return { ok: false, skipped: 'unreal-claim-without-action' }
+        }
       }
     }
 

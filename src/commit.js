@@ -58,17 +58,71 @@ export function detectBrowsePromise(text) {
 }
 
 /**
- * 说话里有没有「已经去过了 / 刚翻过」这种已完成的动作声称。
+ * 「我把活干了」——补进去了 / 改好了 / 动过手了 / 备忘录翻了一遍。
+ * 2026-12-23 08:55 真机上的一句假话：「备忘录我翻了一遍，挑出四条……已经补进去了」——
+ * 旧的 claimsPastAction 把它当成了「翻过视频」，又因为 11 小时前确实刷过一次抖音就放行了。
+ * 干活和刷视频不是一种记录，得分开认。
+ */
+const WORK_VERB = '补|改|修|做|办|弄|整理|写|删|加|配|调|测|跑|建|拆|装|搭|干'
+const WORK_DONE_RE = new RegExp(
+  // 「补进去了 / 改出来了」要有「了」才算完成；光说「我这就补进去」是打算，不是做完。
+  '(?:' + WORK_VERB + ')了(?:进去|出来)|' +
+  '(?:' + WORK_VERB + ')(?:完|好)了|' +
+  '已经(?:' + WORK_VERB + ')|动过手|' +
+  '(?:备忘|笔记|记录|文件|代码|长期记忆)(?:我|都|也)?[^，。！？]{0,4}(?:翻|看|读|补)了',
+)
+const WORK_NOT_DONE_RE = /(?:还没|尚未|还没有|没有|没真|没|未)(?:去|真)?(?:补|改|修|做|办|弄|写|动)/
+/** 句尾接着「回来/告诉你/给你看/再…」的是答应去做，不是已做完。 */
+const PROMISE_TAIL_RE = /(?:完|好)(?:了|后)?[^。！？\n]{0,16}(?:回来|再|告诉|给你|拿给|发你|说给你|汇报|回你)/
+
+function workClaim(text) {
+  const t = String(text ?? '')
+  // 一句一句判：一句是真承诺「做完了回来给你看」不影响另一句「已经补进去了」的判。
+  const sentences = t.split(/[。！!？?\n]+/).map((s) => s.trim()).filter(Boolean)
+  for (const s of sentences) {
+    if (WORK_NOT_DONE_RE.test(s)) continue
+    const m = WORK_DONE_RE.exec(s)
+    if (!m) continue
+    const after = s.slice(m.index, m.index + m[0].length + 20)
+    if (PROMISE_TAIL_RE.test(after)) continue
+    return true
+  }
+  return false
+}
+
+/**
+ * 一句「已经做过」的话，有没有对得上号的记录。
+ * 「补进去了」得看做事记录（workTasks 里 done 的），「刚翻过」得看浏览记录（browseTasks 里 done 的）。
+ * 两者不能互相顶账——2026-12-23 08:55 的假话就是拿前一晚翻视频的记录顶了「动过手」。
+ */
+export function claimBackedBy(kind, { browseDone = 0, workDone = 0 } = {}) {
+  if (kind === 'work') return Number(workDone) > 0
+  if (kind === 'browse') return Number(browseDone) > 0
+  return true
+}
+
+/**
+ * 这句「已经做过了」说的是哪一种。
+ * @returns {{ kind: 'work'|'browse' } | null}
+ */
+export function classifyPastClaim(text) {
+  const t = String(text ?? '')
+  if (!t) return null
+  // 先认「活干完了」：补进去了/动过手了 —— 这种得拿做事记录对，不能拿刷视频的记录顶。
+  if (workClaim(t)) return { kind: 'work' }
+  // 「刚才/刚刚/刚」+ 浏览动作 + 「了/一圈」（中间允许平台名、几条）
+  if (/(刚才|刚刚|刚|今天|白天|晚上)[^，。！？]{0,12}(翻|刷|逛|看|找|学)了/.test(t)) return { kind: 'browse' }
+  if (/(翻|刷|逛|看|找)了(一圈|一遍|半天|好一会儿|好久)/.test(t)) return { kind: 'browse' }
+  if (/(刚才|刚刚|刚|已经|今天|白天|晚上)[^，。！？]{0,8}(去了|去过)/.test(t)) return { kind: 'browse' }
+  if (/我(已经)?去过了([，。！!]|$)/.test(t)) return { kind: 'browse' }
+  if (/(已经|已经真)(去)?(翻|刷|看|逛)过/.test(t)) return { kind: 'browse' }
+  return null
+}
+
+/**
+ * 说话里有没有「已经去过了 / 刚翻过 / 已经把活干了」这种已完成的动作声称。
  * 用来在发言验真里拦「根本没干、却说得像干过」。
  */
 export function claimsPastAction(text) {
-  const t = String(text ?? '')
-  if (!t) return false
-  // 「刚才/刚刚/刚」+ 浏览动作 + 「了/一圈」（中间允许平台名、几条）
-  if (/(刚才|刚刚|刚|今天|白天|晚上)[^，。！？]{0,12}(翻|刷|逛|看|找|学)了/.test(t)) return true
-  if (/(翻|刷|逛|看|找)了(一圈|一遍|半天|好一会儿|好久)/.test(t)) return true
-  if (/(刚才|刚刚|刚|已经|今天|白天|晚上)[^，。！？]{0,8}(去了|去过)/.test(t)) return true
-  if (/我(已经)?去过了([，。！!]|$)/.test(t)) return true
-  if (/(已经|已经真)(去)?(翻|刷|看|逛)过/.test(t)) return true
-  return false
+  return classifyPastClaim(text) !== null
 }

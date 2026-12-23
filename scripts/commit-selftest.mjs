@@ -9,7 +9,7 @@
  *   3. 没真干过却说「刚才翻了一圈」的发言，拦下（claimsPastAction）
  */
 import fs from 'node:fs'
-import { detectBrowsePromise, claimsPastAction, promisePlatform } from '../src/commit.js'
+import { detectBrowsePromise, claimsPastAction, classifyPastClaim, claimBackedBy, promisePlatform } from '../src/commit.js'
 
 let pass = 0, fail = 0
 const failures = []
@@ -78,12 +78,21 @@ console.log('=== 3. 没做过却说得像做过 → claimsPastAction ===')
     '我去了啊，翻完拿点真东西回来给你看。', // 「我去了啊」这里是答应要去，不是过去式 → 不应判为声称做过
   ]
   for (const t of notClaimed) check('不误认：' + t.slice(0, 18) + '…', claimsPastAction(t) === false, JSON.stringify({ t, r: claimsPastAction(t) }))
+
+  // 2026-12-23 08:55 真机上一条真的假话：说「已经补进去了」，拿前一晚刷视频的记录顶账。
+  const realLie = '备忘录我翻了一遍，挑出四条能补回当时样子的，已经补进去了——那条「长期记忆别只剩摘要」算是动过手了。另外食欲素那条死路走了三回，这回真换道了，不瞎凑。'
+  check('真机假话：认出是「活干完了」这一类（work）', classifyPastClaim(realLie)?.kind === 'work', JSON.stringify(classifyPastClaim(realLie)))
+  check('「活干完了」只认做事记录：刷过视频不算数', claimBackedBy('work', { browseDone: 1, workDone: 0 }) === false)
+  check('「活干完了」有 workTasks done 才放行', claimBackedBy('work', { browseDone: 0, workDone: 1 }) === true)
+  check('「刚翻过视频」只认浏览记录：办完活不算数', claimBackedBy('browse', { browseDone: 0, workDone: 1 }) === false && claimBackedBy('browse', { browseDone: 1, workDone: 0 }) === true)
+  check('普通承诺「做完了回来给你看」不算「已经做完」', classifyPastClaim('我这就去改，做完了回来给你看结果。')?.kind !== 'work')
+  check('否定「还没补进去」不算声称做完', classifyPastClaim('哪四条还没补进去，说实话。')?.kind !== 'work')
 }
 
 console.log('')
 console.log('=== 4. index.js 接线：承诺 → 真去翻 → 拿真标题回来讲；没成如实说 ===')
 {
-  check('import commit 的三件', (idx.includes("from './src/commit.js'") || idx.includes("loadSrc('commit.js')")) && idx.includes('detectBrowsePromise') && idx.includes('claimsPastAction'))
+  check('import commit 的件（认承诺 / 分「声称做过」的类别 / 按类别对账）', (idx.includes("from './src/commit.js'") || idx.includes("loadSrc('commit.js')")) && idx.includes('detectBrowsePromise') && idx.includes('classifyPastClaim') && idx.includes('claimBackedBy'))
   check('state 里有 browseTasks 存储', idx.includes('browseTasks: [],') && idx.includes('stateStore.value.browseTasks'))
   check('QQ 回复发出后会检查承诺', /pushQqHistory\(qqHistory, 'assistant', reply, Date\.now\(\)\)[\s\S]{0,300}queueBrowseFromReply\(reply\)/.test(idx))
   check('queueBrowseFromReply 存任务并真去跑 runBrowseTask', idx.includes('const queueBrowseFromReply = (reply) =>') && idx.includes('runBrowseTask(task)'))
@@ -144,12 +153,15 @@ console.log('=== 7. QQ 回复通道也要拦「没做过却说做过」===')
   const a = idx.indexOf("  const answerQq = async (item) => {")
   const b = idx.indexOf("  const stopQqWs = () => {")
   const seg = idx.slice(a, b)
-  check('answerQq 里调用了 claimsPastAction', seg.includes('claimsPastAction(reply)'))
-  check('拦之前先查最近 24h 有没有「读到标题」的完成浏览', seg.includes("status === 'done'") && seg.includes('(t.seen ?? []).length > 0') && seg.includes('24 * 3600 * 1000'))
+  check('answerQq 里按类别认「做过的声称」（classifyPastClaim(reply)）', seg.includes('classifyPastClaim(reply)'))
+  check('answerQq 里先取证据再按类别对账（claimBackedBy）', seg.includes('claimEvidence()') && seg.includes('claimBackedBy(claim.kind'))
+  check('两类证据分开算：浏览 done+seen / 做事 done+report，都在 24h 内', /const claimEvidence = \(now = Date\.now\(\)\) =>/.test(idx) && idx.includes("t.status === 'done' && (t.seen ?? []).length > 0") && idx.includes("t.status === 'done' && String(t.report ?? '').trim()") && idx.includes('24 * 3600 * 1000'))
   check('拦下时记 voiceAudit（channel qq）', seg.includes("channel: 'qq'") && seg.includes('claim-without-action'))
   check('拦下后不装死：发一句「刚才那句是嘴上说说」并排真浏览任务', seg.includes('刚才那句「翻过了」是嘴上说说，我还没真去') && seg.includes('queueBrowseFromReply(honest)'))
-  check('拦下时那段 reply 不进历史/记忆', seg.indexOf('pushQqHistory(qqHistory, \'assistant\', reply') > seg.indexOf('claimsPastAction(reply)'))
+  check('拦下时那段 reply 不进历史/记忆', seg.indexOf('pushQqHistory(qqHistory, \'assistant\', reply') > seg.indexOf('classifyPastClaim(reply)'))
   check('「刚才那句是嘴上说说…现在真去」本身会被当成承诺', !!detectBrowsePromise('刚才那句「翻过了」是嘴上说说，我还没真去。现在真去，翻完把看到的说给你。'))
+  check('说「活干完了」而没干：老实认「还没动手」，不拿刷视频的记录顶', seg.includes('刚才那句「办完了」是嘴上说说，其实还没动手') && seg.includes("claim.kind === 'browse'"))
+  check('主动说话里也按类别对账（说话验真前的关口）', idx.includes("const why = claim.kind === 'work'") && idx.includes('真办成的活（workTasks 里没有 done）'))
 }
 
 console.log('')
