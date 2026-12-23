@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.13] — 2026-12-23
+
+- 新增 `qq-claim-guard-e2e-selftest`（2 场景 15 项）：假 OneBot + 假模型 + 假会话，把「QQ 上没做过却说做过」的拦截整条路真走一遍。A：没有任何 workTask 时模型回 08:55 那句假话 → 假话发不出去、发的是「还没动手」的认错、voiceAudit 记 claim-without-action（channel=qq, kind=work）、那句話不进历史；B：今天真有一条 done 带结果的活 → 同样的话允许发。之前只有纯函数单测，这条链路从没在假 OneBot 上跑过。全套 46→47 套。
+
+
 ## [0.37.12] — 2026-12-23
 
 - scrubFalseClaims 还漏两处：自主琢磨 `thinkAboutIntent` 的 memories，以及 `buildQuestionPrompt` 的小本子 / 最近聊天。旧假话从这两个入口照样喂进去，它自己琢磨时会把「已经补进去了」当真。现在两处都按证据抹掉；commit 自测 111→113。全套 46 套。
