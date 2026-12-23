@@ -75,10 +75,11 @@ const {
 } = await loadSrc('agency.js')
 const {
   researchQuery, searchWeb, renderResearch, buildResearchPrompt, parseBingResults, buildQuestionPrompt, cleanQuestion,
+  researchMatches, queryCoverage,
 } = await loadSrc('research.js')
 const {
   createAgenda, openAgendas, openAgenda, stepAgenda, markStuck, archiveStale, renderAgenda, agendaView,
-  AGENDA_LIMITS, isAgendaActionAllowed,
+  parkAgenda, parkedRecently, AGENDA_LIMITS, isAgendaActionAllowed,
 } = await loadSrc('agenda.js')
 const {
   FAIL, FAIL_POLICY, classifyError, recordFail, shouldRetry, clearFail, failureSummary, beat, heartbeatSummary, explainQuiet, quotaResetAt,
@@ -3832,11 +3833,20 @@ export function apply(ctx, pluginConfig) {
       if (query.startsWith('弄明白：')) query = query.slice(4)
       if (!query) {
         const notes = (stateStore.value.notebook ?? []).filter((n) => n.kind === 'thought').slice(-2).map((n) => ({ ...n, text: scrubThink(n.text) }))
+        // 刚放下的那条别马上又挑回来：放一放就是放一放，换个方向。
+        try {
+          const justParked = (stateStore.value.agenda?.items ?? []).filter((a) => a.status === 'archived' && Number(a.stuckAt) > 0 && Date.now() - Number(a.stuckAt) < 6 * 3600 * 1000).map((a) => a.title)
+          if (justParked.length > 0) notes.push({ text: `刚放下的（6 小时内别再挑回来）：${justParked.join('；')}` })
+        } catch {}
         const recent = (qqHistory.messages ?? []).slice(-3).map((m) => ({ ...m, text: scrubThink(m.text) }))
         try {
           const qMessages = [{ role: 'user', content: [{ type: 'text', text: buildQuestionPrompt({ intent, notes, recent, memories }) }], source: { kind: 'user' } }]
           const picked = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages: qMessages, maxTokens: 200, temperature: 0.9, timeoutMs })
           query = cleanQuestion(picked)
+          if (query && parkedRecently(stateStore.value.agenda, `弄明白：${query}`)) {
+            log(`whale: 刚放下的「${query}」又被挑回来了，这回不查它`)
+            query = ''
+          }
         } catch (error) { noteFail('question', error); query = '' }
         // 没线索、但问出了一个具体问题 → 自己开一条线索，隔天还记得
         if (query && !agenda) {
@@ -3878,14 +3888,30 @@ export function apply(ctx, pluginConfig) {
 
     // 推进手里的线索（没线索就算了；线索是做事，不是每想一次就得开一个）
     let agendaId = ''
+    let parked = null
     if (agenda) {
       agendaId = agenda.id
       const finished = /想明白了|搞懂了|弄明白了|结论是|原来是这样|搞清楚了/.test(text)
       if (finished) stepAgenda(stateStore.value.agenda, agenda.id, { kind: 'done', text: text.slice(0, 200) }, Date.now())
-      else stepAgenda(stateStore.value.agenda, agenda.id, { kind: 'thought', text }, Date.now())
+      else {
+        // 这一步到底有没有进展：查了却不对题、或自己都说「又扑空了 / 没沾着 / 没查到」，就不算往前走了。
+        // 之前这里一律记 thought 并把 stuck 清零，所以同一条线索每 15 分钟搜同一句、六步全在原地，stuck 一直是 0。
+        const stale = research && !researchMatches(research.query, research.results)
+        const deadEnd = /又扑空|扑空了|没沾着|没沾到|没查到|查不到|不对题|全是睡眠科普|这条道.*堵死|这条路.*走不通|网上.*走不通|白查了/.test(text)
+        if (research && !stale && !deadEnd) stepAgenda(stateStore.value.agenda, agenda.id, { kind: 'research', text: `${research.query}：${text}` }, Date.now())
+        else if (stale || deadEnd) {
+          const why = stale ? `搜「${research.query}」回来的东西不对题（没沾着正题）` : '这一步没查到东西'
+          markStuck(stateStore.value.agenda, agenda.id, why, Date.now())
+          const it = (stateStore.value.agenda?.items ?? []).find((a) => a.id === agenda.id)
+          if (it && Number(it.stuck) >= 3) {
+            parkAgenda(stateStore.value.agenda, agenda.id, `连着 ${it.stuck} 步没查到东西，先放一放`, Date.now())
+            parked = { id: agenda.id, why: it.closeWhy }
+          }
+        } else stepAgenda(stateStore.value.agenda, agenda.id, { kind: 'thought', text }, Date.now())
+      }
     }
     stateStore.schedule()
-    return { ok: true, text, ...(agendaId ? { agenda: agendaId } : {}), ...(research ? { researched: research.query, results: research.results.length } : {}) }
+    return { ok: true, text, ...(agendaId ? { agenda: agendaId } : {}), ...(parked ? { parked } : {}), ...(research ? { researched: research.query, results: research.results.length } : {}) }
   }
 
   /** 最近 24 小时真干成的事：刷过视频（browseTasks done）/ 办完活（workTasks done）。两类分开算。 */

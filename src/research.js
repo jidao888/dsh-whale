@@ -84,6 +84,31 @@ function queryTerms(q) {
 }
 
 /**
+ * 查询实词在结果里命中了多少（0~1）。resultsRelevant 只看「有没有沾上一个实词」——
+ * 真机那句「睡眠剥夺后食欲素神经元激活和进食量增加的动物实验」只中了「睡眠」也算对题，
+ * 搜出来全是睡眠科普，线索却照常往下走。这里量覆盖率，给「这一步有没有进展」用。
+ */
+export function queryCoverage(query, results) {
+  const terms = queryTerms(query)
+  const list = Array.isArray(results) ? results : []
+  if (terms.size === 0) return { ratio: list.length > 0 ? 1 : 0, hit: 0, total: 0 }
+  const hay = list.map((r) => `${r.title ?? ''} ${r.snippet ?? ''}`).join(' ').toLowerCase()
+  let hit = 0
+  for (const t of terms) if (hay.includes(t)) hit++
+  return { ratio: hit / terms.size, hit, total: terms.size }
+}
+
+/**
+ * 查出来的东西跟问题对不对得上：实词命中不到五分之一就算没对上。
+ * 真机那条 19 个实词只中「睡眠」一个（0.053）；正常的问答（「为什么困…想吃东西」）是 0.36。
+ */
+export function researchMatches(query, results) {
+  if (!Array.isArray(results) || results.length === 0) return false
+  const c = queryCoverage(query, results)
+  return c.total === 0 ? true : c.ratio >= 0.2
+}
+
+/**
  * 结果跟问题是否对得上：标题+摘要里至少要出现查询里的实词。
  * Bing 把「为什么困到不行的时候反而更想吃东西」答成一堆「为」字词典页 —— 词全不沾，直接判不对题。
  */
@@ -206,7 +231,12 @@ export function renderResearch(result, max = 4) {
     return `关于「${result?.query ?? ''}」没查到东西（${result?.error || '无结果'}）。`
   }
   const lines = result.results.slice(0, max).map((r, i) => `${i + 1}. ${r.title}${r.snippet ? ' — ' + r.snippet : ''}`)
-  return `关于「${result.query}」查到的（网上的说法，不一定对）：\n${lines.join('\n')}`
+  // 搜到的全是沾点边、没答到点上的东西（真机：问食欲素神经元，回来一堆睡眠科普）——明说，别当成查到答案了
+  const off = queryCoverage(result.query, result.results)
+  const note = off.total > 0 && !researchMatches(result.query, result.results)
+    ? `\n（注意：这些结果跟「${result.query}」基本不沾边——${off.total} 个关键实词只中了 ${off.hit} 个。没查到就是没查到，别拿它们当答案。）`
+    : ''
+  return `关于「${result.query}」查到的（网上的说法，不一定对）：\n${lines.join('\n')}${note}`
 }
 
 /** 真的去查以后，让她自己写下想法用的提示词。 */

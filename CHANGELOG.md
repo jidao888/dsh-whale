@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.14] — 2026-12-23
+
+- 自主线索「弄明白：睡眠剥夺后食欲素神经元激活…」从 10:43 起每 15 分钟搜同一句，六步全是「又扑空了」，stuck 一直是 0。原因：`thinkAboutIntent` 里 `stepAgenda` 不管有没有进展一律记 thought 并把 stuck 清零，`markStuck` / `parkAgenda` 形同注释。现在：搜索结果的实词命中率不到 1/5（`researchMatches`，真机那句 19 个词只中「睡眠」=0.053）或它自己写了「又扑空/没沾着/没查到」→ `markStuck`；连着 3 步没进展 → `parkAgenda` 放一放（归档，不写 result，不装成做完了）；刚放下的 6 小时内不会被重新挑回来。`renderResearch` 对不沾边的结果明说「别当答案」。agenda 自测 34→47、research 47→60，全套 47 套。
+
+
 ## [0.37.13] — 2026-12-23
 
 - 新增 `qq-claim-guard-e2e-selftest`（2 场景 15 项）：假 OneBot + 假模型 + 假会话，把「QQ 上没做过却说做过」的拦截整条路真走一遍。A：没有任何 workTask 时模型回 08:55 那句假话 → 假话发不出去、发的是「还没动手」的认错、voiceAudit 记 claim-without-action（channel=qq, kind=work）、那句話不进历史；B：今天真有一条 done 带结果的活 → 同样的话允许发。之前只有纯函数单测，这条链路从没在假 OneBot 上跑过。全套 46→47 套。

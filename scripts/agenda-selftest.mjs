@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import {
   createAgenda, openAgendas, openAgenda, stepAgenda, markStuck, archiveStale, renderAgenda, agendaView,
-  AGENDA_LIMITS, AGENDA_ALLOWED_KINDS, isAgendaActionAllowed,
+  parkAgenda, parkedRecently, AGENDA_LIMITS, AGENDA_ALLOWED_KINDS, isAgendaActionAllowed,
 } from '../src/agenda.js'
 
 let pass = 0, fail = 0
@@ -72,6 +72,26 @@ console.log('=== 3. 走满步数 / 卡住 三次 / 太久没动 ===')
   const z = openAgenda(c, { title: '放太久' }, T0)
   check('不到 72h 不归档', archiveStale(c, T0 + 71 * H) === 0)
   check('超过 72h 归档并写原因', archiveStale(c, T0 + 73 * H) === 1 && z.status === 'archived' && z.closeWhy.includes('小时没动'))
+
+  // 真机 2026-12-23：一条线索从 10:43 到 13:15 每 15 分钟搜同一句，六步全是「又扑空了」。
+  // stepAgenda 每次都记成 thought 并把 stuck 清零——所以永远到不了「三次没进展」。
+  // 现在没进展走 markStuck，三步就 parkAgenda 放一放。
+  const d = createAgenda()
+  const w = openAgenda(d, { title: '弄明白：睡眠剥夺后食欲素神经元激活…' }, T0)
+  for (let i = 0; i < 2; i++) markStuck(d, w.id, '又扑空了', T0 + i)
+  check('两步没进展：还开着，stuck=2，没 stuckAt', w.status === 'open' && w.stuck === 2 && !w.stuckAt)
+  markStuck(d, w.id, '又扑空了', T0 + 2)
+  const parked = parkAgenda(d, w.id, '连着 3 步没查到东西，先放一放', T0 + 3)
+  check('三步没进展 → parkAgenda 放一放（归档，不是删掉）', !!parked && w.status === 'archived' && w.closeWhy.includes('先放一放') && w.closedAt === T0 + 3)
+  check('放一放不装成做成了：没写 result，steps 里还留着三次没进展', w.result === '' && w.steps.filter((s) => s.kind === 'stuck').length === 3)
+  check('已经归档的不能再 park', parkAgenda(d, w.id, '再放一次', T0 + 4) === null)
+  check('parkedRecently：刚放下 6 小时内算「刚被放下」', parkedRecently(d, w.title, T0 + 5 * H) === true)
+  check('parkedRecently：不为别的线索背锅', parkedRecently(d, '弄明白：别的事', T0 + 5 * H) === false)
+  check('parkedRecently：超过 6 小时可以重新问', parkedRecently(d, w.title, T0 + 7 * H) === false)
+  const e = createAgenda()
+  const v = openAgenda(e, { title: '弄明白：正常归档的' }, T0)
+  archiveStale(e, T0 + 73 * H)
+  check('parkedRecently：只是放太久归档的（没没进展）不算刚放下', v.status === 'archived' && parkedRecently(e, v.title, T0 + 74 * H) === false)
 }
 
 console.log('')
@@ -106,6 +126,9 @@ console.log('=== 6. index.js 接线 ===')
   check('每次节拍归档太久没动的', /archiveStale\(stateStore\.value\.agenda/.test(src))
   check('提示词带线索', /renderAgenda\(stateStore\.value\.agenda, 2\)/.test(src))
   check('/state 暴露 agenda', /agenda: (?:safeCall\(\(\) => )?agendaView\(stateStore\.value\.agenda/.test(src))
+  check('没进展要走 markStuck（不是一律 thought 清零）', /markStuck\(stateStore\.value\.agenda, agenda\.id, why, Date\.now\(\)\)/.test(src) && /Number\(it\.stuck\) >= 3/.test(src) && /parkAgenda\(stateStore\.value\.agenda, agenda\.id/.test(src))
+  check('查了不对题算没进展', /researchMatches\(research\.query, research\.results\)/.test(src) && /const deadEnd =/.test(src))
+  check('刚放下的 6 小时内不再挑回来', /parkedRecently\(stateStore\.value\.agenda, `弄明白：\$\{query\}`\)/.test(src) && /刚放下的（6 小时内别再挑回来）/.test(src))
 }
 
 console.log('')

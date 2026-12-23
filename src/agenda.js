@@ -109,6 +109,33 @@ export function markStuck(agenda, id, why = '', now = Date.now()) {
   return item
 }
 
+/**
+ * 把一条线索放一放：不删、不装成做完了，只是不再接着追。
+ * 真机那条「睡眠剥夺后食欲素神经元…」从 10:43 起每 15 分钟搜同一句、步数从 1 涨到 6，
+ * 一直开在那儿接着转；走满 maxSteps 才归档，太晚了。
+ */
+export function parkAgenda(agenda, id, why = '', now = Date.now()) {
+  const item = (agenda?.items ?? []).find((a) => a.id === id)
+  if (!item || item.status !== 'open') return null
+  item.status = 'archived'
+  item.closedAt = now
+  item.closeWhy = String(why || '先放一放').slice(0, 160)
+  if (!item.stuckAt) item.stuckAt = now
+  agenda.updatedAt = now
+  return item
+}
+
+/**
+ * 这个问题是不是刚被「放一放」过（最近 hours 小时内因没进展归档）。
+ * 放了之后再让模型自由挑问题，它很可能又挑回同一个——那线索就白放了。
+ */
+export function parkedRecently(agenda, title, now = Date.now(), hours = 6) {
+  const t = String(title ?? '').trim()
+  if (!t) return false
+  return (agenda?.items ?? []).some((a) =>
+    a.title === t && a.status === 'archived' && nowOf(a.stuckAt) > 0 && now - nowOf(a.stuckAt) < hours * 3600 * 1000)
+}
+
 /** 太久没动的自动归档（纯函数，返回归档了几条）。 */
 export function archiveStale(agenda, now = Date.now(), staleHours = AGENDA_LIMITS.staleHours) {
   let n = 0

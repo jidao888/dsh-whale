@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs'
 import {
   researchQuery, parseBingResults, searchWeb, renderResearch, buildResearchPrompt,
   buildQuestionPrompt, cleanQuestion, parseSoResults, resultsRelevant, SEARCH_ENGINES,
+  queryCoverage, researchMatches,
 } from '../src/research.js'
 
 let pass = 0, fail = 0
@@ -106,6 +107,24 @@ console.log('=== 3b. 相关性判断 / 360 解析 ===')
   check('360 解析 2 条', so.length === 2 && so[0].title.includes('想吃东西') && so[0].snippet.includes('激素'))
   check('360 去重/limit', parseSoResults(SO_FIXTURE, 1).length === 1)
   check('垃圾 HTML 不炸', parseSoResults('<html>x</html>').length === 0)
+
+  // 真机 2026-12-23：「睡眠剥夺后食欲素神经元激活和进食量增加的动物实验」搜出来四条睡眠科普，
+  // 只有「睡眠」二字沾边，resultsRelevant 仍算对题。覆盖率量得出来，才算得上「这一步有没有进展」。
+  const LIVE_Q = '睡眠剥夺后食欲素神经元激活和进食量增加的动物实验'
+  const LIVE_JUNK = [
+    { title: '睡眠（医学名词）_百度百科', snippet: '睡眠（sleep），人一生中有三分之一的时间是在睡眠中度过，睡眠是生命的需要' },
+    { title: '睡眠建议：改善睡眠的 6 个步骤 - 妙佑医疗国际', snippet: '从工作压力和家庭责任再到疾病，有许多因素都可能影响一夜安眠' },
+  ]
+  const cov = queryCoverage(LIVE_Q, LIVE_JUNK)
+  check('覆盖率：真机那条只中了 1 个词（约 0.05）', cov.hit === 1 && cov.total >= 15 && cov.ratio < 0.1, JSON.stringify(cov))
+  check('覆盖率：这四条睡眠科普不算对上问题', researchMatches(LIVE_Q, LIVE_JUNK) === false)
+  const covGood = queryCoverage('食欲素 睡眠剥夺 进食', [{ title: '食欲素与睡眠剥夺后进食的研究', snippet: 'orexin 神经元 进食量' }])
+  check('覆盖率：沾题的结果算对上', covGood.ratio === 1 && researchMatches('食欲素 睡眠剥夺 进食', [{ title: '食欲素与睡眠剥夺后进食的研究', snippet: 'orexin 神经元 进食量' }]) === true)
+  check('覆盖率：没结果 / 空查询不炸', queryCoverage('食欲素', []).ratio === 0 && researchMatches('食欲素', []) === false && queryCoverage('', [{ title: 'x' }]).ratio === 1)
+  const offNote = renderResearch({ query: LIVE_Q, results: LIVE_JUNK })
+  check('给模型看的时候点破「基本不沾边，别当答案」', offNote.includes('基本不沾边') && offNote.includes('别拿它们当答案'))
+  const onNote = renderResearch({ query: '食欲素 睡眠剥夺 进食', results: [{ title: '食欲素与睡眠剥夺后进食的研究', snippet: 'orexin 神经元 进食量' }] })
+  check('沾题的结果不加这句', !onNote.includes('基本不沾边'))
 }
 
 console.log('')
