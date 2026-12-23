@@ -128,6 +128,20 @@ export function classifyPastClaim(text) {
 }
 
 /**
+ * 旧消息里那些「没真做过的声称」不能原样再喂给模型。
+ * 10:58 那句「我动手补了几条记忆」就是接着 08:55 那条已经发出去的假话说的：
+ * 历史里躺着它自己说过的「已经补进去了」，模型当成了事实。喂回去之前得把这种句子抹掉。
+ */
+export function scrubFalseClaims(text, ev = {}) {
+  const t = String(text ?? '')
+  if (!t) return t
+  const claim = classifyPastClaim(t)
+  if (!claim) return t
+  if (claimBackedBy(claim.kind, ev)) return t
+  return '（这句当时只是嘴上说，没真做过，不算数）'
+}
+
+/**
  * 说话里有没有「已经去过了 / 刚翻过 / 已经把活干了」这种已完成的动作声称。
  * 用来在发言验真里拦「根本没干、却说得像干过」。
  */

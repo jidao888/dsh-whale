@@ -63,7 +63,7 @@ const { humanityOf, renderHumanity, humanityView, SEVEN_SINS, FIVE_POISONS, SIX_
 const {
   createQqHistory, pushQqHistory, buildQqSystem, toModelMessages, collectStreamText, trimReply, askModel,
 } = await loadSrc('qqchat.js')
-const { detectBrowsePromise, classifyPastClaim, claimBackedBy, promisePlatform } = await loadSrc('commit.js')
+const { detectBrowsePromise, classifyPastClaim, claimBackedBy, scrubFalseClaims, promisePlatform } = await loadSrc('commit.js')
 const { detectWorkPromise, buildWorkPrompt, createWorkTask, reduceWorkEvent, renderWorkReport } = await loadSrc('workPromise.js')
 const {
   INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, buildMindSystem, buildMindPrompt,
@@ -973,7 +973,10 @@ export function apply(ctx, pluginConfig) {
         const hits = memory.search(String(item.text ?? ''), { limit: 3, excludeSessionId: lastActiveSessionId, reinforceHits: false })
         for (const h of hits) remember.push(h.text)
       } catch {}
-      let qqExtra = remember.length ? `你想起以前聊过的（不是这轮内容）：${remember.join('；')}` : ''
+      // 回忆里搜出来的旧话也可能是假话（08:55/10:58 已经写进了记忆索引）：喂回去之前同样抹掉。
+      const claimEv = claimEvidence()
+      const scrub = (t) => scrubFalseClaims(t, claimEv)
+      let qqExtra = remember.length ? `你想起以前聊过的（不是这轮内容）：${remember.map(scrub).join('；')}` : ''
       // 她自己在想的事 / 刚琢磨出的想法也带进聊天，对话才接得上
       try {
         const ag = renderAgenda(stateStore.value.agenda, 2)
@@ -990,7 +993,9 @@ export function apply(ctx, pluginConfig) {
       // QQ 的对话也进记忆索引（独立 session id，主会话召回时能看到「主人从 QQ 说过什么」）
       try { memory.add({ sessionId: `qq-${item.userId ?? ''}`, seq: 0, time: startedAt, role: 'user', text: String(item.text ?? '') }) } catch {}
       try { if (settings().mood?.enabled !== false) stateStore.value.emotion = applyStimulus(stateStore.value.emotion, String(item.text ?? '')) } catch {}
-      const messages = toModelMessages({ messages: qqHistory.messages.slice(0, -1) }, item.text, { provider, model })
+      // 旧消息里那些已经查实的假话不能再原样喂回去：10:58 就是接着 08:55 那条「已经补进去了」说的。
+      // 只抹掉「对不上账」的声称（按类别查证据），没做过的事不留在模型眼前当事实。
+      const messages = toModelMessages({ messages: qqHistory.messages.slice(0, -1).map((m) => ({ ...m, text: scrub(m.text) })) }, item.text, { provider, model })
       // 4) 流式调用（带超时保护；askModel 负责超时/中止/空回复原因）
       const timeoutMs = Math.max(10, Number(s.chat?.replyTimeoutSeconds ?? 60)) * 1000
       let reply = ''
@@ -3912,7 +3917,12 @@ export function apply(ctx, pluginConfig) {
     const timeoutMs = Math.max(10, Number(s.chat?.replyTimeoutSeconds ?? 60)) * 1000
     let ledger = ''
     try { ledger = workLedger(stateStore.value.workTasks ?? [], Date.now()) } catch {}
-    const messages = [{ role: 'user', content: [{ type: 'text', text: buildGroundedVoicePrompt({ intent, notes, recent, memories, ledger }) }], source: { kind: 'user' } }]
+    // 回忆/最近聊天里那些已经查实的假话同样抹掉：不想让它在主动说话时接着自己的谎话往下说。
+    const voiceEv = claimEvidence()
+    const safeNotes = notes.map((n) => ({ ...n, text: scrubFalseClaims(n.text, voiceEv) }))
+    const safeRecent = recent.map((m) => ({ ...m, text: scrubFalseClaims(m.text, voiceEv) }))
+    const safeMemories = memories.map((t) => scrubFalseClaims(t, voiceEv))
+    const messages = [{ role: 'user', content: [{ type: 'text', text: buildGroundedVoicePrompt({ intent, notes: safeNotes, recent: safeRecent, memories: safeMemories, ledger }) }], source: { kind: 'user' } }]
     let raw
     try {
       raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildGroundedVoiceSystem({ persona: personaText(), growth: growthText(), mood: moodText() }), messages, maxTokens: 600, temperature: 0.85, timeoutMs })

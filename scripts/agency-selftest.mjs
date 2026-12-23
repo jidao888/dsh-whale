@@ -148,7 +148,7 @@ console.log('=== 5. 主动说话：只说真事引出来的话，不许演身体
   check('昨天的办成不算今天', workLedger([{ status: 'done', report: '昨天的事', finishedAt: now - 2 * 24 * 3600 * 1000 }], now).includes('一件真办成的活也没有'))
   const withLedger = buildGroundedVoicePrompt({ intent: { text: 'x' }, ledger: empty })
   check('主动说话的提问里带着这份清单', withLedger.includes('一件真办成的活也没有'))
-  check('index：QQ 回复和主动说话两处都把清单塞给模型', /qqExtra \+= .*workLedger\(stateStore\.value\.workTasks/.test(src) && /ledger = workLedger\(stateStore\.value\.workTasks/.test(src) && /buildGroundedVoicePrompt\(\{ intent, notes, recent, memories, ledger \}\)/.test(src))
+  check('index：QQ 回复和主动说话两处都把清单塞给模型', /qqExtra \+= .*workLedger\(stateStore\.value\.workTasks/.test(src) && /ledger = workLedger\(stateStore\.value\.workTasks/.test(src) && /buildGroundedVoicePrompt\(\{ intent, notes: safeNotes, recent: safeRecent, memories: safeMemories, ledger \}\)/.test(src))
 }
 
 console.log('')

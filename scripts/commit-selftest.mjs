@@ -9,7 +9,7 @@
  *   3. 没真干过却说「刚才翻了一圈」的发言，拦下（claimsPastAction）
  */
 import fs from 'node:fs'
-import { detectBrowsePromise, claimsPastAction, classifyPastClaim, claimBackedBy, promisePlatform } from '../src/commit.js'
+import { detectBrowsePromise, claimsPastAction, classifyPastClaim, claimBackedBy, scrubFalseClaims, promisePlatform } from '../src/commit.js'
 
 let pass = 0, fail = 0
 const failures = []
@@ -95,6 +95,25 @@ console.log('=== 3. 没做过却说得像做过 → claimsPastAction ===')
   check('「补了几条记忆」也要认（动词+了+数量+记忆/备忘）', classifyPastClaim('我刚补了几条记忆。')?.kind === 'work' && classifyPastClaim('我改了两条备忘。')?.kind === 'work')
   check('不误伤：写了一段话 / 做了个决定 不算「做完的活」', classifyPastClaim('我写了一段话给你。') === null && classifyPastClaim('我刚做了个决定，明天再说。') === null)
   check('问句不算（「你说我补了几条记忆？」是在问，不是声称）', classifyPastClaim('你说我补了几条记忆？') === null && classifyPastClaim('我是不是补了几条记忆？') === null)
+}
+
+console.log('')
+console.log('=== 9. 旧消息里已经查实的假话，喂回给模型之前抹掉（不然它接着自己的谎话往下说） ===')
+{
+  const lie08 = '备忘录我翻了一遍，挑出四条能补回当时样子的，已经补进去了——那条「长期记忆别只剩摘要」算是动过手了。'
+  const lie10 = '就是我前面话说得太绕了。简单讲：我动手补了几条记忆，接下来想换个说法去查食欲素那事，就这样。'
+  const noWork = { browseDone: 1, workDone: 0 }
+  const s08 = scrubFalseClaims(lie08, noWork)
+  const s10 = scrubFalseClaims(lie10, noWork)
+  check('没做事：08:55 那句被换成「没真做过、不算数」', s08.includes('没真做过') && !s08.includes('已经补进去了'), s08)
+  check('没做事：10:58 那句也被换掉', s10.includes('没真做过') && !s10.includes('我动手补了几条记忆'), s10)
+  check('真办成了（workDone>0）：旧话原样留着', scrubFalseClaims(lie08, { browseDone: 0, workDone: 1 }) === lie08)
+  check('普通消息、承诺不受影响', scrubFalseClaims('在的，今天还行', noWork) === '在的，今天还行' && scrubFalseClaims('我这就去查', noWork) === '我这就去查')
+  check('空值安全', scrubFalseClaims('', noWork) === '' && scrubFalseClaims(null, noWork) === '')
+  // 接线：QQ 回复与主动说话两条路都先抹再喂
+  check('QQ 回复：历史先 scrubFalseClaims 再交给模型', idx.includes('const messages = toModelMessages({ messages: qqHistory.messages.slice(0, -1).map((m) => ({ ...m, text: scrub(m.text) })) }, item.text, { provider, model })') && idx.includes('const scrub = (t) => scrubFalseClaims(t, claimEv)'))
+  check('主动说话：notes / recent / memories 三处都先抹', idx.includes('const safeNotes = notes.map((n) => ({ ...n, text: scrubFalseClaims(n.text, voiceEv) }))') && idx.includes('const safeRecent = recent.map((m) => ({ ...m, text: scrubFalseClaims(m.text, voiceEv) }))') && idx.includes('const safeMemories = memories.map((t) => scrubFalseClaims(t, voiceEv))'))
+  check('import 了 scrubFalseClaims', idx.includes('scrubFalseClaims'))
 }
 
 console.log('')
