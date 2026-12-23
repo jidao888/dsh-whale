@@ -30,6 +30,7 @@ const order = [
   'ui-contract-selftest.mjs',
   'input-selftest.mjs',
   'settings-selftest.mjs',
+  'settings-sections-selftest.mjs',
   'portability-selftest.mjs',
   'learn-selftest.mjs',
   'stimulus-selftest.mjs',

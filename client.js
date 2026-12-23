@@ -303,6 +303,27 @@ window.__ModuleLoader__.load({
       qqTaskFailed: '没办成',
       qqReportPending: '回报没发出去，会再试',
       qqBrowse: '说要去翻的短视频',
+      // 「全部设置」分组标题（以前直接用 raw 键名：memory.brain / chat.onebot / shortvideo…）
+      secRoot: '总开关',
+      secMemory: '记忆',
+      secMemoryBrain: '记忆 · 类人脑（衰减、巩固、遗忘、联想）',
+      secMemoryLayers: '记忆分层（细节 → 褪色 → 沉淀）',
+      secMood: '情绪',
+      secGrowth: '成长印记',
+      secAffect: '三层情感',
+      secRhythm: '生活节律',
+      secProjects: '跨日项目',
+      secContact: '联系协调（主动找主人）',
+      secHuman: '人味（七宗罪 · 五毒 · 六欲 · 四戒 · 四贼）',
+      secAgency: '自主的小日子（睡、醒、饿）',
+      secUpgrade: '自主升级',
+      secEighteen: '18 层记忆',
+      secLearning: '学习',
+      secFreeApi: '免费模型额度',
+      secAutonomy: '自主（念头、发声、频率）',
+      secShortvideo: '短视频',
+      secChat: '聊天（QQ）',
+      secChatOnebot: 'QQ · OneBot 协议端',
     }
 
     const EN = {
@@ -571,6 +592,26 @@ window.__ModuleLoader__.load({
       qqTaskFailed: 'failed',
       qqReportPending: 'report not sent, will retry',
       qqBrowse: 'Short-video promises',
+      secRoot: 'Master switch',
+      secMemory: 'Memory',
+      secMemoryBrain: 'Memory · human-like (decay, consolidate, forget, associate)',
+      secMemoryLayers: 'Memory layers (detail → fade → sediment)',
+      secMood: 'Emotions',
+      secGrowth: 'Growth marks',
+      secAffect: 'Three-layer affect',
+      secRhythm: 'Daily rhythm',
+      secProjects: 'Multi-day projects',
+      secContact: 'Contact pacing (reaching out)',
+      secHuman: 'Humanity (sins · poisons · desires · fasts · thieves)',
+      secAgency: 'Little daily life (sleep, wake, hunger)',
+      secUpgrade: 'Self-upgrade',
+      secEighteen: 'Memory, 18 layers',
+      secLearning: 'Learning',
+      secFreeApi: 'Free model quota',
+      secAutonomy: 'Autonomy (intents, speaking, rate)',
+      secShortvideo: 'Short video',
+      secChat: 'Chat (QQ)',
+      secChatOnebot: 'QQ · OneBot endpoint',
     }
 
     /** 页面可能挂在子路径下，接口跟着挂载点走。 */
@@ -2270,6 +2311,22 @@ window.__ModuleLoader__.load({
         }
 
         if (tab === 'all') {
+          // 「全部设置」里每一组是一个设置前缀（memory.brain / chat.onebot / shortvideo…）。
+          // 以前直接把前缀当标题显示，满屏英文键；这里给每组一个人话名字，认不出的才回退到键名。
+          const SECTION_LABEL_KEYS = {
+            memory: 'secMemory', 'memory.brain': 'secMemoryBrain', 'memory.layers': 'secMemoryLayers',
+            mood: 'secMood', growth: 'secGrowth', affect: 'secAffect', rhythm: 'secRhythm',
+            projects: 'secProjects', contact: 'secContact', human: 'secHuman', agency: 'secAgency',
+            upgrade: 'secUpgrade', eighteen: 'secEighteen', learning: 'secLearning', freeApi: 'secFreeApi',
+            autonomy: 'secAutonomy', shortvideo: 'secShortvideo', chat: 'secChat', 'chat.onebot': 'secChatOnebot',
+            '（总开关）': 'secRoot',
+          }
+          const sectionLabel = (sec) => {
+            const key = SECTION_LABEL_KEYS[sec]
+            if (!key) return sec
+            const text = t(key)
+            return text && text !== key ? text : sec
+          }
           const sections = {}
           const walk = (obj, prefix) => {
             for (const [k, v] of Object.entries(obj || {})) {
@@ -2296,7 +2353,7 @@ window.__ModuleLoader__.load({
           body = h(Card, {},
             h('p', { style: C.hint }, t('allHint') + '  （共 ' + count + ' 项）'),
             ...Object.entries(sections).map(([sec, items]) => h('div', { key: 'sec-' + sec, style: { marginBottom: 16 } },
-              h('div', { style: { ...C.label, marginTop: 12, marginBottom: 6, color: THEME.accent, fontWeight: 700, letterSpacing: '0.03em' } }, sec),
+              h('div', { style: { ...C.label, marginTop: 12, marginBottom: 6, color: THEME.accent, fontWeight: 700, letterSpacing: '0.03em' } }, sectionLabel(sec)),
               ...items.map(([path, value]) => {
                 const label = SETTING_LABELS[path] || path
                 if (typeof value === 'boolean') {

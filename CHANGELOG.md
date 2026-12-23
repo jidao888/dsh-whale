@@ -11,6 +11,10 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.33] — 2026-12-24
+
+- 「全部设置」里 86 个设置项都有中文名字，可它们头上那行**分组标题**没有：代码直接把前缀 `p.slice(0, p.lastIndexOf('.'))` 当标题显示，20 组里 19 组是 `memory.brain` / `chat.onebot` / `shortvideo` / `freeApi` 这种英文键名。现在给每组配了中文（英文界面也有）名字：记忆 · 类人脑（衰减、巩固、遗忘、联想）、QQ · OneBot 协议端、自主（念头、发声、频率）…… 认不出的前缀才回退到键名。新增 `scripts/settings-sections-selftest.mjs`：从 DEFAULT_SETTINGS 自动枚举分组，逐组查中英文标题、查有没有多余映射、查渲染走的是 sectionLabel(sec) 不是裸键，47 项；全套 51 套。
+
 ## [0.37.32] — 2026-12-24
 
 - QQ（OneBot）是唯一聊天平台，它只有 sendText / sendGroupText / seekOwner / readMessages，没有 replyLast / sendVoice / sendSticker / startVoiceCall。设置页的「发语音」「发表情」「打电话」「回复最后一条」按钮不管平台有没有这能力都会调——打开开关再点，就得到一句 `adapter.replyLast is not a function`。现在四处调用（工具 whale_chat + HTTP /chat/* 各两处）都先看 `typeof adapter.xxx === 'function'`，没有就回 `{ ok:false, unsupported:true, error:'该平台适配器（QQ（OneBot））没有实现 sendVoice：发语音' }`，不再把 TypeError 当错误信息丢给用户。正常发文字不受影响。新增 `scripts/chat-unsupported-e2e-selftest.mjs`（走真 HTTP 与工具 execute 各测一遍，19 项），全套 50 套。
