@@ -62,6 +62,9 @@ export function recordIncoming(state, now = Date.now()) {
 /** 此刻能不能主动联系？返回 { ok, reason }。 */
 export function canContact(state, now = Date.now(), opts = CONTACT_DEFAULTS) {
   const cfg = { ...CONTACT_DEFAULTS, ...(opts || {}) }
+  // 设置页那一项叫 contact.unansweredLimit（状态里的键），这里认的是 maxUnanswered ——
+  // 以前只读 cfg.maxUnanswered，设置页改了「连续几次没回就收手」根本不生效。
+  if (opts && opts.unansweredLimit !== undefined) cfg.maxUnanswered = opts.unansweredLimit
   const s = state || createContactState(now)
 
   // 主人正在聊天：让路

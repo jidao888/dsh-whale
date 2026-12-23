@@ -93,6 +93,14 @@ console.log('=== 4. 联系协调：让路规则 ===')
   check('连续 3 条没回应 → 先安静', canContact(c, NOW + 500 * 60000).reason === 'unanswered')
   recordIncoming(c, NOW + 600 * 60000)
   check('主人回复后解封', canContact(c, NOW + 700 * 60000).reason !== 'unanswered')
+  // 设置页那一项叫 unansweredLimit（真机 settings.contact 里就是它），canContact 却只读 maxUnanswered：
+  // 改了「连续几次没回就收手」不生效。
+  const c2 = createContactState(NOW)
+  for (let i = 0; i < 2; i += 1) recordContactSent(c2, NOW + (100 + i) * 60000)
+  check('上限设成 2：连续 2 条没回应就安静（unansweredLimit 生效）', canContact(c2, NOW + 500 * 60000, { unansweredLimit: 2 }).reason === 'unanswered', JSON.stringify(canContact(c2, NOW + 500 * 60000, { unansweredLimit: 2 })))
+  check('上限设成 5：2 条没回应还能发（不被默认 3 提前拦住）', canContact(c2, NOW + 500 * 60000, { unansweredLimit: 5 }).ok === true, JSON.stringify(canContact(c2, NOW + 500 * 60000, { unansweredLimit: 5 })))
+  check('默认（没传 unansweredLimit 时）仍是 3 条', canContact(c2, NOW + 500 * 60000).ok === true && canContact(c2, NOW + 500 * 60000).reason !== 'unanswered')
+  check('contactSummary 也认 unansweredLimit', contactSummary(c2, NOW + 500 * 60000, { unansweredLimit: 2 }).canContact === false)
 }
 
 console.log('')
