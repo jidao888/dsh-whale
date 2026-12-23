@@ -3903,8 +3903,10 @@ export function apply(ctx, pluginConfig) {
           const why = stale ? `搜「${research.query}」回来的东西不对题（没沾着正题）` : '这一步没查到东西'
           markStuck(stateStore.value.agenda, agenda.id, why, Date.now())
           const it = (stateStore.value.agenda?.items ?? []).find((a) => a.id === agenda.id)
-          if (it && Number(it.stuck) >= 3) {
-            parkAgenda(stateStore.value.agenda, agenda.id, `连着 ${it.stuck} 步没查到东西，先放一放`, Date.now())
+          // 真机那条线索已经走到 8 步（maxSteps）还在原地：走满步数也立即放一放，不再多搜一次。
+          if (it && (Number(it.stuck) >= 3 || it.steps.length >= AGENDA_LIMITS.maxSteps)) {
+            const over = it.steps.length >= AGENDA_LIMITS.maxSteps
+            parkAgenda(stateStore.value.agenda, agenda.id, over ? `走了 ${it.steps.length} 步还没结果，先放一放` : `连着 ${it.stuck} 步没查到东西，先放一放`, Date.now())
             parked = { id: agenda.id, why: it.closeWhy }
           }
         } else stepAgenda(stateStore.value.agenda, agenda.id, { kind: 'thought', text }, Date.now())

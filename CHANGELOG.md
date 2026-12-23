@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.15] — 2026-12-23
+
+- 0.37.14 补丁：真机那条线索已经走到 8 步（AGENDA_LIMITS.maxSteps）——新加的没进展分支没查这个上限。现在没进展时 `stuck>=3 || steps.length>=maxSteps` 都立即 `parkAgenda`，不再多搜一次。agenda 自测 47→48。
+
+
 ## [0.37.14] — 2026-12-23
 
 - 自主线索「弄明白：睡眠剥夺后食欲素神经元激活…」从 10:43 起每 15 分钟搜同一句，六步全是「又扑空了」，stuck 一直是 0。原因：`thinkAboutIntent` 里 `stepAgenda` 不管有没有进展一律记 thought 并把 stuck 清零，`markStuck` / `parkAgenda` 形同注释。现在：搜索结果的实词命中率不到 1/5（`researchMatches`，真机那句 19 个词只中「睡眠」=0.053）或它自己写了「又扑空/没沾着/没查到」→ `markStuck`；连着 3 步没进展 → `parkAgenda` 放一放（归档，不写 result，不装成做完了）；刚放下的 6 小时内不会被重新挑回来。`renderResearch` 对不沾边的结果明说「别当答案」。agenda 自测 34→47、research 47→60，全套 47 套。

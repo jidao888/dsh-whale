@@ -127,6 +127,7 @@ console.log('=== 6. index.js 接线 ===')
   check('提示词带线索', /renderAgenda\(stateStore\.value\.agenda, 2\)/.test(src))
   check('/state 暴露 agenda', /agenda: (?:safeCall\(\(\) => )?agendaView\(stateStore\.value\.agenda/.test(src))
   check('没进展要走 markStuck（不是一律 thought 清零）', /markStuck\(stateStore\.value\.agenda, agenda\.id, why, Date\.now\(\)\)/.test(src) && /Number\(it\.stuck\) >= 3/.test(src) && /parkAgenda\(stateStore\.value\.agenda, agenda\.id/.test(src))
+  check('走满 maxSteps 的没进展也立即放一放（真机已走到第 8 步）', /it\.steps\.length >= AGENDA_LIMITS\.maxSteps/.test(src) && /走了 \$\{it\.steps\.length\} 步还没结果，先放一放/.test(src))
   check('查了不对题算没进展', /researchMatches\(research\.query, research\.results\)/.test(src) && /const deadEnd =/.test(src))
   check('刚放下的 6 小时内不再挑回来', /parkedRecently\(stateStore\.value\.agenda, `弄明白：\$\{query\}`\)/.test(src) && /刚放下的（6 小时内别再挑回来）/.test(src))
 }
