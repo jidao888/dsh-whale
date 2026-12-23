@@ -70,7 +70,11 @@ for (const b of ['maintain', 'autonomy', 'qq']) {
 }
 check('心跳用 enumLabel(\'beat\', k)', /enumLabel\('beat', k\)/.test(cli))
 check('心跳不再印「maintain: xx s 前」原样英文键', !/map\(\(\[k, v\]\) => `\$\{k\}: \$\{v\.agoSec\}s 前`\)/.test(cli))
-check('心跳单位改成「秒前」（中文）', /秒前/.test(cli))
+// 0.37.40：真机上「QQ 回话」一分钟前显示成 62008 秒前——原始秒数没人读得出来。改成刚刚 / 分钟 / 小时 / 天。
+check('心跳的多久以前用 agoText，不再直接印 agoSec 秒前', /agoText\(v\.agoSec\)/.test(cli) && !/\$\{v\.agoSec\}\s*秒前/.test(cli))
+check('agoText 有 刚刚 / 分钟前 / 小时前 / 天前 四档', /刚刚/.test(cli) && /分钟前/.test(cli) && /小时前/.test(cli) && /天前/.test(cli) && /const agoText = \(agoSec\) => \{/.test(cli))
+check('agoText 按阈值分档（<60 / <3600 / <86400）', /s < 60/.test(cli) && /s < 3600/.test(cli) && /s < 86400/.test(cli))
+check('心跳 qq 改叫「QQ 回话」（这个 beat 是成功回了一条才记，不是收到入站消息）', val(zh, 'beatQq') === 'QQ 回话' && val(en, 'beatQq') === 'QQ reply')
 
 // ---- 4) 失败账本来源（index.js noteFail('think'|'speak'|'research'|'question') + recordFail where:'qq-reply'）
 for (const w of ['think', 'speak', 'research', 'question', 'qq-reply']) {

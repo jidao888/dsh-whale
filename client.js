@@ -247,7 +247,7 @@ window.__ModuleLoader__.load({
       stepNote: '记了一笔',
       beatMaintain: '体检',
       beatAutonomy: '自主节拍',
-      beatQq: 'QQ 入站',
+      beatQq: 'QQ 回话',
       whereQqReply: 'QQ 回话',
       whereThink: '自己琢磨',
       whereSpeak: '主动开口',
@@ -620,7 +620,7 @@ window.__ModuleLoader__.load({
       stepNote: 'note',
       beatMaintain: 'maintenance',
       beatAutonomy: 'autonomy tick',
-      beatQq: 'QQ inbound',
+      beatQq: 'QQ reply',
       whereQqReply: 'QQ reply',
       whereThink: 'thinking',
       whereSpeak: 'reaching out',
@@ -1260,6 +1260,16 @@ window.__ModuleLoader__.load({
           const right = act ? enumLabel('infAction', act) : ''
           return right ? `${left} · ${right}` : left
         }
+        // 心跳的「多久以前」：真机上 QQ 回话一次之后几万秒没动，印成「62008 秒前」谁也读不出来。
+        // 认得出的大单位用中文说（刚刚 / 几分钟前 / 几小时前 / 几天前），其他语言保持同一结构。
+        const agoText = (agoSec) => {
+          const s = Math.max(0, Number(agoSec) || 0)
+          const isZh = !/^[\x20-\x7E]+$/.test(t('beatMaintain') || '')
+          if (s < 60) return isZh ? '刚刚' : 'just now'
+          if (s < 3600) return isZh ? `${Math.floor(s / 60)} 分钟前` : `${Math.floor(s / 60)} min ago`
+          if (s < 86400) return isZh ? `${Math.floor(s / 3600)} 小时前` : `${Math.floor(s / 3600)} h ago`
+          return isZh ? `${Math.floor(s / 86400)} 天前` : `${Math.floor(s / 86400)} d ago`
+        }
         const tabs = [
           ['persona', t('tabPersona')],
           ['mood', t('tabMood')],
@@ -1690,7 +1700,7 @@ window.__ModuleLoader__.load({
                   `${t('coolingPrefix')}${c.label} · ${t('coolingLeft')}${Math.max(1, Math.round(Number(c.waitSec) / 60))}${t('coolingMinutes')}`)),
                 ...(fails.last || []).slice(-4).map((f, i) => h('div', { key: 'f' + i, style: line }, `${new Date(f.at).toLocaleTimeString()}  [${enumLabel('where', f.where)}] ${f.label || f.reason} — ${f.detail}`)),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('heartbeatTitle')),
-                h('div', { style: line }, Object.entries(hb.beats || {}).map(([k, v]) => `${enumLabel('beat', k)}：${v.agoSec} 秒前`).join('   ') || t('none')),
+                h('div', { style: line }, Object.entries(hb.beats || {}).map(([k, v]) => `${enumLabel('beat', k)}：${agoText(v.agoSec)}`).join('   ') || t('none')),
                 (() => {
                   const up = ag.upgrades || {}
                   const items = up.items || []

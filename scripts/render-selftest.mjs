@@ -392,6 +392,20 @@ try {
   check('旧 state 没有 relevant 字段：照常显示条数（不误报对不上）', JSON.stringify(expand(Page())).includes('1 条结果') && !JSON.stringify(expand(Page())).includes('都对不上问题'))
   delete fakeState.autonomy
 
+  // 心跳：真机上 QQ 回话一次之后「QQ 入站：62008 秒前」——几万秒没人读、且它只在成功回了一条才记。现在「QQ 回话：约 1 天前」。
+  fakeState.autonomy = { agency: { heartbeat: { beats: { maintain: { agoSec: 12 }, autonomy: { agoSec: 130 }, qq: { agoSec: 62008 } } } } }
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  const hbFlat = JSON.stringify(expand(Page()))
+  check('心跳不再显示「62008 秒前」这种原始秒数', !hbFlat.includes('62008 秒前') && !hbFlat.includes(' 秒前'))
+  check('心跳：12 秒前显示「刚刚」', hbFlat.includes('体检：刚刚'))
+  check('心跳：130 秒前显示「2 分钟前」', hbFlat.includes('自主节拍：2 分钟前'))
+  check('心跳：62008 秒（17.2 小时）显示「17 小时前」', hbFlat.includes('QQ 回话：17 小时前'))
+  fakeState.autonomy.agency.heartbeat.beats.qq.agoSec = 200000
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  check('心跳：200000 秒（2.3 天）显示「2 天前」', JSON.stringify(expand(Page())).includes('QQ 回话：2 天前'))
+  check('心跳不再叫「QQ 入站」（它是回了话才记的）', !hbFlat.includes('QQ 入站'))
+  delete fakeState.autonomy
+
   // 「关于本插件」卡片：版本 + 最近更新 + 仓库链接
   fakeState.pluginInfo = { version: '9.9.9', repo: 'https://github.com/jidao888/dsh-whale', releases: [{ title: '[9.9.9] — 测试版', points: ['示例更新要点'] }] }
   hooks.cursor = 0

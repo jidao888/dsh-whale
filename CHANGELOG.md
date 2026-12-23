@@ -11,6 +11,10 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.40] — 2026-12-24
+
+- 真机上「自主」页的心跳把 QQ 一次回话印成「QQ 入站：62008 秒前」——几万秒的原始秒数没人读得出来，而且这个 beat 只在成功回了一条 QQ 后记，叫「入站」也不对。现在：`beatQq` 改叫「QQ 回话 / QQ reply」；多久以前改走 `agoText`（刚刚 / 几分钟前 / 几小时前 / 几天前；英文 just now / min ago / h ago / d ago），不再印「N 秒前」。`render-selftest` +6（12s→刚刚、130s→2 分钟前、62008s→17 小时前、200000s→2 天前、不含「秒前」、不叫「QQ 入站」），84 项；`autonomy-labels` 51 项；全套 54 套。
+
 ## [0.37.39] — 2026-12-24
 
 - 新增 `scripts/settings-read-selftest.mjs`（9 项）：把 DEFAULT_SETTINGS 的 86 个叶子键抽出来，检查 index.js / src/*.js / client.js 里至少有一处按名字真的读它——防止再出现 `freeApi.enabled` 这种「摆了个开关、代码从没读过」的死设置。同时钉住 freeApi.enabled 控制横幅、rhythm/agency 的说明别再写回与实现不符的话、maxPerHour 确实被 intentsLastHour 读。全套 54 套。
