@@ -118,6 +118,11 @@ console.log('=== 3. 真的会睡、会醒（不是数字一直 10）===')
     // 白天困到 9.5 仍然会睡（这条不能因为上面的修复被挡掉）
     const dozy = careTick({ ...timedAfter, sleepiness: 9.6 }, at(10, 1, 22), { tick: tickLife, sleep: goSleep, wake: wakeUp })
     check('白天困到 9.5 仍然会睡', dozy.asleep === true && dozy.careEvents.includes('slept'), JSON.stringify(dozy.careEvents))
+    // 主人半夜叫她醒来（index.js 的 wakeUp，只写 wokeAt 不写 wokeSelfAt）→ 说完照旧可以再睡
+    const wokenByOwner = wakeUp({ ...createLifeState(at(1, 10, 21)), asleep: true, sleepiness: 2, hunger: 3, sleepSince: at(0, 30, 21) }, at(1, 10, 21))
+    check('主人叫醒只写 wokeAt、不写 wokeSelfAt', wokenByOwner.wokeAt === at(1, 10, 21) && !wokenByOwner.wokeSelfAt)
+    const backToSleep = careTick(wokenByOwner, at(1, 20, 21), { tick: tickLife, sleep: goSleep, wake: wakeUp })
+    check('主人叫醒后过一会儿仍可再睡（不算「今晚已经醒了」）', backToSleep.asleep === true && backToSleep.careEvents.includes('slept'), JSON.stringify(backToSleep.careEvents))
   }
   // 困到 9.5 也会提前睡（白天）
   let sleepy = { ...life, sleepiness: 9.6, lastAt: at(10) }

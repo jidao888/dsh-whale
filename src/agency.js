@@ -179,6 +179,8 @@ export function careTick(life, now = Date.now(), opts = {}) {
     const wokeFull = sleptMs >= 8 * 3600 * 1000
     if (wokeByTime || wokeFull) {
       next = wakeUp ? wakeUp(next, now) : { ...next, asleep: false, sleepSince: 0, wokeAt: now }
+      // 记一笔「这一觉是她自己睡饱/到点醒的」——主人半夜叫她醒来不算（那种情况她说完还可以再睡）。
+      next.wokeSelfAt = now
       // 醒来吃了点东西（建模的日常，不是真吃）
       next.hunger = Math.min(Number(next.hunger) || 0, 2)
       events.push(wokeByTime ? 'woke-morning' : 'woke-full')
@@ -189,14 +191,15 @@ export function careTick(life, now = Date.now(), opts = {}) {
     const target = last + 2 * 3600 * 1000 < now ? last + 2 * 3600 * 1000 : now
     next = safeTick(next, target)
     const pastBed = minutes >= bed || minutes < wakeMin
-    // 今晚这一觉已经醒了（比如 02:54 睡满 8h 自然醒）→ 别在同一个夜里又被「到点该睡」按回被窝。
+    // 今晚这一觉是自己睡够醒的（比如 02:54 睡满 8h 自然醒）→ 别在同一个夜里又被「到点该睡」按回被窝。
     // 睡眠窗口从最近一次上床点算起：凌晨时是昨天那个 23:00，夜里过了点是今天这个 23:00。
+    // 只认 wokeSelfAt（careTick 自己醒的），不认 wokeAt：主人半夜发消息叫醒 → 说完话照旧可以再睡。
     const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
     const bedAt = dayStart + bed * 60000
     const wakeAt = dayStart + wakeMin * 60000
     const windowStart = now < wakeAt ? bedAt - 24 * 3600 * 1000 : bedAt
-    const wokeAt = Number(next.wokeAt) || 0
-    const wokeThisNight = wokeAt >= windowStart && wokeAt <= now
+    const wokeSelfAt = Number(next.wokeSelfAt) || 0
+    const wokeThisNight = wokeSelfAt >= windowStart && wokeSelfAt <= now
     if ((pastBed && !wokeThisNight) || (Number(next.sleepiness) || 0) >= 9.5) {
       next = goSleep ? goSleep(next, now) : { ...next, asleep: true, sleepSince: now }
       events.push('slept')
