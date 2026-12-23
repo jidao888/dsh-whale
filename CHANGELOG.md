@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.27] — 2026-12-23
+
+- 设置页「每次滑动停顿（毫秒）」（`shortvideo.scrollPauseMs`）也一直没被读过：刷视频时 `scroll()` 写死 1200ms，改成 300 或 3000 都还是 1200。现在 `PlatformSession` / `openPlatform` 收这个值（`normalizeScrollPause` 夹在 200–30000ms，0/乱填回 1200），index.js 建会话时由设置传进去。sv 自测加了一组量真实 `settleMs` 的断言。全套 48 套。
+
+
 ## [0.37.26] — 2026-12-23
 
 - 「做完多久自动写回看（小时）」（`projects.reviewAfterHours`）改了也不生效：`index.js` 把整个 `settings.projects` 传给 `completeStage`，它只认 `opts.reviewAfterMs`。现在认 `reviewAfterHours`（换算成毫秒；`reviewAfterMs` 还在且优先，老调用妄不受影响；0 / 负 / 乱填回默认 24 小时）。projects 自测 51→56。全套 48 套。

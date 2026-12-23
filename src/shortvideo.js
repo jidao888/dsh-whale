@@ -193,6 +193,13 @@ function jitter(baseMs, spreadMs = 0.5) {
   return Math.round(low + Math.random() * (high - low))
 }
 
+/** 「每次滑动停顿（毫秒）」：设置页 min=200，上限 30000；0 / 乱填回默认 1200。 */
+export function normalizeScrollPause(value) {
+  const ms = Number(value)
+  if (!Number.isFinite(ms) || ms <= 0) return 1200
+  return Math.min(30000, Math.max(200, Math.round(ms)))
+}
+
 /**
  * 生成「这个按钮现在是不是已激活」的页面内表达式。
  *
@@ -261,13 +268,16 @@ function parseCount(text) {
  * 到底发生了什么，而不是只拿到一句"已完成"。
  */
 export class PlatformSession {
-  constructor(page, platformKey, { log, ownerName } = {}) {
+  constructor(page, platformKey, { log, ownerName, scrollPauseMs } = {}) {
     this.page = page
     this.key = platformKey
     this.spec = PLATFORMS[platformKey]
     this.log = log ?? (() => {})
     this.ownerName = String(ownerName ?? '').trim()
     if (!this.spec) throw new Error(`未知平台: ${platformKey}`)
+    // 设置页「每次滑动停顿（毫秒）」（shortvideo.scrollPauseMs）。以前该设置没被读过：
+    // 刷视频时写死 1200ms，用户在设置里改成 300 或 3000 都不变。给个合法区间兜底。
+    this.scrollPauseMs = normalizeScrollPause(scrollPauseMs)
   }
 
   /** 打开推荐流。 */
@@ -375,6 +385,7 @@ export class PlatformSession {
    */
   async scroll(count = 5) {
     const seen = []
+    const pauseMs = this.scrollPauseMs ?? 1200
     for (let index = 0; index < count; index++) {
       // 有「下一个」按钮的平台（抖音推荐流）就点按钮切视频 —— 那个页面整页不可滚，
       // 内容容器的滚动条也只够放一条视频，滚不动下一条。
@@ -385,9 +396,9 @@ export class PlatformSession {
           .catch(() => false)
       }
       if (!switched) {
-        await this.page.scroll(this.spec.nextScroll, { settleMs: jitter(1200, 0.5) })
+        await this.page.scroll(this.spec.nextScroll, { settleMs: jitter(pauseMs, 0.5) })
       } else {
-        await delay(jitter(1200, 0.4))
+        await delay(jitter(pauseMs, 0.4))
       }
       // 先试详情页标题（current），读不到再试列表页的卡片标题（listTitle）。
       // 实测 2026-12-18：B站首页是卡片列表，h1 根本不存在 —— 不试 listTitle
@@ -1086,11 +1097,11 @@ export class PlatformSession {
 }
 
 /** 从平台 key 建会话。bridge 由调用方持有，跨动作复用。 */
-export async function openPlatform(bridge, platformKey, { log, ownerName } = {}) {
+export async function openPlatform(bridge, platformKey, { log, ownerName, scrollPauseMs } = {}) {
   const spec = PLATFORMS[platformKey]
   if (!spec) throw new Error(`未知平台: ${platformKey}，可选 ${Object.keys(PLATFORMS).join(' / ')}`)
   const page = await bridge.open(spec.home, `shortvideo:${platformKey}`)
-  const session = new PlatformSession(page, platformKey, { log, ownerName })
+  const session = new PlatformSession(page, platformKey, { log, ownerName, scrollPauseMs })
   await session.openFeed()
   return session
 }

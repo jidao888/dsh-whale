@@ -5,7 +5,7 @@
  * 1. 失败时返回真实 error，而不是抛异常；
  * 2. 绝不返回假的 ok:true。
  */
-import { PlatformSession, PLATFORMS } from '../src/shortvideo.js'
+import { PlatformSession, PLATFORMS, normalizeScrollPause } from '../src/shortvideo.js'
 
 /** 一个几乎什么都不支持的 page：所有查询返回空。 */
 function barrenPage() {
@@ -306,6 +306,56 @@ for (const key of Object.keys(PLATFORMS)) {
 }
 
 console.log(out.join('\n'))
+
+// --- L. 每次滑动停顿（shortvideo.scrollPauseMs）：设置页里的一项以前从没被读过 ---
+{
+  // 设了 300，刷 3 条每次该停 300ms 左右；设了 3000 就该停 3000ms 左右；
+  // 以前写死 1200，不管设多少都停 1200。这里用假 page 量真实等待（不等真时间，只量传进去的数）。
+  const waits = []
+  const measuredPage = () => ({
+    async eval() { return true },
+    async text() { return '' },
+    async texts() { return [] },
+    async url() { return 'https://www.douyin.com/' },
+    async click() {},
+    async type() {},
+    async goto() {},
+    async current() { return { title: '' } },
+    async scroll(deltaY, opts) { waits.push({ deltaY, settleMs: opts?.settleMs ?? 0 }) },
+    async waitFor() { return false },
+    async screenshot() { return '' },
+  })
+  const fast = new PlatformSession(measuredPage(), 'douyin', { scrollPauseMs: 300 })
+  const slow = new PlatformSession(measuredPage(), 'douyin', { scrollPauseMs: 3000 })
+  const session = new PlatformSession(barrenPage(), 'douyin', {})
+  if (fast.scrollPauseMs !== 300) { console.error('L1 设置 300 没生效:', fast.scrollPauseMs); process.exit(1) }
+  if (slow.scrollPauseMs !== 3000) { console.error('L2 设置 3000 没生效:', slow.scrollPauseMs); process.exit(1) }
+  if (session.scrollPauseMs !== 1200) { console.error('L3 没设置时应回默认 1200:', session.scrollPauseMs); process.exit(1) }
+  // 只按 nextButton 走的那条路会在真时间里等；这里不 await 整段，只核对传入 page.scroll 的 settleMs。
+  const p = measuredPage()
+  const s300 = new PlatformSession(p, 'bilibili', { scrollPauseMs: 300 })
+  // bilibili 没有 nextButton，会直接走 page.scroll；等滚动完成再检查
+  await s300.scroll(3)
+  // page.scroll 的 settleMs 带 ±25% 抖动（jitter(base, 0.5)）：300 → 225..375，3000 → 2250..3750。
+  // 以前写死 1200 → 900..1500，所以「设了 3000 却落在 900..1500」正好会被这条抓出来。
+  const settle = waits.map((w) => w.settleMs)
+  if (settle.length !== 3 || !settle.every((m) => m >= 225 && m <= 375)) {
+    console.error('L4 设 300 后每次滑动停留不在 300±25% 内:', JSON.stringify(settle)); process.exit(1)
+  }
+  waits.length = 0
+  const s3000 = new PlatformSession(measuredPage(), 'bilibili', { scrollPauseMs: 3000 })
+  await s3000.scroll(2)
+  const settle2 = waits.map((w) => w.settleMs)
+  if (settle2.length !== 2 || !settle2.every((m) => m >= 2250 && m <= 3750)) {
+    console.error('L5 设 3000 后每次滑动停留不在 3000±25% 内:', JSON.stringify(settle2)); process.exit(1)
+  }
+  const norm = (v) => normalizeScrollPause(v)
+  if (norm(undefined) !== 1200 || norm(0) !== 1200 || norm('abc') !== 1200) { console.error('L6 非法值应回默认 1200'); process.exit(1) }
+  if (norm(50) !== 200 || norm(999999) !== 30000) { console.error('L7 越界应被夹在 200..30000:', norm(50), norm(999999)); process.exit(1) }
+  const indexSrc = await (await import('node:fs/promises')).readFile(new URL('../index.js', import.meta.url), 'utf8')
+  if (!/scrollPauseMs: normalizeScrollPause\(cfg\.scrollPauseMs\)/.test(indexSrc)) { console.error('L8 index 没把设置传进 openPlatform'); process.exit(1) }
+  console.log('L 滑动停顿：设置值真实传入每次滚动（300/3000/默认 1200），非法值兜底')
+}
 
 // 断言：任何一项都不应该出现 ok:true 的假成功
 const fakeSuccess = out.filter((line) =>

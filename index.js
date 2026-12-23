@@ -28,7 +28,7 @@ const { withDefaults } = await loadSrc('settings.js')
 const { createUpgrades, selfCheckUpgrade, autoFixUpgrades, pendingUpgrades, renderUpgrades, checkUpstream, pullUpstream } = await loadSrc('upgrade.js')
 const { MemoryIndex } = await loadSrc('memory.js')
 const { BrowserBridge } = await loadSrc('browser.js')
-const { PLATFORMS, openPlatform } = await loadSrc('shortvideo.js')
+const { PLATFORMS, openPlatform, normalizeScrollPause } = await loadSrc('shortvideo.js')
 const { CHAT_PLATFORMS, capabilityMatrix: chatCapabilities, openChat } = await loadSrc('chat.js')
 const { detectFfmpeg, renderScenes, renderCover, findFont } = await loadSrc('render.js')
 const { ensureFfmpeg } = await loadSrc('ffmpeg-provision.js')
@@ -513,6 +513,7 @@ export function apply(ctx, pluginConfig) {
     const session = await openPlatform(getBridge(), key, {
       log,
       ownerName: String(cfg.ownerName ?? '') || String(settings().ownerName ?? ''),
+      scrollPauseMs: normalizeScrollPause(cfg.scrollPauseMs),
     })
     svSessions.set(key, session)
     log(`whale: 短视频会话已打开 ${key}`)
