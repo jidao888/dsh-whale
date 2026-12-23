@@ -11,6 +11,10 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.39] — 2026-12-24
+
+- 新增 `scripts/settings-read-selftest.mjs`（9 项）：把 DEFAULT_SETTINGS 的 86 个叶子键抽出来，检查 index.js / src/*.js / client.js 里至少有一处按名字真的读它——防止再出现 `freeApi.enabled` 这种「摆了个开关、代码从没读过」的死设置。同时钉住 freeApi.enabled 控制横幅、rhythm/agency 的说明别再写回与实现不符的话、maxPerHour 确实被 intentsLastHour 读。全套 54 套。
+
 ## [0.37.38] — 2026-12-24
 
 - 「全部设置」里 `freeApi.enabled`（免费额度邀请显示）只摆了个开关、代码从没读过——关了横幅照旧显示。现在关掉页面顶部的「免费模型 API 额度」横幅才真不显示（link 仍留在设置里，打开就回来）。`render-selftest` 加 2 条（关掉没横幅、开了回来），78 项。
