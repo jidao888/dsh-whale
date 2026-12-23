@@ -115,6 +115,8 @@ console.log('=== 9. 旧消息里已经查实的假话，喂回给模型之前抹
   check('主动说话：notes / recent / memories 三处都先抹', idx.includes('const safeNotes = notes.map((n) => ({ ...n, text: scrubFalseClaims(n.text, voiceEv) }))') && idx.includes('const safeRecent = recent.map((m) => ({ ...m, text: scrubFalseClaims(m.text, voiceEv) }))') && idx.includes('const safeMemories = memories.map((t) => scrubFalseClaims(t, voiceEv))'))
   check('import 了 scrubFalseClaims', idx.includes('scrubFalseClaims'))
   check('主会话召回的记忆在显示前也 scrubbed（08:55 那条就在索引里）', /let hitText = String\(hit\.text\)\.replace\(\/\\s\+\/g, ' '\)/.test(idx) && idx.includes('hitText = scrubFalseClaims(hitText, claimEvidence())'))
+  check('自己琢磨（thinkAboutIntent）用的 memories 也 scrubbed', idx.includes('const scrubThink = (t) => scrubFalseClaims(t, thinkEv)') && idx.includes('memories = memories.map(scrubThink)'))
+  check('自问自答（buildQuestionPrompt）的 notes / recent 也 scrubbed', idx.includes("text: scrubThink(n.text) }))") && idx.includes("text: scrubThink(m.text) }))"))
 }
 
 console.log('')

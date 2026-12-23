@@ -3812,6 +3812,10 @@ export function apply(ctx, pluginConfig) {
       memories = memory.search(q, { limit: 4, excludeSessionId: lastActiveSessionId, reinforceHits: false })
         .filter((h) => h.sessionId !== 'whale:auto').map((h) => h.text)
     } catch {}
+    // 自己琢磨/自问自答时用的回忆、小本子、最近聊天里也有旧假话——同样按证据抹掉再喂，不然谈着谈着又把「已经补进去了」当真。
+    const thinkEv = claimEvidence()
+    const scrubThink = (t) => scrubFalseClaims(t, thinkEv)
+    memories = memories.map(scrubThink)
     const timeoutMs = Math.max(10, Number(settings().chat?.replyTimeoutSeconds ?? 60)) * 1000
     let prompt = buildMindPrompt(intent, memories)
     try { const mt = renderMindTree(4); if (mt) prompt += '\n\n' + mt } catch {}
@@ -3827,8 +3831,8 @@ export function apply(ctx, pluginConfig) {
       let query = agenda ? agenda.title : researchQuery(intent.text)
       if (query.startsWith('弄明白：')) query = query.slice(4)
       if (!query) {
-        const notes = (stateStore.value.notebook ?? []).filter((n) => n.kind === 'thought').slice(-2)
-        const recent = (qqHistory.messages ?? []).slice(-3)
+        const notes = (stateStore.value.notebook ?? []).filter((n) => n.kind === 'thought').slice(-2).map((n) => ({ ...n, text: scrubThink(n.text) }))
+        const recent = (qqHistory.messages ?? []).slice(-3).map((m) => ({ ...m, text: scrubThink(m.text) }))
         try {
           const qMessages = [{ role: 'user', content: [{ type: 'text', text: buildQuestionPrompt({ intent, notes, recent, memories }) }], source: { kind: 'user' } }]
           const picked = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildMindSystem(selfParts()), messages: qMessages, maxTokens: 200, temperature: 0.9, timeoutMs })
