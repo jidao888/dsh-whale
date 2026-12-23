@@ -73,6 +73,33 @@ console.log('=== 3. 真搜索（假 fetch）：多引擎回退 + 结果对题才
   check('360 解析出真实摘要', fb.results[0].snippet.includes('想吃东西') && fb.results[0].title.includes('想吃东西'))
   check('360 结果来了就不再用后面的引擎', fb.tried.length === 2)
 
+  // 真机 2026-12-24：问了「睡眠剥夺后下丘脑食欲素神经元激活和进食量增加是什么关系」，
+  // Bing 回了 4 条睡眠百科（20 个实词只中「睡眠」），resultsRelevant 说对题就收下了；
+  // 到 index 又用 researchMatches（覆盖率 ≥ 0.2）判成没进展，于是同一条线索搜了 8 遍。
+  // 现在 searchOnce 也用 researchMatches：Bing 这堆百科不算数，换 360 才拿到对题的结果。
+  const SLEEP_JUNK = `<html><body><ol id="b_results">
+<li class="b_algo"><h2><a href="https://baike.baidu.com/item/睡眠">睡眠（医学名词）_百度百科</a></h2><p>睡眠（sleep），人一生中有三分之一的时间是在睡眠中度过，睡眠是生命的需要。</p></li>
+<li class="b_algo"><h2><a href="https://example.com/sleep2">睡眠建议：改善睡眠的 6 个步骤</a></h2><p>从工作压力和家庭责任再到疾病，有许多因素都可能影响一夜安眠。</p></li>
+</ol></body></html>`
+  const SO_OREXIN = `<html><body><ul>
+<li class="res-list"><h3 class="res-title "><a href="https://so.example/orexin1">大鼠正常睡眠和睡眠剥夺后食欲素原mRNA的表达</a></h3><p class="res-desc"><span>睡眠剥夺后下丘脑食欲素神经元激活与进食量增加的关系研究。</span></p></li>
+<li class="res-list"><h3 class="res-title "><a href="https://so.example/orexin2">食欲素与睡眠的实验研究</a></h3><p class="res-desc"><span>睡眠剥夺后下丘脑食欲素神经元激活、进食量增加。</span></p></li>
+</ul></body></html>`
+  const LONG_Q = '睡眠剥夺后下丘脑食欲素神经元激活和进食量增加是什么关系'
+  const fetchSleepThenOrexin = async (url) => {
+    if (String(url).includes('bing.com')) return { ok: true, status: 200, text: async () => SLEEP_JUNK }
+    return { ok: true, status: 200, text: async () => SO_OREXIN }
+  }
+  const long = await searchWeb(LONG_Q, { fetchImpl: fetchSleepThenOrexin })
+  check('长问句：Bing 只中「睡眠」的百科不算对题 → 换 360 拿到食欲素的结果', long.ok === true && long.engine === 'so' && long.results.length === 2 && long.results[0].title.includes('食欲素'), JSON.stringify(long.tried))
+  check('长问句：Bing 这一步记成「结果不对题」', long.tried[0].engine === 'bing' && long.tried[0].ok === false && long.tried[0].error === '结果不对题')
+  check('长问句：拿到的结果过 researchMatches（覆盖率 ≥ 0.2）', researchMatches(LONG_Q, long.results) === true)
+  check('长问句：旧的宽松标准 resultsRelevant 仍认它为对题（所以单用它不够）', resultsRelevant(LONG_Q, [{ title: '睡眠（医学名词）_百度百科', snippet: '睡眠是生命的需要' }]) === true)
+  // 两个引擎都只给睡眠百科 → 换短说法也会试，最后诚实说没查到（不再把百科当答案）
+  const fetchAllSleep = async () => ({ ok: true, status: 200, text: async () => SLEEP_JUNK })
+  const noOrexin = await searchWeb(LONG_Q, { fetchImpl: fetchAllSleep })
+  check('长问句：两个引擎都只有睡眠百科 → ok=false，不把百科当查到', noOrexin.ok === false && noOrexin.results.length === 0 && noOrexin.error.includes('不对题'), noOrexin.error)
+
   // 两个引擎都不对题 → 诚实失败
   const fetchAllJunk = async () => ({ ok: true, status: 200, text: async () => BING_JUNK })
   const junk = await searchWeb('为什么困到不行的时候反而更想吃东西', { fetchImpl: fetchAllJunk })

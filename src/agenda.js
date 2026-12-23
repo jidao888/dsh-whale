@@ -86,6 +86,9 @@ export function stepAgenda(agenda, id, step = {}, now = Date.now()) {
   if (item.steps.length >= AGENDA_LIMITS.maxSteps) {
     // 走满了还没结论：放一放
     item.status = 'archived'; item.closedAt = now; item.closeWhy = '想了很多步还没结果，先放一放'
+    // 也算「刚放下」：以前走满步数归档不写 stuckAt，parkedRecently 的 6 小时防重复抓不到，
+    // 真机 8 条走满 8 步的线索就轮流重开（20:46 → 10:31 → 15:32 → 08:01 …）。
+    if (!item.stuckAt) item.stuckAt = now
     agenda.updatedAt = now
     return { item, finished: 'archived' }
   }

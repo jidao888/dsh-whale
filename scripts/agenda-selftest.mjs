@@ -56,6 +56,11 @@ console.log('=== 3. 走满步数 / 卡住 三次 / 太久没动 ===')
   for (let i = 0; i < AGENDA_LIMITS.maxSteps; i++) stepAgenda(a, x.id, { kind: 'thought', text: '第' + i }, T0 + i)
   const r = stepAgenda(a, x.id, { kind: 'thought', text: '再多一步' }, T0 + 100)
   check('走满 maxSteps 还没结论 → archived', r.finished === 'archived' && x.status === 'archived' && x.closeWhy.includes('放一放'))
+  // 0.37.41：真机 8 条走满 8 步归档的线索 stuckAt 全是 undefined，parkedRecently 的 6 小时防重复抓不到，
+  // 同一个问题（食欲素/睡眠剥夺/进食）轮流重开。走满步数归档也要记一笔「刚放下」。
+  check('走满步数归档也写 stuckAt（算刚放下）', x.stuckAt === T0 + 100, String(x.stuckAt))
+  check('走满步数归档的，6 小时内同一个问题 parkedRecently 抓得到', parkedRecently(a, '弄明白：走满', T0 + 100 + 5 * H) === true)
+  check('走满步数归档的，6 小时后可以再问', parkedRecently(a, '弄明白：走满', T0 + 100 + 7 * H) === false)
 
   const b = createAgenda()
   const y = openAgenda(b, { title: '卡住' }, T0)
