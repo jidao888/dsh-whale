@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.29] — 2026-12-23
+
+- 「允许打电话」（`chat.allowCall`）以前只是个摆在设置页的开关：没有任何地方读它，也从没调过适配器的 `startVoiceCall()`。现在接上：工具 `whale_chat` 和 HTTP `/chat/call` 各加一个 `call` 动作，先看设置开没开（没开直接拒），再看适配器真实能力（QQ OneBot 没这本事，如实报未适配）；聊天页加「打电话」按钮，中英文案补齐。chat 自测 30→37，全套 48 套。
+
+
 ## [0.37.28] — 2026-12-23
 
 - 「主人在线判定（分钟）」（`chat.ownerOnlineWindowMinutes`）改了不生效：`ChatAdapter` 构造函数把 `onlineWindowMs` 写死 5 分钟，`index.js` 建会话时也没传这个设置。现在 `ChatAdapter` 认 `onlineWindowMinutes`（1–720，非法回 5），`createAdapter` / `openChat` 一路透传，`index.js` 把设置传进去；`OneBotAdapter` 也带上同一字段备用。chat 自测 21→30。全套 48 套。

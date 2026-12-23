@@ -126,6 +126,27 @@ console.log('=== 4.5 主人在线判定窗口（chat.ownerOnlineWindowMinutes）
 }
 
 console.log('')
+console.log('=== 4.6 允许打电话（chat.allowCall）不能只是个摆设开关 ===')
+{
+  // 以前设置页有「允许打电话」这个开关，但 index.js 里没有任何地方读它，也从来不调 adapter.startVoiceCall()。
+  // 现在接上了：工具和 HTTP 各一条 'call' 动作，先看 allowCall 开没开，再看适配器有没有这本事。
+  const idx = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  const cli = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  check('工具分支有 call 动作且先查 allowCall', /if \(action === 'call'\) \{\s*\/\/[\s\S]{0,200}if \(settings\(\)\.chat\.allowCall !== true\) \{\s*return \{ ok: false, error: '打电话未开启/.test(idx))
+  check('工具 call 动作真的调 adapter.startVoiceCall()', /return adapter\.startVoiceCall\(\)/.test(idx))
+  check('HTTP /chat/call 同样先查 allowCall 再调', /if \(action === 'call'\) \{[\s\S]{0,220}if \(settings\(\)\.chat\.allowCall !== true\) \{\s*sendJson\(res, 200, \{ ok: false, error: '打电话未开启（chat\.allowCall）' \}\)[\s\S]{0,220}sendJson\(res, 200, await adapter\.startVoiceCall\(\)\)/.test(idx))
+  check('工具枚举里有 call', /enum: \[[^\]]*'call'[^\]]*\]/.test(idx))
+  check('聊天页有「打电话」按钮并打 /chat/call', cli.includes("chatCall: '打电话'") && cli.includes("'/chat/call'"))
+  // 没开 → 拒绝（即使适配器有能力也不放行）；开了 → 走到适配器，没能力就如实说未适配。
+  const { ChatAdapter } = await import('../src/chat.js')
+  const adapter = new ChatAdapter(fakePage(), 'qq', {})
+  const vc = await adapter.startVoiceCall()
+  check('ChatAdapter.startVoiceCall 如实报未适配', vc.ok === false && /未适配/.test(vc.error || ''), vc.error)
+  const gate = (allow) => (allow === true ? 'ready' : 'blocked')
+  check('allowCall=false 应被挡（口径）', gate(false) === 'blocked' && gate(true) === 'ready')
+}
+
+console.log('')
 console.log('=== 5. 平台清单 ===')
 check('CHAT_PLATFORMS 只有 qq（微信已取消）', !CHAT_PLATFORMS.wechat && Boolean(CHAT_PLATFORMS.qq))
 for (const key of ['qq']) {

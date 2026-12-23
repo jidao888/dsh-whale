@@ -138,6 +138,8 @@ window.__ModuleLoader__.load({
       chatSend: '发文字',
       chatReply: '回复最后一条',
       chatVoice: '发语音',
+      chatCall: '打电话',
+      chatCallHint: '先在设置里打开「允许打电话」；QQ（OneBot）目前没有通话能力',
       chatSticker: '发表情',
       chatSeek: '主动找主人',
       chatMoments: '发社交圈',
@@ -404,6 +406,8 @@ window.__ModuleLoader__.load({
       chatSend: 'Send text',
       chatReply: 'Reply last',
       chatVoice: 'Send voice',
+      chatCall: 'Call',
+      chatCallHint: 'Turn on "Allow calls" in settings first; QQ (OneBot) has no call capability yet',
       chatSticker: 'Send sticker',
       chatSeek: 'Seek owner',
       chatMoments: 'Post to moments',
@@ -2070,6 +2074,17 @@ window.__ModuleLoader__.load({
                   setChatResult(JSON.stringify(data, null, 2))
                 }),
               }, t('chatVoice')),
+              h('button', {
+                type: 'button', style: C.button, disabled: busy,
+                title: chat.allowCall === true ? '' : t('chatCallHint'),
+                onClick: () => run(async () => {
+                  const data = await call('/chat/call', {
+                    method: 'POST',
+                    body: JSON.stringify({ platform: chat.defaultPlatform || 'qq' }),
+                  })
+                  setChatResult(JSON.stringify(data, null, 2))
+                }),
+              }, t('chatCall')),
               h('button', {
                 type: 'button', style: C.button, disabled: busy || chatText.trim().length === 0,
                 onClick: () => run(async () => {

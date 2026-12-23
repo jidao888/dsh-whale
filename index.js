@@ -2826,8 +2826,8 @@ export function apply(ctx, pluginConfig) {
       properties: {
         action: {
           type: 'string',
-          enum: ['platforms', 'capabilities', 'open', 'send', 'voice', 'sticker', 'read', 'reply', 'seek', 'moments', 'login'],
-          description: 'platforms/capabilities 查看支持情况；open 打开网页版；send 发文字；voice 发语音；sticker 发表情；read 读消息；reply 回复最后一条；seek 主动找主人；moments 发社交圈',
+          enum: ['platforms', 'capabilities', 'open', 'send', 'voice', 'sticker', 'call', 'read', 'reply', 'seek', 'moments', 'login'],
+          description: 'platforms/capabilities 查看支持情况；open 打开网页版；send 发文字；voice 发语音；sticker 发表情；call 打语音电话（要开 chat.allowCall）；read 读消息；reply 回复最后一条；seek 主动找主人；moments 发社交圈',
         },
         platform: { type: 'string', description: 'qq（OneBot 11）' },
         text: { type: 'string', description: 'send / reply / seek 的正文' },
@@ -2912,6 +2912,14 @@ export function apply(ctx, pluginConfig) {
           return { ok: false, error: '发表情未开启：请先在设置里打开 chat.allowSticker' }
         }
         return adapter.sendSticker(String(args?.name ?? ''))
+      }
+      if (action === 'call') {
+        // 设置页「允许打电话」那一项以前只是个开关，没任何地方读它 —— 现在接上：
+        // 没开 → 直接拒；开了但适配器没这本事（如 QQ OneBot）→ 适配器自己的如实报错。
+        if (settings().chat.allowCall !== true) {
+          return { ok: false, error: '打电话未开启：请先在设置里打开 chat.allowCall' }
+        }
+        return adapter.startVoiceCall()
       }
       if (action === 'seek') {
         if (settings().chat.seekOwner !== true) {
@@ -3739,6 +3747,15 @@ export function apply(ctx, pluginConfig) {
             return
           }
           sendJson(res, 200, await adapter.sendVoice({ recordSeconds: Number(body?.seconds) || 2 }))
+          return
+        }
+        if (action === 'call') {
+          // 设置页「允许打电话」open 没开就直接拦；开了也按适配器真实能力回话（QQ OneBot 没有通话能力，会如实说未适配）。
+          if (settings().chat.allowCall !== true) {
+            sendJson(res, 200, { ok: false, error: '打电话未开启（chat.allowCall）' })
+            return
+          }
+          sendJson(res, 200, await adapter.startVoiceCall())
           return
         }
         if (action === 'sticker') {
