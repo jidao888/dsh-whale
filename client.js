@@ -232,6 +232,39 @@ window.__ModuleLoader__.load({
       statusDone: '做成了',
       statusDropped: '不做了',
       statusArchived: '先放了',
+      // 「自主」页里之前直接显示的英文枚举值
+      driveCuriosity: '求知',
+      driveExpression: '表达',
+      driveConnection: '亲近',
+      driveRest: '休息',
+      driveNovelty: '新鲜',
+      driveControl: '掌控',
+      stepThought: '想了想',
+      stepResearch: '查了一下',
+      stepStuck: '卡住了',
+      stepDone: '做成了',
+      stepQuestion: '问了一句',
+      stepNote: '记了一笔',
+      beatMaintain: '体检',
+      beatAutonomy: '自主节拍',
+      beatQq: 'QQ 入站',
+      whereQqReply: 'QQ 回话',
+      whereThink: '自己琢磨',
+      whereSpeak: '主动开口',
+      whereResearch: '上网查',
+      whereQuestion: '想问题',
+      voiceReasonGrounded: '有来由，放行',
+      voiceReasonBodyPerformance: '演身体感觉，拦下',
+      voiceReasonEmpty: '空话，拦下',
+      voiceReasonEmptyTalk: '空话，拦下',
+      voiceReasonNoContent: '没内容，拦下',
+      voiceReasonNoSource: '没来由，拦下',
+      voiceReasonTooLong: '太长，拦下',
+      voiceReasonUngrounded: '接不上真事，拦下',
+      voiceReasonClaimWithoutAction: '没做过却说做过，拦下',
+      voiceReasonRepeatSaid: '刚说过差不多的，拦下',
+      voiceReasonStashedUndelivered: '没送到，先攒着',
+      voiceReasonExpression: '之前攒下的那句，放行',
       rhythmNow: '现在时段',
       projectsNow: '手边项目',
       contactNow: '主动联系',
@@ -521,6 +554,38 @@ window.__ModuleLoader__.load({
       statusDone: 'done',
       statusDropped: 'dropped',
       statusArchived: 'parked',
+      driveCuriosity: 'curiosity',
+      driveExpression: 'expression',
+      driveConnection: 'connection',
+      driveRest: 'rest',
+      driveNovelty: 'novelty',
+      driveControl: 'control',
+      stepThought: 'thought',
+      stepResearch: 'researched',
+      stepStuck: 'stuck',
+      stepDone: 'done',
+      stepQuestion: 'question',
+      stepNote: 'note',
+      beatMaintain: 'maintenance',
+      beatAutonomy: 'autonomy tick',
+      beatQq: 'QQ inbound',
+      whereQqReply: 'QQ reply',
+      whereThink: 'thinking',
+      whereSpeak: 'reaching out',
+      whereResearch: 'web search',
+      whereQuestion: 'picking a question',
+      voiceReasonGrounded: 'grounded',
+      voiceReasonBodyPerformance: 'performing body feelings',
+      voiceReasonEmpty: 'empty',
+      voiceReasonEmptyTalk: 'empty talk',
+      voiceReasonNoContent: 'no content',
+      voiceReasonNoSource: 'no source',
+      voiceReasonTooLong: 'too long',
+      voiceReasonUngrounded: 'ungrounded',
+      voiceReasonClaimWithoutAction: 'claimed without doing',
+      voiceReasonRepeatSaid: 'said already',
+      voiceReasonStashedUndelivered: 'kept for later',
+      voiceReasonExpression: 'kept message sent',
       rhythmNow: 'Current phase',
       projectsNow: 'Projects',
       contactNow: 'Proactive contact',
@@ -1425,6 +1490,15 @@ window.__ModuleLoader__.load({
 
         if (tab === 'auto') {
           const intents = (state.autonomy && state.autonomy.intents) || []
+          // 这几处以前直接把内部枚举值印出来：[expression] / research: / maintain: 123s 前 / [qq-reply]。
+          // 认得出来就翻成人话（表达 / 查了一下 / 体检 / QQ 回话），认不出才退回原值。
+          const camel = (s) => String(s ?? '').split(/[-_\s]+/).filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('')
+          const enumLabel = (prefix, raw) => {
+            const value = String(raw ?? '')
+            const key = prefix + camel(value)
+            const text = t(key)
+            return text && text !== key ? text : value
+          }
           body = h(Card, {},
             h('p', { style: C.hint }, t('autoHint')),
             h('div', { style: C.row },
@@ -1470,7 +1544,7 @@ window.__ModuleLoader__.load({
               intents.length === 0
                 ? h('div', { style: C.item }, t('none'))
                 : intents.slice().reverse().map((intent, index) => h('div', { key: index, style: C.item },
-                  `[${intent.drive}] ${intent.text}  ·  ${intent.motivation}`,
+                  `[${enumLabel('drive', intent.drive)}] ${intent.text}  ·  ${intent.motivation}`,
                 )),
             ),
             (() => {
@@ -1489,7 +1563,7 @@ window.__ModuleLoader__.load({
                   : agenda.map((a) => h('div', { key: a.id, style: { ...C.item, marginTop: 4 } },
                     `${a.title}  ·  ${t('status' + a.status.charAt(0).toUpperCase() + a.status.slice(1)) || a.status}${a.why ? '  ·  ' + a.why : ''}`,
                     a.closeWhy ? h('div', { style: line }, `${t('agendaWhyClosed')}${String(a.closeWhy).slice(0, 120)}`) : null,
-                    ...(a.steps || []).slice(-2).map((st, i) => h('div', { key: i, style: line }, `  ${st.kind}: ${String(st.text).slice(0, 140)}`)),
+                    ...(a.steps || []).slice(-2).map((st, i) => h('div', { key: i, style: line }, `  ${enumLabel('step', st.kind)}：${String(st.text).slice(0, 140)}`)),
                   )),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('notebookTitle')),
                 notes.length === 0 ? h('div', { style: line }, t('none')) : notes.map((n, i) => h('div', { key: i, style: line }, String(n.text).slice(0, 180))),
@@ -1498,14 +1572,14 @@ window.__ModuleLoader__.load({
                   ? h('div', { style: line }, `${ag.research.query || '—'}  ·  ${!ag.research.ok ? '没查到：' + (ag.research.error || '') : ag.research.relevant === false ? `搜到 ${(ag.research.results || []).length} 条，但都对不上问题（没查到正题）` : (ag.research.results || []).length + ' 条结果'}`)
                   : h('div', { style: line }, t('none')),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('voiceTitle')),
-                audit.length === 0 ? h('div', { style: line }, t('none')) : audit.map((a, i) => h('div', { key: i, style: line }, `${a.ok ? '✓ ' + t('voicePass') : '✗ ' + t('voiceBlock')}  ${a.evidence || a.why || a.reason || ''}\n   ${String(a.text || '').slice(0, 140)}`)),
+                audit.length === 0 ? h('div', { style: line }, t('none')) : audit.map((a, i) => h('div', { key: i, style: line }, `${a.ok ? '✓ ' + t('voicePass') : '✗ ' + t('voiceBlock')}  ${a.evidence || a.why || enumLabel('voiceReason', a.reason) || ''}\n   ${String(a.text || '').slice(0, 140)}`)),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('failureTitle')),
                 h('div', { style: line }, `${ag.quietReason || t('none')}`),
                 ...(fails.cooling || []).map((c, i) => h('div', { key: 'cool' + i, style: { ...line, color: THEME.warn } },
                   `${t('coolingPrefix')}${c.label} · ${t('coolingLeft')}${Math.max(1, Math.round(Number(c.waitSec) / 60))}${t('coolingMinutes')}`)),
-                ...(fails.last || []).slice(-4).map((f, i) => h('div', { key: 'f' + i, style: line }, `${new Date(f.at).toLocaleTimeString()}  [${f.where}] ${f.label || f.reason} — ${f.detail}`)),
+                ...(fails.last || []).slice(-4).map((f, i) => h('div', { key: 'f' + i, style: line }, `${new Date(f.at).toLocaleTimeString()}  [${enumLabel('where', f.where)}] ${f.label || f.reason} — ${f.detail}`)),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('heartbeatTitle')),
-                h('div', { style: line }, Object.entries(hb.beats || {}).map(([k, v]) => `${k}: ${v.agoSec}s 前`).join('   ') || t('none')),
+                h('div', { style: line }, Object.entries(hb.beats || {}).map(([k, v]) => `${enumLabel('beat', k)}：${v.agoSec} 秒前`).join('   ') || t('none')),
                 (() => {
                   const up = ag.upgrades || {}
                   const items = up.items || []

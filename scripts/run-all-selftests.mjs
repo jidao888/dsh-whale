@@ -31,6 +31,7 @@ const order = [
   'input-selftest.mjs',
   'settings-selftest.mjs',
   'settings-sections-selftest.mjs',
+  'autonomy-labels-selftest.mjs',
   'portability-selftest.mjs',
   'learn-selftest.mjs',
   'stimulus-selftest.mjs',

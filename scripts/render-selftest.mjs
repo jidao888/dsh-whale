@@ -352,7 +352,7 @@ try {
   hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
   const parkFlat = JSON.stringify(expand(Page()))
   check('自主页的线索显示放下的原因', parkFlat.includes('放下了：走了 9 步还没结果，先放一放'))
-  check('线索的步骤也显示出来', parkFlat.includes('stuck: 搜回来的东西不对题'))
+  check('线索的步骤也显示出来', parkFlat.includes('卡住了：搜回来的东西不对题'))
   delete fakeState.autonomy.agency
   hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
   check('没有放下原因时不显示「放下了：」空行', !JSON.stringify(expand(Page())).includes('放下了：'))

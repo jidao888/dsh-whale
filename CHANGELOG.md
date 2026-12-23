@@ -11,6 +11,10 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.34] — 2026-12-24
+
+- 「自主」页里还直接印着一批内部枚举值：想法 `[expression]`、`[curiosity]`，线索步骤 `research:` / `thought:` / `stuck:`，心跳 `maintain: 123s 前` / `autonomy:` / `qq:`，失败账本 `[qq-reply]` / `[speak]`，验真结果 `body-performance` / `grounded` / `claim-without-action`。现在 `enumLabel(prefix, raw)` 把它们翻成人话：写法→表达 / 求知 / 亲近…，步骤→想了想 / 查了一下 / 卡住了，心跳→体检 / 自主节拍 / QQ 入站，来源→QQ 回话 / 自己琢磨 / 主动开口，验真→演身体感觉，拦下 / 有来由，放行 / 没做过却说做过，拦下…；认不出的才回退原值，不丢信息。新增 `scripts/autonomy-labels-selftest.mjs`（48 项），`render-selftest` 的步骤断言跟到新文案（卡住了：…），全套 52 套。
+
 ## [0.37.33] — 2026-12-24
 
 - 「全部设置」里 86 个设置项都有中文名字，可它们头上那行**分组标题**没有：代码直接把前缀 `p.slice(0, p.lastIndexOf('.'))` 当标题显示，20 组里 19 组是 `memory.brain` / `chat.onebot` / `shortvideo` / `freeApi` 这种英文键名。现在给每组配了中文（英文界面也有）名字：记忆 · 类人脑（衰减、巩固、遗忘、联想）、QQ · OneBot 协议端、自主（念头、发声、频率）…… 认不出的前缀才回退到键名。新增 `scripts/settings-sections-selftest.mjs`：从 DEFAULT_SETTINGS 自动枚举分组，逐组查中英文标题、查有没有多余映射、查渲染走的是 sectionLabel(sec) 不是裸键，47 项；全套 51 套。
