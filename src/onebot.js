@@ -74,6 +74,10 @@ export class OneBotAdapter {
     this.log = opts.log ?? (() => {})
     this.platform = 'qq'
     this.label = 'QQ（OneBot）'
+    // 和 chat.js 的 ChatAdapter 同一个字段：chat.ownerOnlineWindowMinutes（分钟）。
+    // OneBot 的 seekOwner 目前直接发（没有历史可读），先留着字段，能力不变。
+    const minutes = Number(opts.onlineWindowMinutes)
+    this.onlineWindowMs = (Number.isFinite(minutes) && minutes >= 1 ? Math.min(720, minutes) : 5) * 60 * 1000
   }
 
   /** 看有没有登录：get_login_info 返回 user_id。 */

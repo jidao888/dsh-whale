@@ -123,9 +123,9 @@ export class ChatAdapter {
   /**
    * @param {import('./browser.js').Page} page 已连上的页面
    * @param {string} platformKey CHAT_PLATFORMS 的键
-   * @param {{log?: Function}} [opts]
+   * @param {{log?: Function, onlineWindowMinutes?: number}} [opts]
    */
-  constructor(page, platformKey, { log } = {}) {
+  constructor(page, platformKey, { log, onlineWindowMinutes } = {}) {
     this.page = page
     this.key = platformKey
     this.spec = CHAT_PLATFORMS[platformKey]
@@ -133,8 +133,10 @@ export class ChatAdapter {
     if (!this.spec) throw new Error(`未知聊天平台: ${platformKey}`)
     /** 主人不在线时攒下的消息，等下次判定在线再发。 */
     this.ownerQueue = []
-    /** 判定「在线」的窗口：最近一条消息在这么久以内就算在线。 */
-    this.onlineWindowMs = 5 * 60 * 1000
+    /** 判定「在线」的窗口：最近一条消息在这么久以内就算在线。
+     *  设置页那一项叫 chat.ownerOnlineWindowMinutes（默认 5 分钟）；以前写死 5 分钟，改了不生效。 */
+    const minutes = Number(onlineWindowMinutes)
+    this.onlineWindowMs = (Number.isFinite(minutes) && minutes >= 1 ? Math.min(720, minutes) : 5) * 60 * 1000
   }
 
   get selectors() {
@@ -870,7 +872,7 @@ export function createAdapter(page, platformKey, opts = {}) {
   const key = String(platformKey ?? '').trim()
   if (key === 'qq') {
     // 传入 onebot 配置就造 OneBot 适配器（无需 page）
-    if (opts && opts.onebot) return createOneBotAdapter({ ...opts.onebot, log: opts.log })
+    if (opts && opts.onebot) return createOneBotAdapter({ ...opts.onebot, log: opts.log, onlineWindowMinutes: opts.onlineWindowMinutes })
     return new QQAdapter(page, opts)
   }
   throw new Error(
@@ -882,7 +884,7 @@ export function createAdapter(page, platformKey, opts = {}) {
  * 打开聊天适配器并做登录态初查。
  * QQ 现在走 OneBot 11：不再打开网页，只探协议端（get_login_info）。
  */
-export async function openChat(bridge, platformKey, { log, onebot } = {}) {
+export async function openChat(bridge, platformKey, { log, onebot, onlineWindowMinutes } = {}) {
   const key = String(platformKey ?? '').trim()
   const spec = CHAT_PLATFORMS[key]
   if (!spec) {
@@ -890,7 +892,7 @@ export async function openChat(bridge, platformKey, { log, onebot } = {}) {
   }
   if (spec.kind === 'onebot') {
     const conf = { ...(spec.onebot ?? {}), ...(onebot ?? {}) }
-    const adapter = createOneBotAdapter({ ...conf, log })
+    const adapter = createOneBotAdapter({ ...conf, log, onlineWindowMinutes })
     const login = await adapter.checkLogin()
     return { adapter, login, platform: key, url: conf.baseURL, selectorStatus: spec.selectorStatus }
   }

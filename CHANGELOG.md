@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.28] — 2026-12-23
+
+- 「主人在线判定（分钟）」（`chat.ownerOnlineWindowMinutes`）改了不生效：`ChatAdapter` 构造函数把 `onlineWindowMs` 写死 5 分钟，`index.js` 建会话时也没传这个设置。现在 `ChatAdapter` 认 `onlineWindowMinutes`（1–720，非法回 5），`createAdapter` / `openChat` 一路透传，`index.js` 把设置传进去；`OneBotAdapter` 也带上同一字段备用。chat 自测 21→30。全套 48 套。
+
+
 ## [0.37.27] — 2026-12-23
 
 - 设置页「每次滑动停顿（毫秒）」（`shortvideo.scrollPauseMs`）也一直没被读过：刷视频时 `scroll()` 写死 1200ms，改成 300 或 3000 都还是 1200。现在 `PlatformSession` / `openPlatform` 收这个值（`normalizeScrollPause` 夹在 200–30000ms，0/乱填回 1200），index.js 建会话时由设置传进去。sv 自测加了一组量真实 `settleMs` 的断言。全套 48 套。

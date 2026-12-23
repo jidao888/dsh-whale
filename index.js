@@ -547,7 +547,12 @@ export function apply(ctx, pluginConfig) {
     const cached = chatSessions.get(key)
     if (cached) return cached
     // QQ 走 OneBot：每次新开会话时把最新的 baseURL/accessToken/ownerId 传进去
-    const opened = await openChat(getBridge(), key, { log, onebot: settings().chat.onebot })
+    const opened = await openChat(getBridge(), key, {
+      log,
+      onebot: settings().chat.onebot,
+      // 设置页「主人在线判定（分钟）」：以前 ChatAdapter 写死 5 分钟，改了不生效。
+      onlineWindowMinutes: settings().chat.ownerOnlineWindowMinutes,
+    })
     chatSessions.set(key, opened)
     log(`whale: 聊天会话已打开 ${key}（${opened.selectorStatus ?? ''}）`)
     return opened

@@ -7,7 +7,7 @@
  *   - 没配选择器时，各能力如实报「不支持」而不是假装发出去
  *   - 能力矩阵必须如实反映当前适配器配了什么
  */
-import { createAdapter, capabilityMatrix, CHAT_PLATFORMS } from '../src/chat.js'
+import { createAdapter, capabilityMatrix, CHAT_PLATFORMS, ChatAdapter } from '../src/chat.js'
 import fs from 'node:fs'
 
 let pass = 0
@@ -91,6 +91,38 @@ console.log('=== 4. 需要登录的写操作：未登录时不许假装发出 ==
   // sendText 在找不到输入框时必须失败
   const sent = await adapter.sendText('你好')
   check('找不到输入框时 sendText 不报成功', sent.ok === false, JSON.stringify(sent).slice(0, 140))
+}
+
+console.log('')
+console.log('=== 4.5 主人在线判定窗口（chat.ownerOnlineWindowMinutes）===')
+{
+  // 以前 ChatAdapter 构造函数写死 5 分钟，设置页「主人在线判定（分钟）」改了不生效。
+  // 现在按传入的分钟数算，非法值回默认 5，夹在 1..720。
+  const a = new ChatAdapter(fakePage(), 'qq', { onlineWindowMinutes: 30 })
+  check('传入 30 分钟 → onlineWindowMs = 30 分钟', a.onlineWindowMs === 30 * 60 * 1000, String(a.onlineWindowMs))
+  const b = new ChatAdapter(fakePage(), 'qq', { onlineWindowMinutes: 0 })
+  check('0 分钟非法 → 回默认 5 分钟', b.onlineWindowMs === 5 * 60 * 1000, String(b.onlineWindowMs))
+  const c = new ChatAdapter(fakePage(), 'qq', {})
+  check('没传 → 默认 5 分钟', c.onlineWindowMs === 5 * 60 * 1000)
+  const d = new ChatAdapter(fakePage(), 'qq', { onlineWindowMinutes: 9999 })
+  check('超过 720 分钟 → 夹到 720 分钟', d.onlineWindowMs === 720 * 60 * 1000, String(d.onlineWindowMs))
+  // seekOwner 真的按这个窗口判：主人 10 分钟前说过话，窗口 30 分钟 → 算在线；窗口 5 分钟 → 算不在线暂存。
+  const sent = []
+  const readMessages = async () => ({ ok: true, messages: [{ text: 'hi', at: Date.now() - 10 * 60 * 1000 }] })
+  const sendText = async (text) => { sent.push(text); return { ok: true, sent: true } }
+  const shortWin = new ChatAdapter(fakePage(), 'qq', { onlineWindowMinutes: 5 })
+  shortWin.readMessages = readMessages
+  shortWin.sendText = sendText
+  const r1 = await shortWin.seekOwner('在吗')
+  check('窗口 5 分钟：10 分钟前说过话算不在线，暂存不发', r1.delivered === false && sent.length === 0 && r1.queued === 1, JSON.stringify(r1).slice(0, 120))
+  const longWin = new ChatAdapter(fakePage(), 'qq', { onlineWindowMinutes: 30 })
+  longWin.readMessages = readMessages
+  longWin.sendText = sendText
+  const r2 = await longWin.seekOwner('在吗')
+  check('窗口 30 分钟：同一条算在线，立刻发', r2.delivered === true && sent.length === 1, JSON.stringify(r2).slice(0, 120))
+  const src = fs.readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  check('index 把设置里那项传给了 openChat', /onlineWindowMinutes: settings\(\)\.chat\.ownerOnlineWindowMinutes/.test(src))
+  check('openChat/createAdapter 把分钟透传下去', /onlineWindowMinutes: opts\.onlineWindowMinutes/.test(fs.readFileSync(new URL('../src/chat.js', import.meta.url), 'utf8')))
 }
 
 console.log('')
