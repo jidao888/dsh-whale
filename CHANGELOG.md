@@ -11,6 +11,10 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.35] — 2026-12-24
+
+- 同上一版把其余页签露着的内部枚举也翻了：思维树节点头 `kind`（intent → 冒出的念头、thought → 自己琢磨的、learned → 学到的、learn → 从对话里学到的、conclusion → 想通的结论、note → 记下的、maintain → 体检、sv → 短视频、auto → 自主节拍、chat → 聊天）；记忆检索每条命中的 `role`（user → 主人说的、assistant → 阿栖说的、act → 阿栖做的、note → 记下的）；聊天能力矩阵 `onebot` → OneBot 协议端 + 八列能力名（text → 发文字…seekOwner → 找主人、voiceCall → 语音通话）；影响总线最近一条 `maintain:ran` → 体检 · 跑了一遍（18 个源:动作都配了）。`enumLabel` / `influenceLabel` 从「自主」页内提升到组件级（state 守卫之后），其它页签共用；认不出的回退原值。新增 `scripts/more-enum-labels-selftest.mjs`（27 项），全套 53 套。
+
 ## [0.37.34] — 2026-12-24
 
 - 「自主」页里还直接印着一批内部枚举值：想法 `[expression]`、`[curiosity]`，线索步骤 `research:` / `thought:` / `stuck:`，心跳 `maintain: 123s 前` / `autonomy:` / `qq:`，失败账本 `[qq-reply]` / `[speak]`，验真结果 `body-performance` / `grounded` / `claim-without-action`。现在 `enumLabel(prefix, raw)` 把它们翻成人话：写法→表达 / 求知 / 亲近…，步骤→想了想 / 查了一下 / 卡住了，心跳→体检 / 自主节拍 / QQ 入站，来源→QQ 回话 / 自己琢磨 / 主动开口，验真→演身体感觉，拦下 / 有来由，放行 / 没做过却说做过，拦下…；认不出的才回退原值，不丢信息。新增 `scripts/autonomy-labels-selftest.mjs`（48 项），`render-selftest` 的步骤断言跟到新文案（卡住了：…），全套 52 套。

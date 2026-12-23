@@ -265,6 +265,58 @@ window.__ModuleLoader__.load({
       voiceReasonRepeatSaid: '刚说过差不多的，拦下',
       voiceReasonStashedUndelivered: '没送到，先攒着',
       voiceReasonExpression: '之前攒下的那句，放行',
+      // 思维树节点类型（index.js addMindNode 会写出来的所有 kind）
+      mindKindIntent: '冒出的念头',
+      mindKindLearned: '学到的',
+      mindKindLearn: '从对话里学到的',
+      mindKindThought: '自己琢磨的',
+      mindKindConclusion: '想通的结论',
+      mindKindNote: '记下的',
+      mindKindMaintain: '体检',
+      mindKindSv: '短视频',
+      mindKindAuto: '自主节拍',
+      mindKindChat: '聊天',
+      // 记忆检索结果里那条消息是谁说的
+      roleUser: '主人说的',
+      roleAssistant: '阿栖说的',
+      roleAct: '阿栖做的',
+      roleNote: '记下的',
+      // 聊天能力矩阵：平台类别 + 各列能力名
+      chatKindOnebot: 'OneBot 协议端',
+      chatKindWeb: '网页版',
+      capText: '发文字',
+      capVoice: '发语音',
+      capSticker: '发表情',
+      capRead: '读消息',
+      capReply: '回最后一条',
+      capSeekOwner: '找主人',
+      capVoiceCall: '语音通话',
+      capVideoCall: '视频通话',
+      capMoments: '发说说',
+      // 影响总线：来源（冒号前）+ 动作（冒号后）
+      infSourceMaintain: '体检',
+      infSourceLearn: '学到',
+      infSourceAuto: '自主',
+      infSourceSv: '短视频',
+      infSourceChat: '聊天',
+      infActionRan: '跑了一遍',
+      infActionLearned: '记住一条',
+      infActionIntent: '冒出一个念头',
+      infActionSpoke: '开口说了一句',
+      infActionScrolled: '刷了视频',
+      infActionCollect: '收藏',
+      infActionLike: '点赞',
+      infActionCommentSent: '发了评论',
+      infActionFollow: '关注',
+      infActionPublish: '发了视频',
+      infActionReplyComment: '回了评论',
+      infActionDmSent: '发了私信',
+      infActionReplyDm: '回了私信',
+      infActionShare: '给主人分享',
+      infActionReply: '回了一句',
+      infActionSend: '发了一句',
+      infActionSeek: '主动找主人',
+      infActionMoments: '发了说说',
       rhythmNow: '现在时段',
       projectsNow: '手边项目',
       contactNow: '主动联系',
@@ -586,6 +638,54 @@ window.__ModuleLoader__.load({
       voiceReasonRepeatSaid: 'said already',
       voiceReasonStashedUndelivered: 'kept for later',
       voiceReasonExpression: 'kept message sent',
+      mindKindIntent: 'intent',
+      mindKindLearned: 'learned',
+      mindKindLearn: 'learned from chat',
+      mindKindThought: 'own thought',
+      mindKindConclusion: 'conclusion',
+      mindKindNote: 'note',
+      mindKindMaintain: 'checkup',
+      mindKindSv: 'short video',
+      mindKindAuto: 'autonomy tick',
+      mindKindChat: 'chat',
+      roleUser: 'from the owner',
+      roleAssistant: 'from Aqi',
+      roleAct: 'done by Aqi',
+      roleNote: 'note',
+      chatKindOnebot: 'OneBot endpoint',
+      chatKindWeb: 'web page',
+      capText: 'text',
+      capVoice: 'voice',
+      capSticker: 'sticker',
+      capRead: 'read',
+      capReply: 'reply',
+      capSeekOwner: 'seek owner',
+      capVoiceCall: 'voice call',
+      capVideoCall: 'video call',
+      capMoments: 'moments',
+      infSourceMaintain: 'checkup',
+      infSourceLearn: 'learning',
+      infSourceAuto: 'autonomy',
+      infSourceSv: 'short video',
+      infSourceChat: 'chat',
+      infActionRan: 'ran',
+      infActionLearned: 'learned one',
+      infActionIntent: 'had an intent',
+      infActionSpoke: 'spoke',
+      infActionScrolled: 'scrolled',
+      infActionCollect: 'collected',
+      infActionLike: 'liked',
+      infActionCommentSent: 'commented',
+      infActionFollow: 'followed',
+      infActionPublish: 'published',
+      infActionReplyComment: 'replied to a comment',
+      infActionDmSent: 'sent a DM',
+      infActionReplyDm: 'replied to a DM',
+      infActionShare: 'shared with the owner',
+      infActionReply: 'replied',
+      infActionSend: 'sent',
+      infActionSeek: 'reached out',
+      infActionMoments: 'posted moments',
       rhythmNow: 'Current phase',
       projectsNow: 'Projects',
       contactNow: 'Proactive contact',
@@ -1140,6 +1240,26 @@ window.__ModuleLoader__.load({
 
         const settings = state.settings
         const emotion = state.emotion
+        // 界面里会直接碰到不少内部枚举值（kind / role / source / action / reason…）。
+        // 认得的翻成人话，认不出的才回退原值——不丢信息，也不把英文键名糊到用户脸上。
+        const camel = (s) => String(s ?? '').split(/[-_\s]+/).filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('')
+        const enumLabel = (prefix, raw) => {
+          const value = String(raw ?? '')
+          if (!value) return ''
+          const key = prefix + camel(value)
+          const text = t(key)
+          return text && text !== key ? text : value
+        }
+        // 影响总线最近一条是「源:动作」两段式（maintain:ran / sv:like / chat:reply…），按两段各自翻。
+        const influenceLabel = (key) => {
+          const raw = String(key ?? '')
+          if (!raw) return ''
+          const [src, ...rest] = raw.split(':')
+          const act = rest.join(':')
+          const left = enumLabel('infSource', src)
+          const right = act ? enumLabel('infAction', act) : ''
+          return right ? `${left} · ${right}` : left
+        }
         const tabs = [
           ['persona', t('tabPersona')],
           ['mood', t('tabMood')],
@@ -1466,7 +1586,7 @@ window.__ModuleLoader__.load({
               memoHits.length === 0
                 ? h('div', { style: C.item }, t('searchEmpty'))
                 : memoHits.map((hit, index) => h('div', { key: index, style: C.item },
-                  h('div', { style: C.label }, `${hit.sessionId || '-'} #${hit.seq}  ${hit.role}  ${hit.score}`),
+                  h('div', { style: C.label }, `${hit.sessionId || '-'} #${hit.seq}  ${enumLabel('role', hit.role)}  ${hit.score}`),
                   hit.text,
                 )),
             ),
@@ -1490,15 +1610,6 @@ window.__ModuleLoader__.load({
 
         if (tab === 'auto') {
           const intents = (state.autonomy && state.autonomy.intents) || []
-          // 这几处以前直接把内部枚举值印出来：[expression] / research: / maintain: 123s 前 / [qq-reply]。
-          // 认得出来就翻成人话（表达 / 查了一下 / 体检 / QQ 回话），认不出才退回原值。
-          const camel = (s) => String(s ?? '').split(/[-_\s]+/).filter(Boolean).map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join('')
-          const enumLabel = (prefix, raw) => {
-            const value = String(raw ?? '')
-            const key = prefix + camel(value)
-            const text = t(key)
-            return text && text !== key ? text : value
-          }
           body = h(Card, {},
             h('p', { style: C.hint }, t('autoHint')),
             h('div', { style: C.row },
@@ -1651,7 +1762,7 @@ window.__ModuleLoader__.load({
                       const d = depthOf(node)
                       return h('div', { key: node.id, style: { ...C.item, marginLeft: Math.min(d, 8) * 14, borderLeft: d > 0 ? '2px solid rgba(90,209,255,.35)' : '1px solid rgba(255,255,255,.08)', paddingLeft: 8 } },
                         h('div', { style: { ...C.row, justifyContent: 'space-between' } },
-                          h('div', { style: C.label }, `${new Date(node.at).toLocaleString()}  ·  ${node.kind}  ·  ${t('mindDepth')} ${d}`),
+                          h('div', { style: C.label }, `${new Date(node.at).toLocaleString()}  ·  ${enumLabel('mindKind', node.kind)}  ·  ${t('mindDepth')} ${d}`),
                           h('button', { type: 'button', style: { ...C.button, padding: '2px 8px', fontSize: 11 }, onClick: () => setMindParent(node.id) }, t('mindParentBtn')),
                         ),
                         node.text,
@@ -2236,8 +2347,8 @@ window.__ModuleLoader__.load({
               caps.length === 0
                 ? h('div', { style: C.item }, t('none'))
                 : caps.map((row) => h('div', { key: row.platform, style: C.item },
-                  `${row.label} (${row.kind})  ` + ['text', 'voice', 'sticker', 'read', 'reply', 'seekOwner', 'voiceCall', 'videoCall']
-                    .map((k) => `${k}=${row[k] ? '✓' : '✗'}`).join(' '),
+                  `${row.label}（${enumLabel('chatKind', row.kind)}）  ` + ['text', 'voice', 'sticker', 'read', 'reply', 'seekOwner', 'voiceCall', 'videoCall']
+                    .map((k) => `${enumLabel('cap', k)}=${row[k] ? '✓' : '✗'}`).join(' '),
                 )),
             ),
             h('p', { style: { ...C.label, marginTop: 12 } }, t('svLog')),
@@ -2355,7 +2466,7 @@ window.__ModuleLoader__.load({
               h(Stat, {
                 label: t('influenceLast'),
                 value: state.influence && state.influence.last
-                  ? `${state.influence.last.key} · ${new Date(state.influence.last.at).toLocaleString()}`
+                  ? `${influenceLabel(state.influence.last.key)} · ${new Date(state.influence.last.at).toLocaleString()}`
                   : t('none'),
               }),
             ),
