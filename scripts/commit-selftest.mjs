@@ -1,4 +1,4 @@
-﻿/**
+/**
  * 「说了要去翻，就得真去翻」自测。
  *
  * 背景（2026-12-22 19:54 的真 QQ 聊天记录）：
@@ -87,6 +87,14 @@ console.log('=== 3. 没做过却说得像做过 → claimsPastAction ===')
   check('「刚翻过视频」只认浏览记录：办完活不算数', claimBackedBy('browse', { browseDone: 0, workDone: 1 }) === false && claimBackedBy('browse', { browseDone: 1, workDone: 0 }) === true)
   check('普通承诺「做完了回来给你看」不算「已经做完」', classifyPastClaim('我这就去改，做完了回来给你看结果。')?.kind !== 'work')
   check('否定「还没补进去」不算声称做完', classifyPastClaim('哪四条还没补进去，说实话。')?.kind !== 'work')
+
+  // 2026-12-23 10:58:47 真机上第二句假话：主人问「什么鬼？」，它答「我动手补了几条记忆……」
+  // 旧正则只认「补进去了/已经补/动过手」，这句「动手补了几条记忆」没认出来，又发出去了。
+  const lie2 = '就是我前面话说得太绕了。简单讲：我动手补了几条记忆，接下来想换个说法去查食欲素那事，就这样。'
+  check('第二句真机假话：认成「活干完了」这一类（work）', classifyPastClaim(lie2)?.kind === 'work', JSON.stringify(classifyPastClaim(lie2)))
+  check('「补了几条记忆」也要认（动词+了+数量+记忆/备忘）', classifyPastClaim('我刚补了几条记忆。')?.kind === 'work' && classifyPastClaim('我改了两条备忘。')?.kind === 'work')
+  check('不误伤：写了一段话 / 做了个决定 不算「做完的活」', classifyPastClaim('我写了一段话给你。') === null && classifyPastClaim('我刚做了个决定，明天再说。') === null)
+  check('问句不算（「你说我补了几条记忆？」是在问，不是声称）', classifyPastClaim('你说我补了几条记忆？') === null && classifyPastClaim('我是不是补了几条记忆？') === null)
 }
 
 console.log('')

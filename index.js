@@ -281,6 +281,9 @@ export function apply(ctx, pluginConfig) {
   // 代码目录：本文件所在目录。插件被装在 profile 的 node_modules 里时，它和 dataDir 不是同一个地方。
   // 所有「读 package.json / CHANGELOG」「git 检查/拉取」都必须对着代码目录，不能对着数据目录。
   const pluginDir = path.dirname(fileURLToPath(import.meta.url))
+  // 这次加载进内存的代码是哪个版本：启动/重载时读一次盘记下。
+  // 原地升级换了盘上的 package.json 之后，跑着的仍是旧代码——页面得能看出「装的是新的、跑的还没换」，不能只报盘上的新号。
+  const loadedVersion = (() => { try { return String(JSON.parse(fs.readFileSync(path.join(pluginDir, 'package.json'), 'utf8')).version || '') } catch { return '' } })()
   try { fs.mkdirSync(dataDir, { recursive: true }) } catch {}
 
   const stateStore = new JsonStore(path.join(dataDir, 'state.json'), {
@@ -1579,7 +1582,9 @@ export function apply(ctx, pluginConfig) {
         if (releases.length >= 3) break
       }
     } catch {}
-    return { version, repo, homepage, releases }
+    // version 是盘上 package.json 的（「装的版本」）；loadedVersion 是本次加载进内存的（「正在跑的版本」）。
+    // 原地升级只换盘上的文件，正在跑的代码要重载才换——两个不一样时 restartNeeded=true，界面要明说。
+    return { version, loadedVersion, restartNeeded: !!version && !!loadedVersion && version !== loadedVersion, repo, homepage, releases }
   }
 
   /** 自主升级摘要（/state 和设置页用）。 */

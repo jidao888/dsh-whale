@@ -219,6 +219,8 @@ window.__ModuleLoader__.load({
     aboutRepo: '项目主页',
     aboutUpdates: '最近更新',
     aboutHint: '升级由上面的自查/拉新按钮完成；拉取到新版本后需重启 DSH 才会加载新代码。',
+    aboutInstalled: '新版本已装好',
+    aboutRunningOld: '正在跑的仍是旧版 {v} —— 重启 DSH 或重载插件后才换成新代码。',
     updateAvail: '发现新版本',
     updateAvailGo: '去「自主」页更新',
       voicePass: '放行',
@@ -482,6 +484,8 @@ window.__ModuleLoader__.load({
     aboutRepo: 'Project',
     aboutUpdates: 'Recent changes',
     aboutHint: 'Use the self-check / pull buttons above to update; restart DSH after a pull so the new code loads.',
+    aboutInstalled: 'New version installed',
+    aboutRunningOld: 'Still running {v} — restart DSH or reload the plugin to load the new code.',
     updateAvail: 'Update available',
     updateAvailGo: 'Open the Self-upgrade tab',
       voicePass: 'sent',
@@ -2230,6 +2234,9 @@ window.__ModuleLoader__.load({
                   ? h('a', { href: state.pluginInfo.repo, target: '_blank', rel: 'noreferrer', style: { color: THEME.accent, fontSize: 13, alignSelf: 'center' } }, t('aboutRepo'))
                   : null,
               ),
+              (state.pluginInfo && state.pluginInfo.restartNeeded)
+                ? h('p', { style: { ...C.hint, marginTop: 6, color: '#ffd27d' } }, t('aboutInstalled') + ' — ' + String(t('aboutRunningOld')).replace('{v}', String(state.pluginInfo.loadedVersion || '')))
+                : null,
               (state.pluginInfo && Array.isArray(state.pluginInfo.releases) && state.pluginInfo.releases.length > 0)
                 ? h('div', { style: { marginTop: 8 } },
                     h('div', { style: { ...C.label, marginBottom: 4 } }, t('aboutUpdates')),

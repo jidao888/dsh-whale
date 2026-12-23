@@ -356,6 +356,14 @@ try {
   check('维护页「关于本插件」显示版本号', aboutFlat.includes('关于本插件') && aboutFlat.includes('9.9.9'))
   check('维护页「关于本插件」显示最近更新要点', aboutFlat.includes('示例更新要点'))
   check('维护页「关于本插件」带 GitHub 链接', aboutFlat.includes('github.com/jidao888/dsh-whale'))
+  check('版本一致时不说要重载', !aboutFlat.includes('新版本已装好'))
+  // 原地升级只换了盘上的文件，正在跑的仍是旧代码：不能只把新版本号摆给人看
+  fakeState.pluginInfo = { version: '9.9.9', loadedVersion: '9.9.8', restartNeeded: true, repo: 'https://github.com/jidao888/dsh-whale', releases: [{ title: '[9.9.9] — 测试版', points: ['示例更新要点'] }] }
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'maint'
+  const staleFlat = JSON.stringify(expand(Page()))
+  check('装了新版还没重载：明说「新版本已装好」', staleFlat.includes('新版本已装好'))
+  check('装了新版还没重载：说清还在跑旧版 9.9.8、要重启或重载才换新代码', staleFlat.includes('正在跑的仍是旧版 9.9.8') && staleFlat.includes('重启 DSH 或重载插件后才换成新代码'))
+  check('装好的新版本号 9.9.9 照样显示', staleFlat.includes('9.9.9'))
   // /state 降级时页头必须明确提示（不能静默）
   fakeState.degraded = true
   fakeState.error = '模拟某个字段算错'
