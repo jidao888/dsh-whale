@@ -114,6 +114,7 @@ console.log('=== 9. 旧消息里已经查实的假话，喂回给模型之前抹
   check('QQ 回复：历史先 scrubFalseClaims 再交给模型', idx.includes('const messages = toModelMessages({ messages: qqHistory.messages.slice(0, -1).map((m) => ({ ...m, text: scrub(m.text) })) }, item.text, { provider, model })') && idx.includes('const scrub = (t) => scrubFalseClaims(t, claimEv)'))
   check('主动说话：notes / recent / memories 三处都先抹', idx.includes('const safeNotes = notes.map((n) => ({ ...n, text: scrubFalseClaims(n.text, voiceEv) }))') && idx.includes('const safeRecent = recent.map((m) => ({ ...m, text: scrubFalseClaims(m.text, voiceEv) }))') && idx.includes('const safeMemories = memories.map((t) => scrubFalseClaims(t, voiceEv))'))
   check('import 了 scrubFalseClaims', idx.includes('scrubFalseClaims'))
+  check('主会话召回的记忆在显示前也 scrubbed（08:55 那条就在索引里）', /let hitText = String\(hit\.text\)\.replace\(\/\\s\+\/g, ' '\)/.test(idx) && idx.includes('hitText = scrubFalseClaims(hitText, claimEvidence())'))
 }
 
 console.log('')

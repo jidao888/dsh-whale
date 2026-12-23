@@ -1823,7 +1823,10 @@ export function apply(ctx, pluginConfig) {
       if (hit.layer === 'summary') marks.push('概要')
       if (hit.kept) marks.push('记得牢')
       const tags = marks.join('·')
-      const line = `- [${when} ${hit.role}${tags ? ' ' + tags : ''}] ${String(hit.text).replace(/\s+/g, ' ').slice(0, 240)}`
+      // 主会话召回的记忆里也躺着假话（08:55 那条「已经补进去了」就在索引里）：显示之前同样按证据抹掉无据的做过声称。
+      let hitText = String(hit.text).replace(/\s+/g, ' ')
+      try { hitText = scrubFalseClaims(hitText, claimEvidence()) } catch {}
+      const line = `- [${when} ${hit.role}${tags ? ' ' + tags : ''}] ${hitText.slice(0, 240)}`
       if (used + line.length > budget) break
       lines.push(line)
       used += line.length
