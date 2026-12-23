@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import {
   createAgenda, openAgendas, openAgenda, stepAgenda, markStuck, archiveStale, renderAgenda, agendaView,
-  parkAgenda, parkedRecently, AGENDA_LIMITS, AGENDA_ALLOWED_KINDS, isAgendaActionAllowed,
+  parkAgenda, parkedRecently, titleSimilarity, AGENDA_LIMITS, AGENDA_ALLOWED_KINDS, isAgendaActionAllowed,
 } from '../src/agenda.js'
 
 let pass = 0, fail = 0
@@ -92,6 +92,20 @@ console.log('=== 3. 走满步数 / 卡住 三次 / 太久没动 ===')
   const v = openAgenda(e, { title: '弄明白：正常归档的' }, T0)
   archiveStale(e, T0 + 73 * H)
   check('parkedRecently：只是放太久归档的（没没进展）不算刚放下', v.status === 'archived' && parkedRecently(e, v.title, T0 + 74 * H) === false)
+
+  // 真机 15:17：刚放下 10:43 那条，同一分钟自主又开了一条换了说法的同一个问题：
+  // 「…进食量增加的动物实验」→「…下丘脑食欲素神经元激活和进食量增加是什么关系」。整句比对拦不住。
+  const f = createAgenda()
+  const fOld = '弄明白：睡眠剥夺后食欲素神经元激活和进食量增加的动物实验'
+  const fNew = '弄明白：睡眠剥夺后下丘脑食欲素神经元激活和进食量增加是什么关系'
+  const fx = openAgenda(f, { title: fOld }, T0)
+  markStuck(f, fx.id, '不对题', T0); markStuck(f, fx.id, '不对题', T0 + 1); markStuck(f, fx.id, '不对题', T0 + 2)
+  parkAgenda(f, fx.id, '走了 9 步还没结果，先放一放', T0 + 3)
+  check('换个说法的同一个问题算「刚放下」', parkedRecently(f, fNew, T0 + 4) === true && titleSimilarity(fOld, fNew) >= 0.4, String(titleSimilarity(fOld, fNew)))
+  check('titleSimilarity：一起提到睡眠但问的不是一回事，不算同一个', titleSimilarity('弄明白：为什么熬夜后第二天更想吃东西', '弄明白：为什么鲸鱼会唱歌') < 0.4 && titleSimilarity(fOld, '弄明白：睡眠剥夺会让食欲素分泌变多还是变少') < 0.4)
+  check('titleSimilarity：去掉「弄明白：」和标点后还认得', titleSimilarity('弄明白：鲸鱼为什么唱歌？', '鲸鱼为什么唱歌') === 1)
+  check('parkedRecently：不相干的问题照样能问', parkedRecently(f, '弄明白：为什么鲸鱼会唱歌', T0 + 4) === false)
+  check('parkedRecently：6 小时后同一个问题可以再问', parkedRecently(f, fNew, T0 + 8 * H) === false)
 }
 
 console.log('')

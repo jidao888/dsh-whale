@@ -126,14 +126,31 @@ export function parkAgenda(agenda, id, why = '', now = Date.now()) {
 }
 
 /**
- * 这个问题是不是刚被「放一放」过（最近 hours 小时内因没进展归档）。
- * 放了之后再让模型自由挑问题，它很可能又挑回同一个——那线索就白放了。
+ * 两个问题是不是同一个意思：去掉「弄明白：」和标点后，按二字组算 Dice 重合度（0~1）。
+ * 真机 15:17 刚放下的那条和前一秒放下的标题只差几个字（「的动物实验」→「是什么关系」），
+ * 光比对整句相等就漏了——换种说法照样绕回来。实测这两条 0.69，不相干的问题 ≤0.06。
  */
+export function titleSimilarity(a, b) {
+  const bigrams = (s) => {
+    const t = String(s ?? '').replace(/^弄明白[:：]/, '').replace(/[\s，。？！、：；,.?!:;（）()「」“”"'`]/g, '')
+    const out = new Set()
+    for (let i = 0; i < t.length - 1; i++) out.add(t.slice(i, i + 2))
+    return out
+  }
+  const A = bigrams(a); const B = bigrams(b)
+  if (A.size === 0 || B.size === 0) return 0
+  let n = 0
+  for (const x of A) if (B.has(x)) n++
+  return (2 * n) / (A.size + B.size)
+}
+
+/** 这个问题（或换个说法的同一个问题）是不是刚被「放一放」过（最近 hours 小时内因没进展归档）。 */
 export function parkedRecently(agenda, title, now = Date.now(), hours = 6) {
   const t = String(title ?? '').trim()
   if (!t) return false
   return (agenda?.items ?? []).some((a) =>
-    a.title === t && a.status === 'archived' && nowOf(a.stuckAt) > 0 && now - nowOf(a.stuckAt) < hours * 3600 * 1000)
+    a.status === 'archived' && nowOf(a.stuckAt) > 0 && now - nowOf(a.stuckAt) < hours * 3600 * 1000
+    && (a.title === t || titleSimilarity(a.title, t) >= 0.4))
 }
 
 /** 太久没动的自动归档（纯函数，返回归档了几条）。 */
