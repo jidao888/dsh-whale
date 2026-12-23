@@ -319,6 +319,12 @@ window.__ModuleLoader__.load({
       infActionMoments: '发了说说',
       rhythmNow: '现在时段',
       projectsNow: '手边项目',
+      projectNow: '现在这一步',
+      projectStage: '阶段',
+      projectStageDoing: '在做',
+      projectStageDone: '做完了',
+      projectStagePending: '还没开始',
+      projectNoTitle: '（还没起名）',
       contactNow: '主动联系',
       contactOk: '可以联系',
       contactBlocked: '先安静（让路中）',
@@ -688,6 +694,12 @@ window.__ModuleLoader__.load({
       infActionMoments: 'posted moments',
       rhythmNow: 'Current phase',
       projectsNow: 'Projects',
+      projectNow: 'Now on',
+      projectStage: 'stage',
+      projectStageDoing: 'in progress',
+      projectStageDone: 'done',
+      projectStagePending: 'not started',
+      projectNoTitle: '(untitled)',
       contactNow: 'Proactive contact',
       contactOk: 'can contact',
       contactBlocked: 'quiet for now',
@@ -1460,8 +1472,24 @@ window.__ModuleLoader__.load({
                     : `${t('affectConcerns')}：${t('none')}`),
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
                   `${t('rhythmNow')}：${(state.rhythm && state.rhythm.rendered) || t('none')}${state.rhythm && state.rhythm.quiet ? '（安静时段，不打扰）' : ''}`),
-                h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
-                  `${t('projectsNow')}：${(state.projects && state.projects.items && state.projects.items.length) ? state.projects.items.map((p) => p.title).join('、') : t('none')}`),
+                (() => {
+                  const pj = (state.projects && state.projects.items) || []
+                  if (pj.length === 0) return h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } }, `${t('projectsNow')}：${t('none')}`)
+                  return h('div', { style: { marginTop: 10, borderTop: '1px solid rgba(255,255,255,.08)', paddingTop: 8 } },
+                    h('div', { style: { fontSize: 12, color: THEME.inkDim, marginBottom: 4 } }, t('projectsNow')),
+                    ...pj.map((p) => {
+                      const cs = p.currentStage || null
+                      const stages = (p.stages || [])
+                      const stageWord = (s) => s === 'running' ? t('projectStageDoing') : s === 'done' ? t('projectStageDone') : t('projectStagePending')
+                      return h('div', { key: 'proj-' + p.id, style: { fontSize: 12, color: THEME.inkDim, marginTop: 4 } },
+                        h('div', { style: { fontSize: 13, color: THEME.ink } }, p.title),
+                        p.reason ? h('div', {}, p.reason) : null,
+                        cs ? h('div', {}, `${t('projectNow')}：${t('projectStage')} ${cs.n}${cs.title ? '「' + cs.title + '」' : ''} · ${stageWord(cs.status)}`) : null,
+                        ...stages.map((s) => h('div', { key: 'st' + s.n }, `${t('projectStage')} ${s.n}${s.title ? '：' + s.title : '：' + t('projectNoTitle')} · ${stageWord(s.status)}`)),
+                      )
+                    }),
+                  )
+                })(),
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
                   `${t('contactNow')}：${state.contact && state.contact.canContact ? t('contactOk') : t('contactBlocked')}`),
               )

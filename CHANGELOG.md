@@ -11,6 +11,15 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.43] — 2026-12-24
+
+- 跨日项目的阶段能起名了：真机上唯一那个项目「对照上游补全生命机制」建了 5 天，三个阶段标题一直是空串（`whale_project` 没有给阶段起名的入口，设置页也只显示项目名、看不到在做什么）。
+  - `src/projects.js`：`createProject` 认 `opts.stages`（add 时直接给三阶段起名）；新增 `setStageTitle(project, n, title)`（空名不算）；`renderProjects` 在提示词里带出阶段名「第 1 阶段「摸清上游有哪些生命机制」：在做」。
+  - `whale_project`：新增 `stages`（add 时给三阶段起名）、`stageTitle`（start 时一并改名）、`action: 'name'`（只给某阶段起名/改名）。
+  - 「情绪」页签的「手边项目」从一行项目名改成卡片：项目名、为什么做、现在这一步、三个阶段各自的名字和状态；没起名的阶段写「（还没起名）」，不再是空白。
+  - `/state.projects.items[]` 增加 `currentStage: { n, title, status }`。
+- 自测：projects 56→65（+9：add 带阶段名、setStageTitle 改名/空名/无此阶段、渲染带名与不带名），render 84→88（+4：手边项目卡片显示步骤/状态/未起名），fresh-install 44→54（+10：whale_project 的 add/name/start 走通、/state 带 currentStage、schema 有 stages 和 stageTitle）。全套 55 套。
+
 ## [0.37.42] — 2026-12-24
 
 - 新增 `scripts/research-turn-e2e-selftest.mjs`：把 0.37.41 那条修好的路整条真走一遍（沙箱 + 假 fetch/假 LLM + 真 HTTP 路由）：`POST /dsh-whale/autonomy {act:true}` → 好奇心 → `thinkAboutIntent` → 假 Bing 只回「睡眠」百科（不算对题）→ 换 360 拿到食欲素结果 → `research` 记 `engine: 'so'`、`relevant: true` → 线索记一步 `research`（不是 `stuck`）。反例 B：两个引擎都只回百科 → `ok: false`、`relevant: false` → 线索记 `stuck`、不把百科当查到。A 10 项、B 8 项，全套 55 套。

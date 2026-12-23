@@ -459,6 +459,27 @@ try {
     check('文本框不会在输入时被外部值覆盖', /if \(!focused\) setDraft\(props\.value \?\? ''\)/.test(c))
   }
   check('情绪页显示「三层情感」', moodFlat.includes('三层情感'))
+
+  // 手边项目：真机那个项目 5 天了三个阶段标题都是空串、页面只显示项目名 → 现在显示阶段名/状态/现在这一步
+  {
+    const withProj = { ...fakeState, projects: { enabled: true, stats: {}, due: [], items: [{
+      id: 'p-demo', title: '对照上游补全生命机制', reason: '把上游的生活机制带进插件', status: 'active',
+      stages: [{ n: 1, title: '摸清上游有哪些生命机制', status: 'pending' }, { n: 2, title: '', status: 'pending' }, { n: 3, title: '', status: 'done' }],
+      currentStage: { n: 1, title: '摸清上游有哪些生命机制', status: 'pending' },
+    }] } }
+    hooks.cursor = 0
+    hooks.values[0] = withProj
+    hooks.values[1] = 'mood'
+    const pjFlat = JSON.stringify(Page())
+    check('手边项目：显示项目名和当前步骤', pjFlat.includes('对照上游补全生命机制') && pjFlat.includes('摸清上游有哪些生命机制'))
+    check('手边项目：显示「现在这一步」与阶段状态', pjFlat.includes('现在这一步') && pjFlat.includes('还没开始') && pjFlat.includes('做完了'))
+    check('手边项目：没起名的阶段显示「（还没起名）」而不是空白', pjFlat.includes('（还没起名）'))
+    const emptyProj = { ...fakeState, projects: { enabled: true, stats: {}, due: [], items: [] } }
+    hooks.cursor = 0
+    hooks.values[0] = emptyProj
+    hooks.values[1] = 'mood'
+    check('手边项目为空时照旧显示「无」', JSON.stringify(Page()).includes('手边项目'))
+  }
 } catch (error) {
   check('HUD 读数渲染', false, String(error && error.message))
 }

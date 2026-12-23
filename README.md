@@ -117,7 +117,7 @@ New-Item -ItemType Junction -Path "<profile>\node_modules\dsh-whale" -Target "C:
 | `whale_maintain` | 跑一次自我维护 |
 | `whale_sv` | 短视频动作 |
 | `whale_chat` | QQ 动作 |
-| `whale_project` | 跨日的小项目 |
+| `whale_project` | 跨日的小项目：最多两个活跃项目，每个三阶段，阶段能起名 |
 | `whale_garden` | 小本子、梦境、星云地图 |
 
 ---

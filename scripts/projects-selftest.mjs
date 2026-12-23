@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import {
   createProjects, addProject, canAddProject, startStage, completeStage, reviewStage,
-  currentStage, dueForReview, setProjectStatus, renderProjects, projectStats, PROJECT_DEFAULTS,
+  currentStage, dueForReview, setProjectStatus, setStageTitle, renderProjects, projectStats, PROJECT_DEFAULTS,
 } from '../src/projects.js'
 import {
   createContactState, recordContactSent, recordIncoming, canContact, stashExpression,
@@ -85,6 +85,25 @@ console.log('=== 3. 渲染 & 统计 ===')
   check('stats 有 total/active', st.total === 1 && st.active === 1)
   setProjectStatus(a, 'paused', NOW)
   check('暂停后 active 归零', projectStats(ps, NOW).active === 0)
+}
+
+console.log('')
+console.log('=== 3b. 阶段起名（真机那个项目 5 天了三阶段标题全是空串）===')
+{
+  const ps = createProjects(NOW)
+  const a = addProject(ps, '对照上游补全生命机制', '把上游的生活机制带进插件', NOW, { ...PROJECT_DEFAULTS, stages: ['摸清上游有哪些生命机制', '挑能落地的接进插件', '真机跑一夜看效果'] })
+  check('add 时给三个阶段起名 → 都存进去了', a.stages.map((s) => s.title).join('|') === '摸清上游有哪些生命机制|挑能落地的接进插件|真机跑一夜看效果', JSON.stringify(a.stages.map((s) => s.title)))
+  check('不给阶段名 → 还是空串（老调用方不受影响）', addProject(createProjects(NOW), 'x', '', NOW).stages.every((s) => s.title === ''))
+  check('阶段名太长会被截到 80', (() => { const b = addProject(createProjects(NOW), 'x', '', NOW, { stages: ['字'.repeat(120)] }); return b.stages[0].title.length === 80 })())
+  check('setStageTitle 给空项目起名', setStageTitle(a, 2, '挑能落地的接进插件（改）', NOW) === true && a.stages[1].title === '挑能落地的接进插件（改）')
+  check('setStageTitle 空名字不算数', setStageTitle(a, 2, '   ', NOW) === false && a.stages[1].title === '挑能落地的接进插件（改）')
+  check('setStageTitle 没这个阶段返回 false', setStageTitle(a, 9, 'x', NOW) === false)
+  const txt = renderProjects(ps, NOW)
+  check('渲染出阶段名', txt.includes('第 1 阶段「摸清上游有哪些生命机制」：还没开始'), txt)
+  startStage(a, 1, NOW)
+  check('阶段在做时也带名字', renderProjects(ps, NOW).includes('第 1 阶段「摸清上游有哪些生命机制」：在做'), renderProjects(ps, NOW))
+  const ps0 = createProjects(NOW); addProject(ps0, '无名', '', NOW)
+  check('没有名字的阶段照旧渲染、不多一对引号', renderProjects(ps0, NOW).includes('第 1 阶段：还没开始'), renderProjects(ps0, NOW))
 }
 
 console.log('')

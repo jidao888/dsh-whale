@@ -32,8 +32,9 @@ export function createProjects(now = Date.now()) {
   return { items: [], updatedAt: now }
 }
 
-/** 新建一个项目（空的 3 阶段骨架）。 */
+/** 新建一个项目（空的 3 阶段骨架）。opts.stages 可以给每个阶段起名。 */
 export function createProject(title, reason, now = Date.now(), opts = PROJECT_DEFAULTS) {
+  const names = Array.isArray(opts?.stages) ? opts.stages : []
   return {
     id: `p${now.toString(36)}${Math.random().toString(36).slice(2, 6)}`,
     title: String(title ?? '').slice(0, 80),
@@ -41,7 +42,8 @@ export function createProject(title, reason, now = Date.now(), opts = PROJECT_DE
     status: 'active',
     stages: Array.from({ length: Math.max(1, Number(opts.maxStages) || 3) }, (_, i) => ({
       n: i + 1,
-      title: '',
+      // 真机那个项目建了 5 天，三个阶段标题一直是空串：工具没有给阶段起名的入口，页面也只显示项目名。
+      title: String(names[i] ?? '').slice(0, 80),
       status: 'pending',
       startedAt: 0,
       doneAt: 0,
@@ -146,6 +148,16 @@ export function setProjectStatus(project, status, now = Date.now()) {
   return true
 }
 
+/** 给某个阶段起个名字（空名字不算）。真机那个项目 5 天了三个阶段标题都是空串。 */
+export function setStageTitle(project, n, title, now = Date.now()) {
+  const stage = (project?.stages ?? []).find((s) => s.n === Number(n))
+  const clean = String(title ?? '').trim()
+  if (!stage || !clean) return false
+  stage.title = clean.slice(0, 80)
+  project.updatedAt = now
+  return true
+}
+
 /** 渲染项目摘要（注入提示词/设置页）。 */
 export function renderProjects(projects, now = Date.now()) {
   const active = (projects?.items ?? []).filter((p) => p.status === 'active')
@@ -153,7 +165,7 @@ export function renderProjects(projects, now = Date.now()) {
   const lines = active.map((p) => {
     const cur = currentStage(p)
     if (!cur) return `- ${p.title}（已收尾）`
-    return `- ${p.title}（第 ${cur.n} 阶段：${cur.status === 'running' ? '在做' : '还没开始'}）`
+    return `- ${p.title}（第 ${cur.n} 阶段${cur.title ? '「' + cur.title + '」' : ''}：${cur.status === 'running' ? '在做' : '还没开始'}）`
   })
   const due = dueForReview(projects, now)
   const extra = due.length > 0 ? `\n到了该回看的时候：${due.map((p) => p.title).join('；')}` : ''

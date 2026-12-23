@@ -117,6 +117,29 @@ try {
   check('多次写入后 /state 仍正常', res.status === 200 && res.json?.ok === true && res.json?.degraded !== true, res.json?.error || '')
 } catch (error) { check('写入后 /state', false, String(error)) }
 
+// 跨日项目：阶段能起名，并且 /state 带出当前阶段（真机那个项目 5 天了三个阶段标题都是空串）
+try {
+  const tool = tools.find((x) => x.name === 'whale_project')
+  check('拿到了 whale_project 工具', !!tool)
+  if (tool) {
+    const added = await tool.execute({ action: 'add', title: '全新环境测试项目', reason: '测阶段名', stages: ['第一步：摸清现状', '第二步：动手改', '第三步：真机验一遍'] })
+    check('add 带三个阶段名 → 项目建好、阶段名存进去', added?.ok === true && added.project?.stages?.map((s) => s.title).join('|') === '第一步：摸清现状|第二步：动手改|第三步：真机验一遍', JSON.stringify(added?.project?.stages?.map((s) => s.title)))
+    const pid = added.project?.id || ''
+    const named = await tool.execute({ action: 'name', id: pid, stage: 2, stageTitle: '第二步：动手改（改准了）' })
+    check('action=name 改阶段名成功', named?.ok === true && named.project?.stages?.[1]?.title === '第二步：动手改（改准了）')
+    const badName = await tool.execute({ action: 'name', id: pid, stage: 2, stageTitle: '   ' })
+    check('action=name 空名字被拒', badName?.ok === false && String(badName?.error || '').length > 0)
+    const started = await tool.execute({ action: 'start', id: pid, stage: 1, stageTitle: '第一步：摸清现状（开始）' })
+    check('start 同时改名 → 阶段 1 在做、名字已改', started?.ok === true && started.project?.stages?.[0]?.status === 'running' && started.project?.stages?.[0]?.title === '第一步：摸清现状（开始）')
+    const st2 = await call('GET', '/dsh-whale/state')
+    const it = (st2.json?.projects?.items || []).find((p) => p.id === pid) || {}
+    check('/state 的项目有 currentStage（带名字与状态）', it.currentStage?.n === 1 && it.currentStage?.status === 'running' && String(it.currentStage?.title || '').includes('摸清现状'), JSON.stringify(it.currentStage))
+    check('/state 的三个阶段名字都在', (it.stages || []).map((s) => s.title).join('|') === '第一步：摸清现状（开始）|第二步：动手改（改准了）|第三步：真机验一遍')
+    const txt = JSON.stringify(tool.parameters || {})
+    check('whale_project 的 schema 里有 stages 和 stageTitle', txt.includes('stageTitle') && txt.includes('"stages"'))
+  }
+} catch (error) { check('whale_project 阶段起名', false, String(error && error.stack || error)) }
+
 // 数据目录里确实落了文件（说明新用户不用预先准备数据）
 await new Promise((r) => realSetTimeout(r, 300))
 try {

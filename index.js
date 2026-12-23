@@ -94,7 +94,7 @@ const {
 const { createLoci, recordLoci, advanceLoci, renderLoci, lociSummary, LOCI_STAGE_LABELS } = await loadSrc('loci.js')
 const {
   createProjects, addProject, startStage, completeStage, reviewStage, renderProjects,
-  dueForReview, projectStats, setProjectStatus, currentStage, PROJECT_DEFAULTS,
+  dueForReview, projectStats, setProjectStatus, currentStage, setStageTitle, PROJECT_DEFAULTS,
 } = await loadSrc('projects.js')
 const {
   createContactState, recordContactSent, recordIncoming, canContact, stashExpression,
@@ -2988,11 +2988,13 @@ export function apply(ctx, pluginConfig) {
     parameters: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'add', 'start', 'complete', 'review', 'pause', 'resume'], description: '动作' },
+        action: { type: 'string', enum: ['list', 'add', 'start', 'name', 'complete', 'review', 'pause', 'resume'], description: '动作' },
         id: { type: 'string', description: '项目 id（add 之外都要）' },
         title: { type: 'string', description: 'add 时项目名' },
         reason: { type: 'string', description: 'add 时为什么想做' },
         stage: { type: 'integer', description: '第几阶段（1..3）' },
+        stages: { type: 'array', items: { type: 'string' }, description: 'add 时三个阶段各叫什么（可以不给）' },
+        stageTitle: { type: 'string', description: '给阶段起名或改名（start 时一起给；只起名用 action=name）' },
         result: { type: 'string', description: 'complete 的阶段结果' },
         gain: { type: 'string', description: 'review 的收获' },
         limit: { type: 'string', description: 'review 的局限' },
@@ -3009,14 +3011,22 @@ export function apply(ctx, pluginConfig) {
         return { ok: true, stats: projectStats(projects, now), items: projects.items ?? [], due: dueForReview(projects, now).map((p) => p.title) }
       }
       if (action === 'add') {
-        const p = addProject(projects, args?.title, args?.reason, now, settings().projects)
+        const p = addProject(projects, args?.title, args?.reason, now, { ...settings().projects, stages: args?.stages })
         if (!p) return { ok: false, error: '项目太多（最多 2 个活跃）或标题为空' }
         stateStore.schedule()
         return { ok: true, project: p }
       }
       const project = (projects.items ?? []).find((p) => p.id === String(args?.id ?? ''))
       if (!project) return { ok: false, error: '找不到这个项目' }
+      if (action === 'name') {
+        const ok = setStageTitle(project, Number(args?.stage), args?.stageTitle, now)
+        if (!ok) return { ok: false, error: '阶段不存在或名称为空' }
+        stateStore.schedule()
+        return { ok: true, project }
+      }
       if (action === 'start') {
+        // 起名和开始可以一起做：start 带了 stageTitle 就先改名再开
+        if (String(args?.stageTitle ?? '').trim()) setStageTitle(project, Number(args?.stage), args?.stageTitle, now)
         const ok = startStage(project, Number(args?.stage), now)
         if (!ok) return { ok: false, error: '阶段不存在或已开始' }
         stateStore.schedule()
@@ -3193,7 +3203,7 @@ export function apply(ctx, pluginConfig) {
         // 生活节律：当前时段
         rhythm: { enabled: settings().rhythm?.enabled !== false, ...phaseOf(Date.now()), rendered: renderPhase(Date.now()), quiet: isQuietHour(Date.now()) },
         // 跨日项目 + 联系协调 + 自我表达
-        projects: { enabled: settings().projects?.enabled !== false, stats: projectStats(stateStore.value.projects, Date.now()), items: (stateStore.value.projects?.items ?? []).slice(-4), due: dueForReview(stateStore.value.projects, Date.now()).map((p) => p.title) },
+        projects: { enabled: settings().projects?.enabled !== false, stats: projectStats(stateStore.value.projects, Date.now()), items: (stateStore.value.projects?.items ?? []).slice(-4).map((p) => ({ ...p, currentStage: currentStage(p) ? { n: currentStage(p).n, title: currentStage(p).title || '', status: currentStage(p).status } : null })), due: dueForReview(stateStore.value.projects, Date.now()).map((p) => p.title) },
         contact: { enabled: settings().contact?.enabled !== false, ...contactSummary(stateStore.value.contact, Date.now(), settings().contact) },
         // 18 层记忆架构：含羞草 / 星云地图 / 梦境 / 洛希记录
         eighteen: {
