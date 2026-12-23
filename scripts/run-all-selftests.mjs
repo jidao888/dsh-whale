@@ -61,6 +61,7 @@ const order = [
   'chat-unsupported-e2e-selftest.mjs',
   'work-history-catchup-e2e-selftest.mjs',
   'browse-report-e2e-selftest.mjs',
+  'research-turn-e2e-selftest.mjs',
   'inner-selftest.mjs',
   'human-selftest.mjs',
   'qqchat-selftest.mjs',

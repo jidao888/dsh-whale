@@ -11,6 +11,10 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.42] — 2026-12-24
+
+- 新增 `scripts/research-turn-e2e-selftest.mjs`：把 0.37.41 那条修好的路整条真走一遍（沙箱 + 假 fetch/假 LLM + 真 HTTP 路由）：`POST /dsh-whale/autonomy {act:true}` → 好奇心 → `thinkAboutIntent` → 假 Bing 只回「睡眠」百科（不算对题）→ 换 360 拿到食欲素结果 → `research` 记 `engine: 'so'`、`relevant: true` → 线索记一步 `research`（不是 `stuck`）。反例 B：两个引擎都只回百科 → `ok: false`、`relevant: false` → 线索记 `stuck`、不把百科当查到。A 10 项、B 8 项，全套 55 套。
+
 ## [0.37.41] — 2026-12-24
 
 - 真机上一夜之间开了 8 条线索、标题全是同一个问题（食欲素 × 睡眠剥夺 × 进食），每条都走满 8–9 步、没结果被放下；步骤里全在写「下回换个问法 / 直接翻动物实验原文」，可每次还是搜同一句、搜回来还是睡眠百科。两处根因一起修：
