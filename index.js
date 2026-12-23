@@ -3973,6 +3973,62 @@ export function apply(ctx, pluginConfig) {
     }
     const platform = String(s.chat?.defaultPlatform ?? 'qq')
     if (!s.chat?.enabled) return { ok: false, skipped: 'chat-disabled' }
+
+    // 说话真实感验真：有来由才发；没来由的记录「本来想说但没发」
+    const audit = (patch) => {
+      stateStore.value.voiceAudit = [ ...(stateStore.value.voiceAudit ?? []), { at: Date.now(), ...patch } ].slice(-20)
+      stateStore.schedule()
+    }
+    // 一句话是真的、验过了，只是没送到——别丢，攒着下次再送（contact 的「自我表达」，每 expressionEveryHours 小时最多一条）。
+    const stashUndelivered = (text) => {
+      try {
+        const contact = stateStore.value.contact ?? (stateStore.value.contact = createContactState())
+        if (stashExpression(contact, text, Date.now())) {
+          stateStore.schedule()
+          audit({ text: String(text).slice(0, 120), ok: false, reason: 'stashed-undelivered', why: '这次没送到，先攒着，下一回再送' })
+        }
+      } catch (error) { log(`whale: 想说的话没存住（${String(error && error.message)}）`) }
+    }
+
+    let opened
+    try { opened = await getChatSession(platform) } catch (error) { noteFail('speak', error); return { ok: false, skipped: 'no-session' } }
+    // 收件人：设置里的「主人 QQ 号」优先；没填就用最近一次给阿栖发过 QQ 的那个人
+    const ownerTarget = String(s.chat?.onebot?.ownerId || stateStore.value.contact?.lastUserId || '').trim()
+
+    // 先看有没有上次攒下来的话：验过是真的，直接送，不用再问模型一遍。
+    {
+      const pending = pickExpression(stateStore.value.contact, Date.now(), s.contact)
+      if (pending) {
+        let dup = null
+        try { dup = repeatSaid(stateStore.value.notebook ?? [], pending.text, Date.now()) } catch {}
+        if (dup) {
+          // 后来已经说过差不多的了：这句作废，别再送。
+          markExpressionSaid(stateStore.value.contact, pending, Date.now())
+          stateStore.schedule()
+        } else if (!ownerTarget) {
+          noteFail('speak', FAIL.SEND, '不知道发给谁：请设置主人 QQ 号（设置 → 聊天 → 主人 QQ 号）')
+          return { ok: false, skipped: 'send-failed', from: 'expression' }
+        } else {
+          let sent
+          try { sent = await opened.adapter.sendText(pending.text, ownerTarget) } catch (error) { noteFail('speak', error); return { ok: false, skipped: 'send-failed', from: 'expression', error: String(error?.message ?? error) } }
+          if (!sent || !sent.ok) {
+            noteFail('speak', FAIL.SEND, String(sent?.error ?? '未发送成功'))
+            return { ok: false, skipped: 'send-failed', from: 'expression', error: String(sent && sent.error ? sent.error : '未发送成功') }
+          }
+          okClear('send-failed')
+          markExpressionSaid(stateStore.value.contact, pending, Date.now())
+          if (s.contact?.enabled !== false) recordContactSent(stateStore.value.contact, Date.now())
+          try { pushQqHistory(qqHistory, 'assistant', pending.text, Date.now()); stateStore.schedule() } catch {}
+          try { memory.add({ sessionId: `qq-${s.chat?.onebot?.ownerId ?? ''}`, seq: Date.now(), time: Date.now(), role: 'assistant', text: pending.text }) } catch {}
+          stateStore.value.notebook = appendNotebook(stateStore.value.notebook, saidEntry(pending.text))
+          try { growByEvent(stateStore.value.growth, 'speak', pending.text) } catch {}
+          audit({ text: pending.text.slice(0, 120), ok: true, reason: 'expression' })
+          stateStore.schedule()
+          return { ok: true, platform, text: pending.text, from: 'expression' }
+        }
+      }
+    }
+
     const selection = pickModel()
     if (!selection) { noteFail('speak', FAIL.NO_MODEL); return { ok: false, skipped: 'no-model' } }
     if (!ctx.llm || typeof ctx.llm.stream !== 'function') { noteFail('speak', FAIL.NO_LLM); return { ok: false, skipped: 'no-llm' } }
@@ -4027,11 +4083,6 @@ export function apply(ctx, pluginConfig) {
       }
     }
 
-    // ---- 说话真实感验真：有来由才发；没来由的记录「本来想说但没发」
-    const audit = (patch) => {
-      stateStore.value.voiceAudit = [ ...(stateStore.value.voiceAudit ?? []), { at: Date.now(), ...patch } ].slice(-20)
-      stateStore.schedule()
-    }
     // ---- 同一件事别两小时问两遍：真机 13:30:41 / 16:02:39 两条几乎一样（相似度 0.838），都发给了主人。
     {
       let prev = null
@@ -4050,20 +4101,22 @@ export function apply(ctx, pluginConfig) {
       return { ok: false, skipped: `unreal-${check.reason}`, text: message.slice(0, 120) }
     }
 
-    let opened
-    try { opened = await getChatSession(platform) } catch (error) { noteFail('speak', error); return { ok: false, skipped: 'no-session' } }
     let sent
-    // 收件人：设置里的「主人 QQ 号」优先；没填就用最近一次给阿栖发过 QQ 的那个人
-    const ownerTarget = String(s.chat?.onebot?.ownerId || stateStore.value.contact?.lastUserId || '').trim()
     if (!ownerTarget) {
+      stashUndelivered(message)
       const err = '不知道发给谁：请设置主人 QQ 号（设置 → 聊天 → 主人 QQ 号）'
       noteFail('speak', FAIL.SEND, err)
-      return { ok: false, skipped: 'send-failed', error: err }
+      return { ok: false, skipped: 'send-failed', error: err, stashed: true }
     }
-    try { sent = await opened.adapter.sendText(message, ownerTarget) } catch (error) { noteFail('speak', error); return { ok: false, skipped: 'send-failed', error: String(error?.message ?? error) } }
+    try { sent = await opened.adapter.sendText(message, ownerTarget) } catch (error) {
+      stashUndelivered(message)
+      noteFail('speak', error)
+      return { ok: false, skipped: 'send-failed', error: String(error?.message ?? error), stashed: true }
+    }
     if (!sent || !sent.ok) {
+      stashUndelivered(message)
       noteFail('speak', FAIL.SEND, String(sent?.error ?? '未发送成功'))
-      return { ok: false, skipped: 'send-failed', error: String(sent && sent.error ? sent.error : '未发送成功') }
+      return { ok: false, skipped: 'send-failed', error: String(sent && sent.error ? sent.error : '未发送成功'), stashed: true }
     }
     okClear('send-failed')
     if (s.contact?.enabled !== false) recordContactSent(stateStore.value.contact, Date.now())

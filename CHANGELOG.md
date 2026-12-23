@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.30] — 2026-12-24
+
+- 「自我表达」断了：`contact` 的 `stashExpression` / `pickExpression` / `markExpressionSaid` 只被 import 进 `index.js`，从没被调用；真机 `contact.expressions` 一直空，「隔多久想跟主人分享（小时）」也就无从生效。现在接上：`speakToOwner` 里一句**验真过了、但没送到**（发 QQ 失败、没填收件人、抛错）的话先攒进 `contact.expressions`，下次开口时先用 `pickExpression` 送出去（不需再问模型，受 `expressionEveryHours` 限速）；送到就 `markExpressionSaid`，进 QQ 历史/小本子/成长；若已跟最近说过的话重复或 6h 内说过上一条，就不发或作废。新增 `scripts/speak-stash-e2e-selftest.mjs`（发失败→攒→下次补送；6h 不重发；重复作废），全套 49 套。
+
+
 ## [0.37.29] — 2026-12-23
 
 - 「允许打电话」（`chat.allowCall`）以前只是个摆在设置页的开关：没有任何地方读它，也从没调过适配器的 `startVoiceCall()`。现在接上：工具 `whale_chat` 和 HTTP `/chat/call` 各加一个 `call` 动作，先看设置开没开（没开直接拒），再看适配器真实能力（QQ OneBot 没这本事，如实报未适配）；聊天页加「打电话」按钮，中英文案补齐。chat 自测 30→37，全套 48 套。
