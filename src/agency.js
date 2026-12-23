@@ -13,6 +13,25 @@
  * @module src/agency
  */
 
+/**
+ * 两句文本的二字组 Jaccard 相似度（0..1）。跟 rummage.similarity 同一套算法，
+ * 但不能静态 import（src 模块必须走 loadSrc 的带 mtime 动态加载，portability 自测会拦）。
+ */
+function textSimilarity(a, b) {
+  const grams = (s) => {
+    const t = String(s ?? '').replace(/\s+/g, '').toLowerCase()
+    const out = new Set()
+    for (let i = 0; i + 2 <= t.length; i += 1) out.add(t.slice(i, i + 2))
+    if (t.length === 1) out.add(t)
+    return out
+  }
+  const A = grams(a); const B = grams(b)
+  if (A.size === 0 || B.size === 0) return 0
+  let inter = 0
+  for (const g of A) if (B.has(g)) inter += 1
+  return inter / (A.size + B.size - inter)
+}
+
 /** 小本子最多留多少条 */
 export const NOTEBOOK_LIMIT = 40
 
@@ -87,6 +106,29 @@ export function thoughtEntry(intent, text, now = Date.now()) {
 /** 自己主动说出去的话 → 小本子条目。 */
 export function saidEntry(message, now = Date.now()) {
   return { at: now, kind: 'said', text: String(message ?? '').trim() }
+}
+
+/** 最近 hours 小时内自己主动对主人说过的话（只有 kind=said，只认真发出去的）。 */
+export function recentSaid(notebook, now = Date.now(), hours = 6) {
+  const since = now - hours * 3600 * 1000
+  return (Array.isArray(notebook) ? notebook : [])
+    .filter((n) => n && n.kind === 'said' && (Number(n.at) || 0) > since && String(n.text ?? '').trim())
+    .map((n) => ({ at: Number(n.at) || 0, text: String(n.text).trim() }))
+}
+
+/**
+ * 这句话是不是刚跟主人说过一遍（或换个写法说了同一句）。
+ * 2026-12-23 真机：13:30:41 和 16:02:39 两条主动 QQ 消息相似度 0.838——
+ * 「上次那两篇动物实验原文我还没去翻……现在一起？」把「要不」改成了「」，其余照抄。两条都是实话，
+ * 但同一件事两小时内问两遍就是复读。0.7 以上、6 小时内算重复。
+ */
+export function repeatSaid(notebook, message, now = Date.now(), { hours = 6, threshold = 0.7 } = {}) {
+  const text = String(message ?? '').trim()
+  if (!text) return null
+  for (const s of recentSaid(notebook, now, hours)) {
+    if (textSimilarity(s.text, text) >= threshold) return s
+  }
+  return null
 }
 
 /**
@@ -189,11 +231,15 @@ export function workLedger(workTasks = [], now = Date.now()) {
 /**
  * 主动开口的提问：把「真发生过的事」摊在她面前（最近聊的 + 自己想的 + 记得的）。
  */
-export function buildGroundedVoicePrompt({ intent, notes = [], recent = [], memories = [], ledger = '' }) {
+export function buildGroundedVoicePrompt({ intent, notes = [], recent = [], memories = [], ledger = '', said = [] }) {
   const lines = []
   lines.push(`你心里此刻的念头：${intent?.text ?? ''}（这只是由头，不是要发的话）`)
   // 真实干过的活（workTasks 里 status=done 的）单独列出来——不想过/说过不能算数。
   if (ledger) lines.push(ledger)
+  // 最近几小时已经主动发给他的——同一件事别换种说法又说一遍（真机 13:30 / 16:02 两条几乎一样）。
+  if (Array.isArray(said) && said.length > 0) {
+    lines.push('最近几小时你已经主动发给他的（同一件事别再说第二遍，换个说法也不行；真没新东西就回 [不说]）：\n' + said.map((s) => `- ${String(s.text ?? '').replace(/\s+/g, ' ').slice(0, 100)}`).join('\n'))
+  }
   if (recent.length > 0) {
     lines.push('你们最近聊的：\n' + recent.map((m) => `- ${m.role === 'user' ? '主人' : '你'}：${String(m.text ?? '').replace(/\s+/g, ' ').slice(0, 90)}`).join('\n'))
   }

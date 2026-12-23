@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs'
 import {
   appendNotebook, thoughtEntry, saidEntry, growByEvent, growthEvents, careTick, feedFromOwner,
   buildGroundedVoiceSystem, buildGroundedVoicePrompt, workLedger, EVENT_GROWTH, NOTEBOOK_LIMIT,
+  recentSaid, repeatSaid,
 } from '../src/agency.js'
 import { tickLife, goSleep, wakeUp, createLifeState, renderLife } from '../src/life.js'
 
@@ -136,6 +137,27 @@ console.log('=== 5. 主动说话：只说真事引出来的话，不许演身体
   check('主动说成功 → 记 said + 表达成长', /appendNotebook\(stateStore\.value\.notebook, saidEntry\(message\)\)/.test(src) && /growByEvent\(stateStore\.value\.growth, 'speak', message\)/.test(src))
   check('主动说用 Grounded 提示词（不带生活数字）', /buildGroundedVoiceSystem\(\{ persona: personaText\(\), growth: growthText\(\), mood: moodText\(\) \}\)/.test(src))
 
+  // 2026-12-23 真机：13:30:41 与 16:02:39 两条主动 QQ 消息几乎一字不差（相似度 0.838），都发出去了。
+  // 同一件事两小时内问两遍就是复读，且「现在一起？」没人回又追问一次，很烦人。
+  const T = at(16, 2)
+  const notebook0 = [
+    { at: at(13, 30), kind: 'said', text: '那两篇动物实验原文我还没去翻，说好了今天翻不到就一直翻——要不现在一起？我盯着睡眠剥夺组和对照组的进食量那块，下丘脑食欲素到底测没测，答案应该在里面。' },
+    { at: at(10, 58), kind: 'said', text: '食欲素那条我想好了，下次不碰「睡眠」这词，直接搜「睡眠剥夺 进食 小鼠」。' },
+    { at: at(15, 47), kind: 'thought', text: '没查到，翻出来的全是睡眠科普。' },
+  ]
+  check('recentSaid：只拿最近 6 小时的主动发言，不拿想法、不拿太老的', recentSaid(notebook0, T).length === 2 && recentSaid(notebook0, T).every((s) => s.text.includes('食欲素')))
+  check('recentSaid：6 小时窗口是否生效（8 小时前的 10:58 到 18:00 就不算了）', recentSaid(notebook0, at(18, 0)).length === 1 && recentSaid(notebook0, at(22, 0)).length === 0)
+  const lie2 = '上次那两篇动物实验原文我还没去翻，说好了今天翻不到就一直翻——现在一起？我盯着睡眠剥夺组和对照组的进食量，下丘脑食欲素到底测没测，答案应该就在里面。'
+  check('16:02 那条照抄 13:30 的被判重复', !!repeatSaid(notebook0, lie2, T))
+  check('换个话题（不在最近说过之列）不被误判', repeatSaid(notebook0, '你今天吃的什么？', T) === null && repeatSaid(notebook0, '我刚看到一只猫在窗台上晒太阳。', T) === null)
+  check('没说过 identical 的话不算重复', repeatSaid(notebook0, '你今天吃的什么？', T) === null)
+  check('说过的不含「thought」', repeatSaid([{ at: at(15, 50), kind: 'thought', text: lie2 }], lie2, T) === null)
+  check('6 小时后同一句可以再说', repeatSaid(notebook0, lie2, at(22, 30)) === null)
+  const withSaid = buildGroundedVoicePrompt({ intent: { text: 'x' }, said: recentSaid(notebook0, T) })
+  check('提示词列出最近主动说过的 + 不许重说/换说法', withSaid.includes('最近几小时你已经主动发给他的') && withSaid.includes('同一件事别再说第二遍') && withSaid.includes('要不现在一起'))
+  check('没说过什么就不加这一段', !buildGroundedVoicePrompt({ intent: { text: 'x' } }).includes('最近几小时你已经主动发给他的'))
+  check('index 接线：附近发言放进提示词、发前查 repeatSaid', /saidRecent = recentSaid\(stateStore\.value\.notebook \?\? \[\], Date\.now\(\), 6\)/.test(src) && /prev = repeatSaid\(stateStore\.value\.notebook \?\? \[\], message, Date\.now\(\)\)/.test(src) && /skipped: 'repeat-said'/.test(src))
+
   // 2026-12-23：两次假话（08:55「已经补进去了」、10:58「我动手补了几条记忆」）都是看不到「今天到底干成了什么」时编的。
   // 现在把 workTasks 里真 done 的事单独摊出来；一件没有就明说一件没有。
   const now = Date.now()
@@ -148,7 +170,7 @@ console.log('=== 5. 主动说话：只说真事引出来的话，不许演身体
   check('昨天的办成不算今天', workLedger([{ status: 'done', report: '昨天的事', finishedAt: now - 2 * 24 * 3600 * 1000 }], now).includes('一件真办成的活也没有'))
   const withLedger = buildGroundedVoicePrompt({ intent: { text: 'x' }, ledger: empty })
   check('主动说话的提问里带着这份清单', withLedger.includes('一件真办成的活也没有'))
-  check('index：QQ 回复和主动说话两处都把清单塞给模型', /qqExtra \+= .*workLedger\(stateStore\.value\.workTasks/.test(src) && /ledger = workLedger\(stateStore\.value\.workTasks/.test(src) && /buildGroundedVoicePrompt\(\{ intent, notes: safeNotes, recent: safeRecent, memories: safeMemories, ledger \}\)/.test(src))
+  check('index：QQ 回复和主动说话两处都把清单塞给模型', /qqExtra \+= .*workLedger\(stateStore\.value\.workTasks/.test(src) && /ledger = workLedger\(stateStore\.value\.workTasks/.test(src) && /buildGroundedVoicePrompt\(\{ intent, notes: safeNotes, recent: safeRecent, memories: safeMemories, ledger, said: saidRecent \}\)/.test(src))
 }
 
 console.log('')

@@ -71,6 +71,7 @@ const {
 } = await loadSrc('inner.js')
 const {
   appendNotebook, thoughtEntry, saidEntry, growByEvent, growthEvents, careTick, feedFromOwner,
+  recentSaid, repeatSaid,
   buildGroundedVoiceSystem, buildGroundedVoicePrompt, workLedger, EVENT_GROWTH,
 } = await loadSrc('agency.js')
 const {
@@ -3957,7 +3958,10 @@ export function apply(ctx, pluginConfig) {
     const safeNotes = notes.map((n) => ({ ...n, text: scrubFalseClaims(n.text, voiceEv) }))
     const safeRecent = recent.map((m) => ({ ...m, text: scrubFalseClaims(m.text, voiceEv) }))
     const safeMemories = memories.map((t) => scrubFalseClaims(t, voiceEv))
-    const messages = [{ role: 'user', content: [{ type: 'text', text: buildGroundedVoicePrompt({ intent, notes: safeNotes, recent: safeRecent, memories: safeMemories, ledger }) }], source: { kind: 'user' } }]
+    // 最近 6 小时已经主动发给他的：放进提示词，别换种说法又说一遍（真机 13:30 / 16:02 两条几乎一样）。
+    let saidRecent = []
+    try { saidRecent = recentSaid(stateStore.value.notebook ?? [], Date.now(), 6) } catch {}
+    const messages = [{ role: 'user', content: [{ type: 'text', text: buildGroundedVoicePrompt({ intent, notes: safeNotes, recent: safeRecent, memories: safeMemories, ledger, said: saidRecent }) }], source: { kind: 'user' } }]
     let raw
     try {
       raw = await askModel(ctx.llm, { provider: selection.provider, model: selection.model, system: buildGroundedVoiceSystem({ persona: personaText(), growth: growthText(), mood: moodText() }), messages, maxTokens: 600, temperature: 0.85, timeoutMs })
@@ -3992,6 +3996,16 @@ export function apply(ctx, pluginConfig) {
     const audit = (patch) => {
       stateStore.value.voiceAudit = [ ...(stateStore.value.voiceAudit ?? []), { at: Date.now(), ...patch } ].slice(-20)
       stateStore.schedule()
+    }
+    // ---- 同一件事别两小时问两遍：真机 13:30:41 / 16:02:39 两条几乎一样（相似度 0.838），都发给了主人。
+    {
+      let prev = null
+      try { prev = repeatSaid(stateStore.value.notebook ?? [], message, Date.now()) } catch {}
+      if (prev) {
+        audit({ text: message.slice(0, 120), ok: false, reason: 'repeat-said', why: '最近 6 小时已经主动说过几乎一样的话，不重发' })
+        log('whale: 刚说过差不多的话，这句不发了：' + message.slice(0, 40))
+        return { ok: false, skipped: 'repeat-said', text: message.slice(0, 120) }
+      }
     }
     const sources = { recent, notes, memories, research: stateStore.value.research ?? undefined }
     const check = verifyVoice(message, sources)
