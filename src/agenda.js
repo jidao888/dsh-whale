@@ -147,13 +147,31 @@ export function titleSimilarity(a, b) {
   return (2 * n) / (A.size + B.size)
 }
 
+/**
+ * 这条线索最后一次「因为没进展被放下」是什么时候（0 = 不是那种放下，或者还开着）。
+ * 0.37.41 之前归档的老数据只有 closedAt + closeWhy，没有 stuckAt —— 真机 8 条里有 6 条是这样。
+ * 升级后光认 stuckAt 的话，这几条在 6 小时防重开里等于不存在。
+ */
+export function parkedAtOf(a) {
+  if (!a || a.status !== 'archived') return 0
+  const stuck = nowOf(a.stuckAt)
+  if (stuck > 0) return stuck
+  const why = String(a.closeWhy || '')
+  const at = nowOf(a.closedAt)
+  // 「同时开的线索太多」不算没进展；「放了 N 小时没动」是自然过期，也不算。
+  if (at > 0 && /还没结果|没查到东西|想了很多步/.test(why)) return at
+  return 0
+}
+
 /** 这个问题（或换个说法的同一个问题）是不是刚被「放一放」过（最近 hours 小时内因没进展归档）。 */
 export function parkedRecently(agenda, title, now = Date.now(), hours = 6) {
   const t = String(title ?? '').trim()
   if (!t) return false
-  return (agenda?.items ?? []).some((a) =>
-    a.status === 'archived' && nowOf(a.stuckAt) > 0 && now - nowOf(a.stuckAt) < hours * 3600 * 1000
-    && (a.title === t || titleSimilarity(a.title, t) >= 0.4))
+  return (agenda?.items ?? []).some((a) => {
+    const at = parkedAtOf(a)
+    return at > 0 && now - at < hours * 3600 * 1000
+      && (a.title === t || titleSimilarity(a.title, t) >= 0.4)
+  })
 }
 
 /** 太久没动的自动归档（纯函数，返回归档了几条）。 */

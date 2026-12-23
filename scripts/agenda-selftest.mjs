@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import {
   createAgenda, openAgendas, openAgenda, stepAgenda, markStuck, archiveStale, renderAgenda, agendaView,
-  parkAgenda, parkedRecently, titleSimilarity, AGENDA_LIMITS, AGENDA_ALLOWED_KINDS, isAgendaActionAllowed,
+  parkAgenda, parkedRecently, parkedAtOf, titleSimilarity, AGENDA_LIMITS, AGENDA_ALLOWED_KINDS, isAgendaActionAllowed,
 } from '../src/agenda.js'
 
 let pass = 0, fail = 0
@@ -111,6 +111,31 @@ console.log('=== 3. 走满步数 / 卡住 三次 / 太久没动 ===')
   check('titleSimilarity：去掉「弄明白：」和标点后还认得', titleSimilarity('弄明白：鲸鱼为什么唱歌？', '鲸鱼为什么唱歌') === 1)
   check('parkedRecently：不相干的问题照样能问', parkedRecently(f, '弄明白：为什么鲸鱼会唱歌', T0 + 4) === false)
   check('parkedRecently：6 小时后同一个问题可以再问', parkedRecently(f, fNew, T0 + 8 * H) === false)
+}
+
+console.log('')
+console.log('=== 3b. 老数据的防重开：没 stuckAt、只有 closedAt + closeWhy ===')
+{
+  // 真机 05:49 的 agenda 8 条：前 6 条是 0.37.41 之前归档的，没有 stuckAt，只有 closedAt 和一句 closeWhy。
+  const legacy = (title, closedAt, closeWhy) => ({ id: 'old-' + closedAt, title, status: 'archived', closedAt, closeWhy, steps: [], stuck: 0 })
+  const a = { items: [legacy('弄明白：为什么困到不行的时候反而更想吃东西', T0, '想了很多步还没结果，先放一放')], updatedAt: T0 }
+  check('老数据：走满步数归档的（只有 closedAt+closeWhy）算刚放下', parkedAtOf(a.items[0]) === T0 && parkedRecently(a, '弄明白：为什么困到不行的时候反而更想吃东西', T0 + 5 * H) === true)
+  check('老数据：6 小时后可以再问', parkedRecently(a, '弄明白：为什么困到不行的时候反而更想吃东西', T0 + 7 * H) === false)
+  check('老数据：换个说法的同一个问题也拦得住', parkedRecently(a, '弄明白：为什么熬夜缺觉的时候反而更想吃东西', T0 + 800) === true, String(titleSimilarity(a.items[0].title, '弄明白：为什么熬夜缺觉的时候反而更想吃东西')))
+  const b = { items: [legacy('弄明白：卡住的', T0, '连着 3 步没查到东西，先放一放')] }
+  check('老数据：「连着 3 步没查到东西」也算刚放下', parkedAtOf(b.items[0]) === T0 && parkedRecently(b, '弄明白：卡住的', T0 + 800) === true)
+  const c = { items: [legacy('弄明白：自然过期的', T0, '放了 73 小时没动')] }
+  check('自然放太久的（closeWhy=放了 N 小时没动）不算没进展，不拦', parkedAtOf(c.items[0]) === 0 && parkedRecently(c, '弄明白：自然过期的', T0 + 800) === false)
+  const d = { items: [legacy('弄明白：被挤掉的', T0, '同时开的线索太多，先放一放')] }
+  check('被新线索挤掉的（不是没进展）不拦', parkedAtOf(d.items[0]) === 0 && parkedRecently(d, '弄明白：被挤掉的', T0 + 800) === false)
+  const e = { items: [{ ...legacy('弄明白：老数据但后来记了 stuckAt', T0, '没关系'), stuckAt: T0 + 100 }] }
+  check('有 stuckAt 时以 stuckAt 为准（新数据不受影响）', parkedAtOf(e.items[0]) === T0 + 100)
+  const g = { items: [legacy('弄明白：还开着的', 0, '')] }
+  check('开着的、没 closedAt 的返回 0', parkedAtOf({ ...g.items[0], status: 'open' }) === 0)
+  check('没传/空对象不炸', parkedAtOf(null) === 0 && parkedAtOf({}) === 0)
+  const src2 = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+  check('index 的 justParked 也用 parkedAtOf（不再只看 stuckAt）', /parkedAtOf\(a\)/.test(src2) && !/Number\(a\.stuckAt\) > 0 && Date\.now\(\) - Number\(a\.stuckAt\)/.test(src2))
+  check('index 从 agenda.js 导入 parkedAtOf', /parkedAtOf/.test(src2) && /parkAgenda, parkedRecently, parkedAtOf/.test(src2))
 }
 
 console.log('')

@@ -80,7 +80,7 @@ const {
 } = await loadSrc('research.js')
 const {
   createAgenda, openAgendas, openAgenda, stepAgenda, markStuck, archiveStale, renderAgenda, agendaView,
-  parkAgenda, parkedRecently, AGENDA_LIMITS, isAgendaActionAllowed,
+  parkAgenda, parkedRecently, parkedAtOf, AGENDA_LIMITS, isAgendaActionAllowed,
 } = await loadSrc('agenda.js')
 const {
   FAIL, FAIL_POLICY, classifyError, recordFail, shouldRetry, clearFail, failureSummary, beat, heartbeatSummary, explainQuiet, quotaResetAt,
@@ -3901,7 +3901,8 @@ export function apply(ctx, pluginConfig) {
         const notes = (stateStore.value.notebook ?? []).filter((n) => n.kind === 'thought').slice(-2).map((n) => ({ ...n, text: scrubThink(n.text) }))
         // 刚放下的那条别马上又挑回来：放一放就是放一放，换个方向。
         try {
-          const justParked = (stateStore.value.agenda?.items ?? []).filter((a) => a.status === 'archived' && Number(a.stuckAt) > 0 && Date.now() - Number(a.stuckAt) < 6 * 3600 * 1000).map((a) => a.title)
+          // 老数据没有 stuckAt、只有 closedAt+closeWhy（0.37.41 之前归档的 6 条）——用 parkedAtOf 一并认。
+          const justParked = (stateStore.value.agenda?.items ?? []).filter((a) => { const at = parkedAtOf(a); return at > 0 && Date.now() - at < 6 * 3600 * 1000 }).map((a) => a.title)
           if (justParked.length > 0) notes.push({ text: `刚放下的（6 小时内别再挑回来）：${justParked.join('；')}` })
         } catch {}
         const recent = (qqHistory.messages ?? []).slice(-3).map((m) => ({ ...m, text: scrubThink(m.text) }))
