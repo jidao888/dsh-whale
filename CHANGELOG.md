@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.31] — 2026-12-24
+
+- README 里「运行环境」还写着「收发 QQ 用 Chrome 或 Edge」、服务器一节写着「短视频和 QQ 需要浏览器和协议端」——QQ 早改成走 OneBot 协议端了、不走浏览器。现在写清：短视频用本机 Chrome/Edge；QQ 要本机装一个 OneBot 11 协议端（NapCat / LLOneBot / Lagrange），在「聊天」里填 HTTP 地址和主人 QQ 号。只改这两句，没动别的。
+
+
 ## [0.37.30] — 2026-12-24
 
 - 「自我表达」断了：`contact` 的 `stashExpression` / `pickExpression` / `markExpressionSaid` 只被 import 进 `index.js`，从没被调用；真机 `contact.expressions` 一直空，「隔多久想跟主人分享（小时）」也就无从生效。现在接上：`speakToOwner` 里一句**验真过了、但没送到**（发 QQ 失败、没填收件人、抛错）的话先攒进 `contact.expressions`，下次开口时先用 `pickExpression` 送出去（不需再问模型，受 `expressionEveryHours` 限速）；送到就 `markExpressionSaid`，进 QQ 历史/小本子/成长；若已跟最近说过的话重复或 6h 内说过上一条，就不发或作废。新增 `scripts/speak-stash-e2e-selftest.mjs`（发失败→攒→下次补送；6h 不重发；重复作废），全套 49 套。

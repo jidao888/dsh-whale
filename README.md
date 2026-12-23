@@ -67,7 +67,7 @@ New-Item -ItemType Junction -Path "<profile>\node_modules\dsh-whale" -Target "C:
 
 - Node.js 20 或更高（现在是 22/24）。
 - **零 npm 依赖**，不用 `npm install`，不用另装 Python。
-- 刷短视频、收发 QQ 用你电脑上的 Chrome 或 Edge；没有的话在设置里填浏览器路径。
+- 刷短视频用你电脑上的 Chrome 或 Edge；没有的话在设置里填浏览器路径。QQ 不走浏览器，要装一个 OneBot 11 协议端（NapCat / LLOneBot / Lagrange），在设置 →「聊天」里填它的 HTTP 地址和主人 QQ 号。
 - 做视频、做封面用的 ffmpeg，第一次用到时自动下载到数据目录（约 80 MB，会校验能不能跑）。不想让它下，就在「全部设置」里关掉「没有 ffmpeg 时自动下载」，把 ffmpeg 放进 `vendor/`、装进系统 PATH，或用 `DSH_FFMPEG` 环境变量指路。
 
 ---
@@ -132,7 +132,7 @@ New-Item -ItemType Junction -Path "<profile>\node_modules\dsh-whale" -Target "C:
 
 ## 服务器上能用吗
 
-记忆、思维树、情绪、人格、自主、学习、成长、维护、设置页和 HTTP 接口都能用。短视频和 QQ 需要浏览器和协议端，服务器上一般没有；无头 Chrome 没认真试过，选择器未必稳。
+记忆、思维树、情绪、人格、自主、学习、成长、维护、设置页和 HTTP 接口都能用。短视频需要本机有 Chrome 或 Edge（无头 Chrome 没认真试过，选择器未必稳）；QQ 需要本机跑着一个 OneBot 11 协议端，服务器上一般没有这两样。
 
 ---
 
