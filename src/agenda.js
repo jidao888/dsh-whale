@@ -154,7 +154,8 @@ export function renderAgenda(agenda, limit = 2) {
   const open = openAgendas(agenda).slice(0, limit)
   if (open.length === 0) return ''
   const lines = open.map((a) => {
-    const last = (a.steps ?? []).filter((s) => s.kind === 'thought' || s.kind === 'research').slice(-1)[0]
+    // stuck 也算一步：真机 15:17 那条线索第一步就 stuck=1，提示词里却写「还没动」。
+    const last = (a.steps ?? []).filter((s) => s.kind === 'thought' || s.kind === 'research' || s.kind === 'stuck').slice(-1)[0]
     return `你手边在做的项目：「${a.title}」${a.why ? '（' + a.why + '）' : ''}${last ? '；上一步：' + String(last.text).slice(0, 120) : '；还没动'}`
   })
   return lines.join('\n')

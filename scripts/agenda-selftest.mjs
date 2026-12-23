@@ -103,6 +103,12 @@ console.log('=== 4. 给提示词 / 设置页看 ===')
   const r = renderAgenda(a, 2)
   check('提示词里有标题/为什么/上一步', r.includes('鲸鱼唱歌') && r.includes('好奇') && r.includes('求偶'))
   check('没有线索就不说', renderAgenda(createAgenda()) === '')
+  // 真机 15:17 那条线索第一步就 stuck=1，提示词里却写「还没动」——stuck 也得算上一步
+  const s = createAgenda()
+  const sx = openAgenda(s, { title: '弄明白：食欲素和进食的关系' }, T0)
+  markStuck(s, sx.id, '搜「食欲素和进食的关系」回来的东西不对题（没沾着正题）', T0 + 1)
+  const sr = renderAgenda(s, 2)
+  check('只有 stuck 一步时提示词说「上一步：搜…不对题」，不说「还没动」', sr.includes('上一步：搜') && sr.includes('不对题') && !sr.includes('还没动'), sr)
   const v = agendaView(a)
   check('视图有状态/步骤', v[0].status === 'open' && v[0].steps.length === 1 && typeof v[0].lastStepAt === 'number')
   // 设置页只读 agendaView：放下的原因不带出去，界面上就只剩一个「先放了」。
