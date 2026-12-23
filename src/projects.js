@@ -97,11 +97,17 @@ export function completeStage(project, n, result, now = Date.now(), opts = PROJE
   stage.doneAt = now
   stage.result = String(result ?? '').slice(0, 300)
   project.updatedAt = now
+  // 设置页那一项叫 projects.reviewAfterHours（小时）；index.js 把整个 settings.projects 传进来，
+  // 这里却只认 reviewAfterMs —— 「做完多久自动写回看（小时）」改了不生效。
+  const hours = Number(opts.reviewAfterHours)
+  const waitMs = Number(opts.reviewAfterMs) > 0
+    ? Number(opts.reviewAfterMs)
+    : (Number.isFinite(hours) && hours >= 0 ? hours * 3600 * 1000 : PROJECT_DEFAULTS.reviewAfterMs)
   const nextStage = project.stages.find((s) => s.status === 'pending')
   if (!nextStage) {
     project.status = 'completed'
   } else {
-    project.reviewAt = now + (Number(opts.reviewAfterMs) || PROJECT_DEFAULTS.reviewAfterMs)
+    project.reviewAt = now + (waitMs > 0 ? waitMs : PROJECT_DEFAULTS.reviewAfterMs)
   }
   return true
 }

@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.26] — 2026-12-23
+
+- 「做完多久自动写回看（小时）」（`projects.reviewAfterHours`）改了也不生效：`index.js` 把整个 `settings.projects` 传给 `completeStage`，它只认 `opts.reviewAfterMs`。现在认 `reviewAfterHours`（换算成毫秒；`reviewAfterMs` 还在且优先，老调用妄不受影响；0 / 负 / 乱填回默认 24 小时）。projects 自测 51→56。全套 48 套。
+
+
 ## [0.37.25] — 2026-12-23
 
 - 设置页「每轮最多学几条」（`learning.maxPerTurn`，默认 3）也一直被晾着：`extractLearnables` 写死 3 条，`learnFrom` 从不传设置，填 1 或 10 都只学 3 条。现在 `extractLearnables(text, max)` 认这个数（`learnFrom` 把 `s.learning.maxPerTurn` 传进去），0/负数/乱填回默认 3。learn 自测 21→27。全套 48 套。

@@ -56,6 +56,19 @@ console.log('=== 2. 阶段流转：start → complete → 回看 ===')
   startStage(a, 3, NOW); completeStage(a, 3, 'r3', NOW)
   check('做完 3 阶段 → completed', a.status === 'completed')
   check('完成后不再占活跃名额', canAddProject(ps) === true)
+
+  // 设置页「做完多久自动写回看（小时）」= projects.reviewAfterHours；index.js 把整个 settings.projects
+  // 传给 completeStage，而它只认 reviewAfterMs —— 以前填 1 小时还是 24 小时，回看都排在 24 小时后。
+  const withHours = (hours) => {
+    const x = addProject(createProjects(NOW), '按设置定回看', '', NOW)
+    startStage(x, 1, NOW)
+    completeStage(x, 1, '好了', NOW + HOUR, { reviewAfterHours: hours })
+    return x
+  }
+  check('reviewAfterHours=1：1 小时后回看（真机的设置键）', withHours(1).reviewAt === NOW + HOUR + HOUR, String(withHours(1).reviewAt - NOW))
+  check('reviewAfterHours=6：6 小时后回看', withHours(6).reviewAt === NOW + HOUR + 6 * HOUR)
+  check('reviewAfterHours=0：0 小时算非法，回到默认 24 小时', withHours(0).reviewAt === NOW + HOUR + 24 * HOUR)
+  check('reviewAfterMs 仍优先（老调用方不受影响）', (() => { const x = addProject(createProjects(NOW), 't', '', NOW); startStage(x, 1, NOW); completeStage(x, 1, 'r', NOW + HOUR, { reviewAfterMs: 2 * HOUR, reviewAfterHours: 9 }); return x.reviewAt === NOW + HOUR + 2 * HOUR })())
 }
 
 console.log('')
@@ -133,6 +146,7 @@ console.log('=== 6. index.js 接线检查 ===')
   check('/state 返回 projects 和 contact', /projects: \{ enabled:/.test(src) && /contact: \{ enabled:/.test(src))
   check('默认设置有 projects/contact', /projects: \{ enabled: true, maxActive: 2/.test(src) && /contact: \{ enabled: true, maxPerWindow/.test(src))
   check('普通 chat send 可 force', /force: \{ type: 'boolean'/.test(src))
+  check('index 把 projects 设置传给了 completeStage（reviewAfterHours 才生效）', /completeStage\(project, Number\(args\?\.stage\), String\(args\?\.result \?\? ''\), now, settings\(\)\.projects\)/.test(src))
 }
 
 console.log('')
