@@ -197,6 +197,12 @@ console.log('=== 5. index.js / client.js 接线 ===')
   const client = fs.readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   check('设置页有自主升级面板 + 两个按钮', /upgradeTitle/.test(client) && /\/upgrades\/check/.test(client) && /\/upgrades\/pull/.test(client))
   check('中英字典都有', (client.match(/upgradeTitle:/g) || []).length >= 2)
+  // 拉成了以后 upstream 也得改成「已跟上」：不然「发现新版本」横幅和旧 commit 挂到下一次 6 小时检查
+  check('git 路拉成功后 upstream 跟着写成已跟上（behind=false）', /if \(pull\.upgraded\) u\.upstream = \{ \.\.\.up, ok: true, at: Date\.now\(\), local: pull\.to \|\| up\.remote, behind: false \}/.test(src))
+  check('没拉成/回滚时不改 upstream（behind 仍是真的，横幅继续提示）', !/u\.upstream = \{ \.\.\.up, ok: true[^}]*behind: false \}/.test(src.replace("if (pull.upgraded) u.upstream = { ...up, ok: true, at: Date.now(), local: pull.to || up.remote, behind: false }", '')))
+  const cb = src.slice(src.indexOf('const checkByVersion'), src.indexOf('const run = (cmd, args, opts)'))
+  check('版本号路（非 git）升级成功早就把 upstream.local/behind 改了', cb.includes('u.upstream = { ...up, local: valid.version, behind: false }'))
+  check('横幅跟着 upstream.behind 走（拉成后就不再显示）', /const updateBanner = ups\.upstream && ups\.upstream\.ok && ups\.upstream\.behind/.test(client))
 }
 
 console.log(`\n通过 ${pass}，失败 ${fail}`)

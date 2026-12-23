@@ -1682,6 +1682,9 @@ export function apply(ctx, pluginConfig) {
       if (!up.behind) { u.lastPull = { at: Date.now(), upgraded: false, note: '已经是最新' }; stateStore.value.upgrades = u; stateStore.schedule(); return u.lastPull }
       const pull = await pullUpstream({ repoDir: pluginDir, run, testCmd: nodeExe, testArgs: ['scripts/run-all-selftests.mjs'] })
       u.lastPull = { at: Date.now(), ...pull }
+      // 拉成了就把 upstream 也改成「已跟上」：不然「发现新版本」的横幅和旧 commit 会一直挂到下一次 6 小时检查。
+      // 回退/没拉成时 behind 仍是真的，横幅继续提示，合理。
+      if (pull.upgraded) u.upstream = { ...up, ok: true, at: Date.now(), local: pull.to || up.remote, behind: false }
       u.version = (Number(u.version) || 0) + 1
       stateStore.value.upgrades = u
       stateStore.schedule()

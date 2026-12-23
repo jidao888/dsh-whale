@@ -11,6 +11,12 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.7] — 2026-12-23
+
+- git 安装（有 .git）拉新成功后，只改了 `lastPull`，没改 `upstream`：`upstream.behind` 还是 true、local 还是旧 commit，「↑ 发现新版本」的横幅和旧哈希会一直挂到下一次 6 小时检查。现在拉成了（`pull.upgraded`）就把 upstream 一并改成已跟上；回滚/没拉成时仍留着 behind=true，横幅继续提示。非 git 那条按版本号的路原来就改对了。
+- upgrade 自测 54→58 项：拉成后 behind=false、没拉成时不动、两条路一致、横幅确实按 behind 显示。全套 46 套。
+
+
 ## [0.37.6] — 2026-12-23
 
 - 用户点了「升级到新版本」没反应：这个按钮走 `/upgrades/pull`，里面直接调 `runUpgradePull()`，第一行就检查设置里的「自动拉上游新版本」开关，关着就静默跳过（返回 skipped=pull-disabled，界面却提示「已处理升级」）。开关名字写的是「自动」，关掉它不该连手动按钮一起关。现在 `runUpgradePull({ manual })`：用户亲手点的那次不看这个开关，后台定时检查仍受它限制。
