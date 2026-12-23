@@ -208,6 +208,27 @@ try {
   check('页面上不单独显示邀请码（不出现裸的 invite 码文本节点）', !flat.includes('"pp3kt4wwhk2s"'))
   check('有配置步骤（① 注册）', flat.includes('配置步骤'))
 
+  // 「免费额度邀请显示」开关：以前只摆在设置页，从没被读过（关了横幅照样在）。现在关了真的不显示。
+  try {
+    fakeState.settings.freeApi.enabled = false
+    hooks.cursor = 0
+    hooks.values[0] = fakeState
+    hooks.values[1] = 'persona'
+    const offFlat = JSON.stringify(Page(), (k, v) => (typeof v === 'function' ? undefined : v))
+    // 说明：state 整包会作为 props 传进 HUD，所以 inviteUrl 字面量在序列化里仍能搜到（留给下次开回来），不能拿它判断；
+    // 看的是横幅本身的文字（标题 + 「去申请 →」按钮）。
+    check('免费额度邀请关闭后横幅不显示', !offFlat.includes('免费模型 API 额度') && !offFlat.includes('去申请 →'), '开关关了还有横幅')
+    fakeState.settings.freeApi.enabled = true
+    hooks.cursor = 0
+    hooks.values[0] = fakeState
+    hooks.values[1] = 'persona'
+    const onFlat = JSON.stringify(Page(), (k, v) => (typeof v === 'function' ? undefined : v))
+    check('免费额度邀请重新打开后横幅回来', onFlat.includes('免费模型 API 额度'))
+  } catch (error) {
+    check('免费额度邀请开关切换不抛错', false, String(error && error.stack || error).slice(0, 300))
+    fakeState.settings.freeApi.enabled = true
+  }
+
   // 记忆页签：类人脑统计（已巩固 / 已遗忘 / 联想 / 平均激活）
   hooks.cursor = 0
   hooks.values[0] = fakeState
