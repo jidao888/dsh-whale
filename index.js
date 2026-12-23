@@ -67,7 +67,7 @@ const { detectBrowsePromise, classifyPastClaim, claimBackedBy, scrubFalseClaims,
 const { detectWorkPromise, buildWorkPrompt, createWorkTask, reduceWorkEvent, renderWorkReport } = await loadSrc('workPromise.js')
 const {
   INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, buildMindSystem, buildMindPrompt,
-  buildVoiceSystem, buildVoicePrompt, cleanVoice,
+  buildVoiceSystem, buildVoicePrompt, cleanVoice, intentsLastHour,
 } = await loadSrc('inner.js')
 const {
   appendNotebook, thoughtEntry, saidEntry, growByEvent, growthEvents, careTick, feedFromOwner,
@@ -2416,9 +2416,16 @@ export function apply(ctx, pluginConfig) {
   }
 
   // ---------------------------------------------------------------- 自主念头
-  const produceIntent = () => {
+  const produceIntent = ({ manual = false } = {}) => {
     const s = settings()
     if (!s.enabled || !s.autonomy.think) return null
+    // 设置页「每小时最多几次」：这一项从 0.1.0 起就摆在那儿，却从来没被读过——
+    // intervalSeconds=900 时 15 分钟一个念头，一小时能出 4 个，填 2 还是 60 都一样。
+    // 定时起念头前先数最近一小时；用户自己点「立即产生一个念头」不受限（点了一定要有反应）。
+    if (!manual) {
+      const budget = intentsLastHour(stateStore.value.autonomy.intents, Date.now(), s.autonomy.maxPerHour)
+      if (!budget.allowed) return null
+    }
     const emotion = emotionAt()
     let drive = dominantDrive(emotion)
     const mood = dominantEmotion(emotion)
@@ -3634,7 +3641,8 @@ export function apply(ctx, pluginConfig) {
 
     if (method === 'POST' && route === '/autonomy') {
       const body = await readBody(req)
-      const intent = produceIntent()
+      // 用户自己点「立即产生一个念头」：不受每小时上限限制（手动要了就得有反应）。
+      const intent = produceIntent({ manual: true })
       if (body?.act === true && intent) {
         // 念头不会发给主人，也不会塞进编程会话：心里的事自己去想，真想说才写人话。
         try {

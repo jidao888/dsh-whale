@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.24] — 2026-12-23
+
+- 设置页「每小时最多几次」（`autonomy.maxPerHour`，默认 2）从 0.1.0 起就在那儿，却从没被读过：`intervalSeconds=900` 时 15 分钟一个念头，一小时能出 4 个，填 2 还是 60 都一样。现在定时起念头前先数最近一小时（`intentsLastHour`），到上限就不起；用户自己点「立即产生一个念头」传 `manual:true` 不受限。inner 自测 33→50。全套 48 套。
+
+
 ## [0.37.23] — 2026-12-23
 
 - 设置页「连续几次没回就收手」改了不起作用：那一项写的是 `contact.unansweredLimit`（真机 settings 里就是它），`canContact` 只认 `cfg.maxUnanswered`。现在传 `unansweredLimit` 也认（contactSummary 一并生效）；不传时照旧。projects 自测 47→51。全套 48 套。

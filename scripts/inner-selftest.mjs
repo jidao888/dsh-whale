@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import {
   INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine,
-  buildMindSystem, buildMindPrompt, buildVoiceSystem, buildVoicePrompt, cleanVoice,
+  buildMindSystem, buildMindPrompt, buildVoiceSystem, buildVoicePrompt, cleanVoice, intentsLastHour,
 } from '../src/inner.js'
 
 let pass = 0, fail = 0
@@ -97,6 +97,32 @@ console.log('=== 5. 假模型走一遍流程：好奇只记事，空话不外发
   if (realTalk) send(realTalk)
   check('具体的话发出去了', sent.length === 1 && sent[0].includes('QQ'))
   check('好奇的念头本身没进 sent', !sent.some((m) => m === curiosity))
+}
+
+console.log('')
+console.log('=== 4. 每小时最多几次（autonomy.maxPerHour） ===')
+{
+  const T0 = new Date(2026, 11, 23, 21, 0, 0).getTime()
+  const at = (min) => T0 + min * 60000
+  // 这一项从 0.1.0 起就在设置里、设置页也有输入框，却从没被 index.js 读过：
+  // intervalSeconds=900 时 15 分钟一个念头，一小时能出 4 个，填 2 还是 60 都一样。
+  const none = intentsLastHour([], at(0), 2)
+  check('这一小时还没念头：可以起', none.used === 0 && none.cap === 2 && none.allowed === true)
+  const one = intentsLastHour([{ at: at(-10) }], at(0), 2)
+  check('一小时内 1 个、上限 2：还能再起 1 个', one.used === 1 && one.allowed === true)
+  const two = intentsLastHour([{ at: at(-40) }, { at: at(-10) }], at(0), 2)
+  check('一小时内已 2 个、上限 2：不许再起', two.used === 2 && two.cap === 2 && two.allowed === false)
+  const old = intentsLastHour([{ at: at(-130) }, { at: at(-65) }, { at: at(-10) }], at(0), 2)
+  check('超过一小时的旧念头不算数（只数窗口内的）', old.used === 1 && old.allowed === true)
+  const more = intentsLastHour([{ at: at(-50) }, { at: at(-40) }, { at: at(-30) }, { at: at(-10) }], at(0), 2)
+  check('上限 2 时 4 个全在一小时内：照样拦住', more.allowed === false && more.used === 4)
+  check('上限改成 5：4 个没超，能起', intentsLastHour([{ at: at(-50) }, { at: at(-40) }, { at: at(-30) }, { at: at(-10) }], at(0), 5).allowed === true)
+  check('上限 0：一个也不让起', intentsLastHour([], at(0), 0).allowed === false && intentsLastHour([], at(0), 0).cap === 0)
+  check('上限填了怪值：按默认 2 算', intentsLastHour([{ at: at(-5) }, { at: at(-1) }], at(0), 'abc').cap === 2 && intentsLastHour([{ at: at(-5) }, { at: at(-1) }], at(0), 'abc').allowed === false)
+  check('没有 intents / 有脏条目也不炸', intentsLastHour(null, at(0), 2).allowed === true && intentsLastHour([null, { at: 0 }, { at: at(-5) }], at(0), 2).used === 1)
+  check('index：produceIntent 收 manual 参数，非手动才查上限', /const produceIntent = \(\{ manual = false \} = \{\}\) =>/.test(src) && /if \(!manual\) \{\s*\n\s*const budget = intentsLastHour\(stateStore\.value\.autonomy\.intents, Date\.now\(\), s\.autonomy\.maxPerHour\)\s*\n\s*if \(!budget\.allowed\) return null/.test(src))
+  check('index：/autonomy 手动按钮传 manual: true', /const intent = produceIntent\(\{ manual: true \}\)/.test(src))
+  check('index：定时节拍那处仍是 produceIntent()（不加 manual）', /const intent = produceIntent\(\)\n\s*if \(intent === null\) return/.test(src))
 }
 
 if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }

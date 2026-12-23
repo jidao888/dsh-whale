@@ -35,6 +35,21 @@ export function driveAction(driveKey) {
   return SPEAK_DRIVES.includes(driveKey) ? 'speak' : 'mind'
 }
 
+/**
+ * 这一小时已经起过几个念头了？设置页 autonomy.maxPerHour「每小时最多几次」用。
+ * 背景：这个上限从 0.1.0 起就在设置里，却从没被读过——intervalSeconds=900 时 15 分钟一个念头，
+ * 一小时能出 4 个，填 2 或 60 都一样。现在按最近一小时念头的时间戳数。
+ * @param {Array<{at:number}>} intents 念头记录
+ * @param {number} maxPerHour 上限（0 或负数 → 不许起；缺省 2）
+ */
+export function intentsLastHour(intents, now = Date.now(), maxPerHour = 2) {
+  const max = Number(maxPerHour)
+  const cap = Number.isFinite(max) ? Math.max(0, Math.floor(max)) : 2
+  const list = Array.isArray(intents) ? intents : []
+  const used = list.filter((x) => x && now - (Number(x.at) || 0) < 3600 * 1000 && (Number(x.at) || 0) > 0).length
+  return { used, cap, allowed: used < cap }
+}
+
 /** 是不是模板原句（模板绝不能被当消息发出去）。 */
 export function isTemplateLine(text) {
   const t = String(text ?? '').trim()
