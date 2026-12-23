@@ -1176,15 +1176,43 @@ export function apply(ctx, pluginConfig) {
     } catch (error) { log('whale: 补办承诺失败（' + String(error && error.message) + '）') }
   }
 
+  /**
+   * 重载/重启以后，QQ 历史里最后一句是「我这就拿 X 开刀……做完了回来给你看结果」这种要动手的承诺，
+   * 但 workTasks 里没有对应的（那条回复发出去时特性还没上线，或者刚记下就重载把内存里的任务弄丢了）→ 补建一条并真去办。
+   * 对着 catchUpBrowsePromise 写的：只认最近 2 小时内、还是最后一句 assistant、id 按那条消息的时间戳（重载多少次都不重复排）。
+   * 办公事的活儿交出去就没法静默重放太老的旧账（几小时前答应的事，会话早换了上下文），所以窗口只给 2 小时。
+   */
+  const catchUpWorkPromise = () => {
+    try {
+      const msgs = qqHistory.messages ?? []
+      let last = null
+      for (let i = msgs.length - 1; i >= 0; i--) { if (msgs[i].role === 'assistant') { last = msgs[i]; break } }
+      if (!last) return
+      const at = Number(last.at) || 0
+      if (!at || Date.now() - at > 2 * 60 * 60 * 1000) return
+      if (detectBrowsePromise(last.text)) return // 去刷视频的承诺归浏览那套补
+      const p = detectWorkPromise(last.text)
+      if (!p) return
+      const id = 'wt-h' + at
+      if ((stateStore.value.workTasks ?? []).some((t) => t && (t.id === id || t.at === at))) return
+      const task = createWorkTask(p.text, at, id)
+      task.fromHistory = true
+      stateStore.value.workTasks = [...(stateStore.value.workTasks || []), task].slice(-20)
+      stateStore.schedule()
+      log('whale: 上次答应要动手办的事还没兑现（重载把它弄丢了），现在补上并真去办：' + p.sentence.slice(0, 50))
+      Promise.resolve().then(() => dispatchWorkTask(task)).catch((error) => log('whale: 补办承诺的事异常（' + String(error && error.message) + '）'))
+    } catch (error) { log('whale: 补办承诺检查失败（' + String(error && error.message) + '）') }
+  }
+
   // 重载后 20 秒补一次：把「说了要去翻但还没做」的承诺接上（那次她说完就重载了，任务丢了）
   {
-    const t = setTimeout(() => { try { catchUpBrowsePromise() } catch {}; try { backfillBrowseNotes() } catch {}; try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 20000)
+    const t = setTimeout(() => { try { catchUpBrowsePromise() } catch {}; try { catchUpWorkPromise() } catch {}; try { backfillBrowseNotes() } catch {}; try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 20000)
     if (typeof t.unref === 'function') t.unref()
     ctx.effect(() => () => clearTimeout(t), 'whale: catch-up browse promise')
   }
   // 每 5 分钟看一眼有没有卡住的「这就去办」
   {
-    const w = setInterval(() => { try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 5 * 60 * 1000)
+    const w = setInterval(() => { try { catchUpWorkPromise() } catch {}; try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 5 * 60 * 1000)
     if (typeof w.unref === 'function') w.unref()
     ctx.effect(() => () => clearInterval(w), 'whale: work promise timer')
   }

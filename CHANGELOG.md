@@ -11,6 +11,12 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.5] — 2026-12-23
+
+- 重载以后丢掉的「这就去办」承诺没人接：QQ 里最后一句「我这就拿 X 开刀……做完了回来给你看结果」对应的 workTask 不在 state 里（发这条消息时特性还没上线，或者刚记下就重载），就永远丢了——`catchUpWorkTasks` 只遍历已有任务，浏览承诺有 `catchUpBrowsePromise` 从 QQ 历史补建，办事的没有。现在补上 `catchUpWorkPromise`：启动后 20 秒与每 5 分钟看一眼 QQ 历史最后一句 assistant，还是 2 小时内、不是刷视频、workTasks 里没有同时间的那条 → 补建一条 `fromHistory` 的 workTask（id=wt-h<消息时间戳>）并真交给活会话。已有同 id 或同时间就不重复排。
+- 新自测 `work-history-catchup-e2e-selftest`（2 项，约 25 秒）：预置 state.json「30 分钟前的 QQ 历史 + workTasks 为空」再真 apply()——A 补出任务、id=wt-h<at>、fromHistory、交给活会话的 followup 里 source.kind=whale-work 且 taskId 对得上、正文带原话和「用你手里的工具去做」；B workTasks 已有同一条时不排第二次、不再 followup。全套 46 套；work-promise 55 项，commit 98 项。
+
+
 ## [0.37.4] — 2026-12-23
 
 - 真机上发现一句假话：08:55 主动给主人发「备忘录我翻了一遍，挑出四条…已经补进去了」。查了一遍：notebook 最后一条就是这句 said 本身，memory 自 08:30 起零新增，workTasks 是空的——它根本没动手。

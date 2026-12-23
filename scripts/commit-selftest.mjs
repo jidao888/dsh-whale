@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 「说了要去翻，就得真去翻」自测。
  *
  * 背景（2026-12-22 19:54 的真 QQ 聊天记录）：
@@ -122,7 +122,7 @@ console.log('=== 5. 20:18 那句「我现在是真去，翻完回来告诉你具
   check('单独这句「我现在是真去…」不算「声称已经做过」', claimsPastAction(onlyNow) === false)
   check('index 有 catchUpBrowsePromise', idx.includes('const catchUpBrowsePromise = () =>'))
   check('只认最近 2 小时内的最后一句 assistant', idx.includes('2 * 60 * 60 * 1000') && idx.includes("msgs[i].role === 'assistant'"))
-  check('重载后 20 秒补做一次', idx.includes('catchUpBrowsePromise() } catch {}; try { backfillBrowseNotes() } catch {}; try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 20000)'))
+  check('重载后 20 秒补做一次', idx.includes('catchUpBrowsePromise() } catch {}; try { catchUpWorkPromise() } catch {}; try { backfillBrowseNotes() } catch {}; try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 20000)'))
   check('任务 id 用消息时间戳，重复启动不排两次', idx.includes("'bt-h' + at") && idx.includes('t.id === id || t.at === at'))
   {
     const seg = idx.slice(idx.indexOf('const catchUpBrowsePromise'), idx.indexOf('const answerQq = async (item)'))
@@ -171,7 +171,7 @@ console.log('=== 8. 老版本翻过但没记的那次，启动后补记 ===')
   check('只看 done 且真读到标题的任务', idx.includes("t.status === 'done' && Array.isArray(t.seen) && t.seen.filter(Boolean).length > 0"))
   check('已经有了就不重复记（noted 标记）', idx.includes('task.noted === true') && idx.includes('task.noted = true'))
   check('补记写 notebook(saw) / memory(whale:saw) / mindTree(note)', /backfillBrowseNotes[\s\S]{0,2500}kind: 'saw'/.test(idx) && /backfillBrowseNotes[\s\S]{0,2500}whale:saw/.test(idx) && /backfillBrowseNotes[\s\S]{0,2500}source: 'saw'/.test(idx))
-  check('启动 20 秒后同时做补承诺和补记', idx.includes('catchUpBrowsePromise() } catch {}; try { backfillBrowseNotes() } catch {}; try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 20000)'))
+  check('启动 20 秒后同时做补承诺和补记', idx.includes('catchUpBrowsePromise() } catch {}; try { catchUpWorkPromise() } catch {}; try { backfillBrowseNotes() } catch {}; try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 20000)'))
 }
 
 console.log('')

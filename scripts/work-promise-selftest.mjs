@@ -119,6 +119,11 @@ console.log('=== 6. index.js 接线（静态检查） ===')
   check('重发次数只在 scheduleWorkRetry 里加一，看护自己不重复计数', /const catchUpWorkTasks = \(\) => \{[\s\S]{0,1800}?reportTries = tries \+ 1/.test(idx) === false)
   check('/state 的 qq 里带 workTasks', idx.includes('workTasks: (stateStore.value.workTasks ?? []).slice(-6)'))
   check('启动 20 秒的补办把它也带上', idx.includes('try { catchUpWorkTasks() } catch {}; try { catchUpBrowseReports() } catch {} }, 20000)'))
+  // 重载以后从 QQ 历史补建丢掉的「这就去办」承诺（对齐 catchUpBrowsePromise）
+  check('有 catchUpWorkPromise：重载后从 QQ 历史最后一句 assistant 里认回要动手的承诺', idx.includes('const catchUpWorkPromise = () =>') && /catchUpWorkPromise[\s\S]{0,900}for \(let i = msgs\.length - 1; i >= 0; i--\) \{ if \(msgs\[i\]\.role === 'assistant'\) \{ last = msgs\[i\]; break \} \}/.test(idx))
+  check('补办只认最近 2 小时内、不是浏览承诺的', /catchUpWorkPromise = \(\) => \{[\s\S]{0,700}Date\.now\(\) - at > 2 \* 60 \* 60 \* 1000/.test(idx) && /catchUpWorkPromise = \(\) => \{[\s\S]{0,900}if \(detectBrowsePromise\(last\.text\)\) return/.test(idx))
+  check('补出的 workTask id=wt-h<消息时间戳>，已有同 id 或同 at 就不补', idx.includes("const id = 'wt-h' + at") && idx.includes("t.id === id || t.at === at") && idx.includes('task.fromHistory = true'))
+  check('20 秒与每 5 分钟都调用 catchUpWorkPromise', idx.includes('try { catchUpWorkPromise() } catch {}; try { backfillBrowseNotes() } catch {}') && /setInterval\(\(\) => \{ try \{ catchUpWorkPromise\(\)/.test(idx))
 }
 
 void visibleAssistantText
