@@ -95,6 +95,35 @@ console.log('=== 4. MemoryIndex.prune 要正确重建索引 ===')
 }
 
 console.log('')
+console.log('=== 5. 每轮最多学几条（learning.maxPerTurn）===')
+{
+  // 设置页有「每轮最多学几条」，默认 3。以前 extractLearnables 固定用 LEARN_MAX_PER_TURN=3，
+  // learnFrom 从没把设置传进去：填 1 还是 10 都只学 3 条。
+  const exSrc = extract(/const extractLearnables = \(text, max = LEARN_MAX_PER_TURN\) => \{[\s\S]*?\n  \}/)
+  const extractLearnables = new Function(
+    'looksLikeFact',
+    'const LEARN_MIN_CHARS = 12; const LEARN_MAX_PER_TURN = 3;\n' + exSrc + '\nreturn extractLearnables;',
+  )(looksLikeFact)
+  // 每句都要带至少两个 LEARN_SIGNALS 里的词（是/叫/用/配置/我的/不要/必须…），不然 looksLikeFact 自己就判掉。
+  const block = [
+    '大肥鱼插件禁止用本地已有的模型，必须是我说的那样。',
+    '我的大肥鱼是一个独立的插件，不要和别的混为一谈。',
+    '我的插件名字叫大肥鱼阿栖，这是必须的。',
+    '我的电脑用的是 Windows 11，这个是配置好的。',
+    '我家里的网络地址是 192.168.1.1，别乱动。',
+  ].join('')
+  const d3 = extractLearnables(block)
+  check('不传上限：保持默认 3 条', d3.length === 3, `got ${d3.length}`)
+  const m1 = extractLearnables(block, 1)
+  check('设置改成 1：只学 1 条', m1.length === 1 && m1[0].includes('大肥鱼插件禁止'), JSON.stringify(m1).slice(0, 120))
+  const m5 = extractLearnables(block, 5)
+  check('设置改成 5：五句事实都学（原来最多 3）', m5.length === 5, `got ${m5.length}`)
+  check('设置改成 10（超过句数）：能学多少学多少', extractLearnables(block, 10).length === 5)
+  check('非法值：回到默认 3', extractLearnables(block, 0).length === 3 && extractLearnables(block, 'abc').length === 3 && extractLearnables(block, -2).length === 3)
+  check('index：learnFrom 把设置传给了 extractLearnables', /const items = extractLearnables\(text, s\.learning\?\.maxPerTurn\)/.test(src))
+}
+
+console.log('')
 if (fail > 0) {
   console.log(`失败 ${fail} 项：`)
   for (const f of failures) console.log('  - ' + f)

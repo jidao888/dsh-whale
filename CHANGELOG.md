@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.25] — 2026-12-23
+
+- 设置页「每轮最多学几条」（`learning.maxPerTurn`，默认 3）也一直被晾着：`extractLearnables` 写死 3 条，`learnFrom` 从不传设置，填 1 或 10 都只学 3 条。现在 `extractLearnables(text, max)` 认这个数（`learnFrom` 把 `s.learning.maxPerTurn` 传进去），0/负数/乱填回默认 3。learn 自测 21→27。全套 48 套。
+
+
 ## [0.37.24] — 2026-12-23
 
 - 设置页「每小时最多几次」（`autonomy.maxPerHour`，默认 2）从 0.1.0 起就在那儿，却从没被读过：`intervalSeconds=900` 时 15 分钟一个念头，一小时能出 4 个，填 2 还是 60 都一样。现在定时起念头前先数最近一小时（`intentsLastHour`），到上限就不起；用户自己点「立即产生一个念头」传 `manual:true` 不受限。inner 自测 33→50。全套 48 套。

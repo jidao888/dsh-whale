@@ -2050,11 +2050,15 @@ export function apply(ctx, pluginConfig) {
 
   /**
    * 从一段用户输入里提炼可学习条目。
-   * 按句切分，逐句判定，最多取 LEARN_MAX_PER_TURN 条。
+   * 按句切分，逐句判定，最多取 max 条（设置页「每轮最多学几条」learning.maxPerTurn，没设就 3）。
+   * 以前固定用 LEARN_MAX_PER_TURN=3，设置里那一项从没被读过：填 1 还是 10 都学 3 条。
    */
-  const extractLearnables = (text) => {
+  const extractLearnables = (text, max = LEARN_MAX_PER_TURN) => {
     const raw = String(text ?? '')
     if (raw.trim().length < LEARN_MIN_CHARS) return []
+    // 设置页那一项 min=1；0 / 负数 / 乱填的都不认，回默认 3（不是悄悄变成 0 条或 1 条）。
+    const wanted = Number(max)
+    const cap = Number.isFinite(wanted) && wanted >= 1 ? Math.floor(wanted) : LEARN_MAX_PER_TURN
     const sentences = raw
       .split(/[。！？\n;；]/)
       .map((part) => part.trim())
@@ -2062,7 +2066,7 @@ export function apply(ctx, pluginConfig) {
     const picked = []
     const seen = new Set()
     for (const sentence of sentences) {
-      if (picked.length >= LEARN_MAX_PER_TURN) break
+      if (picked.length >= cap) break
       if (!looksLikeFact(sentence)) continue
       const normalized = sentence.replace(/\s+/g, ' ')
       const key = normalized.slice(0, 60)
@@ -2104,7 +2108,7 @@ export function apply(ctx, pluginConfig) {
         detail: { whaleEnabled: Boolean(s.enabled), learningEnabled: Boolean(s.learning?.enabled) },
       }
     }
-    const items = extractLearnables(text)
+    const items = extractLearnables(text, s.learning?.maxPerTurn)
     const learned = []
     for (const item of items) {
       try {
