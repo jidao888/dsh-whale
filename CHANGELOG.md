@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.21] — 2026-12-23
+
+- 给 0.37.20 补端到端自测：`speak-repeat-e2e-selftest.mjs` 用假 OneBot + 假 LLM 在沙箱里真走 `POST /autonomy {act:true}` → `speakToOwner`。A 小本子里 2 小时前说过同一件事 → 重说被拦、不发 QQ、voiceAudit 记 repeat-said；B 最近说过的是别的话题 → 照常发出。全套 48 套。
+
+
 ## [0.37.20] — 2026-12-23
 
 - 同一件事两小时内问了两遍：真机 13:30:41 和 16:02:39 两条主动 QQ 消息相似度 0.838（「要不现在一起？」改成「现在一起？」其余照抄）。现在：`recentSaid` 取最近 6 小时小本子里的 said 放进提示词（同一件事别再说第二遍，换个说法也不行）；发之前 `repeatSaid`（同款二字组 Jaccard ≥0.7）再查一遍，中了记 voiceAudit reason=repeat-said、不发送。agency 60→70。全套 47 套。
