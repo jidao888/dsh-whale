@@ -11,6 +11,12 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.53] — 2026-12-25
+
+- 真机 22:58：插件把 DSH 自己注入的两类消息当成了主人说的话——自动压缩的 checkpoint（`This is an automatically generated checkpoint …`）和目标轮的进度提醒（`Task progress checkpoint …`）。`isSystemInjected` 没覆盖它们，`indexEvent` 于是照常 `recordIncoming`（「主人正在聊」被更新）、`assessEmotion`（正文里有「不确定」「一定」这类词，对方情绪被打成焦虑）、`learnFrom`（从 checkpoint 里摘出她自己 22:44 说的一句话，学成「（阿栖学到）…」）。
+  - `index.js` `SYSTEM_INJECTED_PREFIXES` 补上 `This is an automatically generated checkpoint`、`Task progress checkpoint`、`The following information describes your current`（head 只取前 48 字，所以前缀必须短于 48 字）。这些消息以后不进记忆、不推情绪、不算主人在聊。启动时既有的 prune 也会把旧记忆里 25 条 checkpoint 用户块清掉。
+- 自测：stimulus 18→24（+3 拦住新前缀、+2 放行真话中带这些词的句子）；全套 55 套。
+
 ## [0.37.52] — 2026-12-25
 
 - 论文库整句搜回来的偏散：真机把「睡眠剥夺→下丘脑食欲素神经元→进食量」译成英文后 `search=` 拿到的 4 篇里有两篇没摘要、一篇讲甘氨酸能神经元，覆盖率只 4/10；同一句问话换成关键词做标题+摘要过滤，回来 25 篇正题（如 2010 年 Orexin activation precedes increased NPY expression… 被引 108 次，2025 年 Sleep deprivation engages the orexin/hypocretin system…）。

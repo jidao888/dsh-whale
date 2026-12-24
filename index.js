@@ -1294,6 +1294,14 @@ export function apply(ctx, pluginConfig) {
     '[Time sampled',
     // （鲸鱼自己投给会话的「去办」指令，见 workPromise.js 的 buildWorkPrompt）
     '你刚才在 QQ 上答应主人要动手办一件事',
+    // 真机 22:58：harness 把自动压缩的 checkpoint、以及目标轮次的进度提醒也当 role=user 送进来。
+    // 当时没拦住：「主人正在聊」被更新、未回应计数被清零、对方情绪被打成「焦虑」
+    // （正文里有「不确定」「一定」这类词），还从里面学了一条不存在的「主人说的」。
+    // 这些是 harness 自己写的话，不是主人说的。
+    'This is an automatically generated checkpoint',
+    'Task progress checkpoint',
+    // head 只取前 48 个字，前缀必须 ≤48 字
+    'The following information describes your current',
   ]
   const isSystemInjected = (text) => {
     const head = String(text ?? '').trimStart().slice(0, 48)
