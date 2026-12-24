@@ -230,6 +230,7 @@ window.__ModuleLoader__.load({
     updateAvailGo: '去「自主」页更新',
       voicePass: '放行',
       voiceBlock: '拦下',
+      voiceQueued: '没送到，先攒着',
       statusOpen: '开着',
       statusDone: '做成了',
       statusDropped: '不做了',
@@ -612,6 +613,7 @@ window.__ModuleLoader__.load({
     updateAvailGo: 'Open the Self-upgrade tab',
       voicePass: 'sent',
       voiceBlock: 'blocked',
+      voiceQueued: 'not delivered, kept for later',
       statusOpen: 'open',
       statusDone: 'done',
       statusDropped: 'dropped',
@@ -1726,7 +1728,9 @@ window.__ModuleLoader__.load({
                   ? h('div', { style: line }, `${ag.research.query || '—'}  ·  ${!ag.research.ok ? '没查到：' + (ag.research.error || '') : ag.research.relevant === false ? `搜到 ${(ag.research.results || []).length} 条，但都对不上问题（没查到正题）` : (ag.research.results || []).length + ' 条结果'}`)
                   : h('div', { style: line }, t('none')),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('voiceTitle')),
-                audit.length === 0 ? h('div', { style: line }, t('none')) : audit.map((a, i) => h('div', { key: i, style: line }, `${a.ok ? '✓ ' + t('voicePass') : '✗ ' + t('voiceBlock')}  ${a.evidence || a.why || enumLabel('voiceReason', a.reason) || ''}\n   ${String(a.text || '').slice(0, 140)}`)),
+                // 「✗ 拦下」只该给验真没过的句子。没送到（stashed-undelivered）是验过、只是 QQ 连不上，
+                // 之前也印成「✗ 拦下」，主人一看还以为那句是假的。
+                audit.length === 0 ? h('div', { style: line }, t('none')) : audit.map((a, i) => h('div', { key: i, style: line }, `${a.ok ? '✓ ' + t('voicePass') : a.reason === 'stashed-undelivered' ? '⏳ ' + t('voiceQueued') : '✗ ' + t('voiceBlock')}  ${a.evidence || a.why || enumLabel('voiceReason', a.reason) || ''}\n   ${String(a.text || '').slice(0, 140)}`)),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('failureTitle')),
                 h('div', { style: line }, `${ag.quietReason || t('none')}`),
                 ...(fails.cooling || []).map((c, i) => h('div', { key: 'cool' + i, style: { ...line, color: THEME.warn } },

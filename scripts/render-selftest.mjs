@@ -406,6 +406,20 @@ try {
   check('心跳不再叫「QQ 入站」（它是回了话才记的）', !hbFlat.includes('QQ 入站'))
   delete fakeState.autonomy
 
+  // 验真结果：真机 20:44 那句是验过了、只是 QQ 连不上一时没送到，之前跟真被拦下的话一样印「✗ 拦下」。
+  fakeState.autonomy = { agency: { voiceAudit: [
+    { at: Date.now(), ok: false, reason: 'stashed-undelivered', why: '这次没送到，先攒着，下一回再送', text: '那两篇原文……' },
+    { at: Date.now(), ok: true, reason: 'expression', text: '那两篇原文……' },
+    { at: Date.now(), ok: false, reason: 'body-performance', why: '在演身体感觉（饿/困/累）', text: '……' },
+  ] } }
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  const vaFlat = JSON.stringify(expand(Page()))
+  // 注意：整个页面把 client.js 源码也带在文本里，「✗ 拦下」出现次数不能数；只认渲染出来的那行。
+  check('验真结果：没送到的那条不再印「✗ 拦下」', vaFlat.includes('⏳ 没送到，先攒着  这次没送到，先攒着，下一回再送') && !vaFlat.includes('✗ 拦下  这次没送到'), vaFlat.includes('⏳ 没送到，先攒着') ? 'queued ok' : 'queued missing')
+  check('验真结果：真被拦下的那条还是「✗ 拦下」', vaFlat.includes('✗ 拦下') && vaFlat.includes('在演身体感觉'))
+  check('验真结果：放行的还是「✓ 放行」', vaFlat.includes('✓ 放行'))
+  delete fakeState.autonomy
+
   // 「关于本插件」卡片：版本 + 最近更新 + 仓库链接
   fakeState.pluginInfo = { version: '9.9.9', repo: 'https://github.com/jidao888/dsh-whale', releases: [{ title: '[9.9.9] — 测试版', points: ['示例更新要点'] }] }
   hooks.cursor = 0
