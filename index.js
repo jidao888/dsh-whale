@@ -2072,8 +2072,14 @@ const indexEvent = (session, event) => {
    * 与 LEARN_SKIP 保持同一套判据，避免「新学不进、旧垃圾清不掉」。
    */
   const isLearnedNoise = (chunk) => {
-    if (!chunk || chunk.r !== 'learned') return false
-    const body = String(chunk.x ?? '').replace(/^（(阿栖|鲸鱼)学到）/, '').trim()
+    if (!chunk) return false
+    // 真机 04:38 清点：`learned` 之外还有 75 条 `act` 块（`influence` 记「学到」时写进长期记忆的
+    // `（阿栖learn:learned）…`）。其中 31 条的正文本来就该被 LEARN_SKIP 挡掉（「让我看看 settings…」、
+    // 「- Objective…」、「- [2026-12-13 act]…」），只因 r 不是 learned 就永远清不掉。
+    // 现在两种角色都用同一套 LEARN_SKIP 判；别的 act（自己翻的/自己琢磨的）不动。
+    const learnedAct = chunk.r === 'act' && /^（(阿栖|鲸鱼)learn:learned）/.test(String(chunk.x ?? ''))
+    if (chunk.r !== 'learned' && !learnedAct) return false
+    const body = String(chunk.x ?? '').replace(/^（(阿栖|鲸鱼)学到）|^（(阿栖|鲸鱼)learn:learned）/, '').trim()
     // 带反引号代码块的字句是助手操作笔记（不是用户事实）—— 与 looksLikeFact 同一判据
     if ((body.match(/`/g) ?? []).length >= 2) return true
     return LEARN_SKIP.some((pattern) => pattern.test(body))

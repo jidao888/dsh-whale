@@ -77,6 +77,13 @@ check('中文序数的用户要求不误伤：「第一，别删功能」', isLe
 check('递归回环（带 learn:learned 前缀）判为噪音', isLearnedNoise({ r: 'learned', x: '（鲸鱼学到）- [2026-12-13 act] （鲸鱼learn:learned）我的ouf free model插件你给我整哪里去了' }) === true)
 check('用户事实不判噪音', isLearnedNoise({ r: 'learned', x: '（阿栖学到）大肥鱼插件禁止用本地已有的模型，必须插件自己在网络上搜索添加' }) === false)
 check('非 learned 角色不判噪音', isLearnedNoise({ r: 'user', x: '让我看看 settings 是怎么读的' }) === false)
+// 真机 04:38：influence 记「学到」时写的 act 块也叫（阿栖learn:learned），其中 31 条正文本来就该被 LEARN_SKIP 挡掉。
+check('act 里的（阿栖learn:learned）「让我看看 settings 是怎么读的」判为噪音', isLearnedNoise({ r: 'act', x: '（阿栖learn:learned）让我看看 settings 是怎么读的' }) === true)
+check('act 里的（阿栖learn:learned）「- Objective（逐字意图）…」判为噪音', isLearnedNoise({ r: 'act', x: '（阿栖learn:learned）- Objective（逐字意图）：完成「大肥鱼阿栖」DSH 插件' }) === true)
+check('act 里的（阿栖learn:learned）「- [2026-12-13 act] …」判为噪音', isLearnedNoise({ r: 'act', x: '（阿栖learn:learned）- [2026-12-13 act] （鲸鱼learn:learned）我的ouf free model插件你给我整哪里去了' }) === true)
+check('act 里的（阿栖learn:learned）带反引号的也算噪音', isLearnedNoise({ r: 'act', x: '（阿栖learn:learned）用 `plugin_manager set_plugin` 触发重载，还有必须重载才生效' }) === true)
+check('act 里（阿栖learn:learned）的用户事实不误删', isLearnedNoise({ r: 'act', x: '（阿栖learn:learned）大肥鱼插件禁止用本地已有的模型，必须插件自己在网络上搜索添加' }) === false)
+check('其它 act（自己翻的/自己琢磨的）不归学习清理管', isLearnedNoise({ r: 'act', x: '（阿栖自己去翻的）让我看看 settings 是怎么读的' }) === false && isLearnedNoise({ r: 'act', x: '（阿栖自己琢磨）让我看看 settings 是怎么读的' }) === false)
 
 console.log('')
 console.log('=== 4. MemoryIndex.prune 要正确重建索引 ===')

@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.58] — 2026-12-25
+
+- 上一版清掉了误学的 `learned` 块，但清点真机记忆（04:38）发现还有 75 条 `act` 块也带 `（阿栖learn:learned）` 前缀——`influence()` 记「学到」时写进长期记忆的那份。其中 31 条正文本来就该被 `LEARN_SKIP` 挡掉（「让我看看 settings 是怎么读的」、`- Objective（逐字意图）…`、`- [2026-12-13 act] …` 这类递归旧条目），只因 `isLearnedNoise` 开头 `if (chunk.r !== 'learned') return false` 就永远清不掉；「持久目标…」开头的多段 `act` 残留也在里面。
+  - `index.js` `isLearnedNoise`：`act` 且以 `（阿栖|鲸鱼)learn:learned）` 开头的块，也剥前缀走同一套 `LEARN_SKIP`；别的 `act`（「阿栖自己去翻的」「阿栖自己琢磨」「阿栖auto:intent」）不动。带反引号的 `act` 学习块一样算。
+  - 实测（对真机 memory.json 的只读拷贝跑判据）：会清 37 条，全是 `act`（含 鲸鱼learn 前缀的旧条目）；17184 条里其余不动。
+- 自测：learn 31→37（+6：act 学习块 4 种噪音判中、用户事实不误删、其它 act 不归它管）；全套 55 套。
+
 ## [0.37.57] — 2026-12-25
 
 - 上一条的安装提示只写了 `github.com/NapNeko/NapCatQQ`。实测这个仓库 Releases 是空的、还改了说明（`has_downloads:false`，releases/tags 都空），用户照着 GitHub 找不到下载；官方文档站 `napcat.napneko.icu` 正常（`/guide/boot/Shell.html` 200，写着手动装和 Windows 一键包 `NapCat.Shell.Windows.OneKey.zip`）。提示改成文档站 + 一键包名，并给一个能直接点开的「打开 NapCat 安装说明」链接。
