@@ -10,7 +10,7 @@ import os from 'node:os'
 import path from 'node:path'
 import zlib from 'node:zlib'
 import { fileURLToPath } from 'node:url'
-import { parseTar, extractTarGz, validateNewVersion, applyFiles, listInstalledFiles, downloadNewVersion, compareSemver, TARBALL_URLS } from '../src/self-update.js'
+import { parseTar, extractTarGz, validateNewVersion, applyFiles, listInstalledFiles, downloadNewVersion, compareSemver, TARBALL_URLS, downloadNewVersionListing, gitBlobSha } from '../src/self-update.js'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 let pass = 0, fail = 0
@@ -149,6 +149,55 @@ console.log('=== 5. 接线：/upgrades/pull 对非 git 安装会真升级；界�
   check('客户端显示 lastPull 的 note', client.includes("上次升级结果："))
   check('按钮文案是「升级到新版本」不是「拉新版本」', client.includes("upgradePull: '升级到新版本'"))
   check('新模块在 src 下随包发布', fs.existsSync(path.join(ROOT, 'src/self-update.js')))
+}
+
+console.log('')
+console.log('=== 6. 增量下载按内容（git blob sha）比，不只比大小；下载到的内容也要对得上 sha ===')
+{
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-listing-'))
+  const fdir = path.join(tmp, 'plugin')
+  fs.mkdirSync(path.join(fdir, 'src'), { recursive: true })
+  // 本地 a.js 和远端一样大、但内容不同（改了几个字）—— 只比大小会漏下这个文件
+  fs.writeFileSync(path.join(fdir, 'src', 'a.js'), 'export const a = "old"\n')
+  fs.writeFileSync(path.join(fdir, 'src', 'same.js'), 'export const s = 1\n')
+  fs.writeFileSync(path.join(fdir, 'index.js'), 'export const v = 1\n')
+  const remoteA = 'export const a = "new"\n'
+  const remoteSame = 'export const s = 1\n'
+  const remoteIndex = 'export const v = 2\n'
+  check('测试数据：本地/远端 a.js 字节数相同、内容不同', Buffer.byteLength(remoteA) === fs.statSync(path.join(fdir, 'src', 'a.js')).size && remoteA !== fs.readFileSync(path.join(fdir, 'src', 'a.js'), 'utf8'))
+  check('gitBlobSha 和 git hash-object 一致（hello world\\n）', gitBlobSha(Buffer.from('hello world\n')) === '3b18e512dba79e4c8300dd08aeb37f8e728b8dad', gitBlobSha(Buffer.from('hello world\n')))
+  const sha = 'commit-sha-1'
+  const contents = { 'index.js': remoteIndex, 'src/a.js': remoteA, 'src/same.js': remoteSame, 'src/new.js': 'new' }
+  // fetchGithubTree 要求文件树至少 10 条（防止拿到不完整的树）；补几个远端独有的小文件凑数
+  for (let i = 1; i <= 8; i++) contents[`src/extra${i}.js`] = `export const e${i} = ${i}\n`
+  const blobs = Object.entries(contents).map(([p, c]) => ({ path: p, size: Buffer.byteLength(c), sha: gitBlobSha(Buffer.from(c)) }))
+  const json = (obj) => ({ ok: true, status: 200, json: async () => obj })
+  const fake = async (url) => {
+    const u = String(url)
+    if (u.endsWith('/commits/main')) return json({ sha })
+    if (u.includes('/git/trees/')) return json({ sha, truncated: false, tree: blobs.map((b) => ({ ...b, type: 'blob' })) })
+    if (u.includes('cdn.jsdelivr.net/gh/jidao888/dsh-whale@' + sha + '/')) {
+      const rel = decodeURIComponent(u.split('@' + sha + '/')[1] || '')
+      if (contents[rel] !== undefined) { const buf = Buffer.from(contents[rel]); return { ok: true, status: 200, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) } }
+      return { ok: false, status: 404 }
+    }
+    return { ok: false, status: 404 }
+  }
+  const r = await downloadNewVersionListing({ filesDir: fdir, fetchImpl: fake })
+  check('增量下载成功', r.ok === true, r.error)
+  check('同大小但内容变了的 src/a.js 会被重新下载（新版内容）', r.files.get('src/a.js')?.toString() === remoteA)
+  check('内容没变的 src/same.js 不重下（跳过）', !r.files.has('src/same.js') && r.skipped >= 1, JSON.stringify({ skipped: r.skipped, keys: [...r.files.keys()] }))
+  check('always 里的 index.js 照旧重下', r.files.get('index.js')?.toString() === remoteIndex)
+  check('新文件 src/new.js 会下', r.files.get('src/new.js')?.toString() === 'new')
+  // 下回来的内容对不上 sha（CDN 串版本 / 半截）→ 当失败，不写盘
+  const badFake = async (url) => {
+    const u = String(url)
+    if (u.includes('@' + sha + '/src/a.js')) { const buf = Buffer.from('export const a = "BAD"\n'); return { ok: true, status: 200, arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) } }
+    return fake(url)
+  }
+  const r2 = await downloadNewVersionListing({ filesDir: fdir, fetchImpl: badFake })
+  check('下载内容 sha 对不上 → 不当成成功（如实失败）', r2.ok === false && !r2.files.has('src/a.js'), JSON.stringify({ ok: r2.ok, error: r2.error }))
+  fs.rmSync(tmp, { recursive: true, force: true })
 }
 
 console.log('')

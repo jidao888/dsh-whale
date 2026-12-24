@@ -18,6 +18,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
+import crypto from 'node:crypto'
+
+/** git 的 blob 哈希：sha1("blob " + 字节数 + "\0" + 内容)。GitHub 文件树里给的就是这个 sha。 */
+export function gitBlobSha(buf) {
+  return crypto.createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex')
+}
 
 /** 从 tar buffer 里列出条目（POSIX ustar + GNU 长文件名 'L' 前缀）。返回 [{ name, type, size, offset }]，异常时抛错。 */
 export function parseTar(buf) {
@@ -220,28 +226,41 @@ export async function downloadNewVersionListing({ filesDir, fetchImpl = fetch, c
     const need = []
     for (const f of blobs) {
       if (skip(f.path)) continue
-      let localSize = -1
-      try { localSize = fs.statSync(path.join(filesDir, f.path)).size } catch { localSize = -1 }
-      if (always.has(f.path) || localSize < 0 || localSize !== f.size) need.push(f)
+      // 以前只比文件大小：改几个字但字节数没变的文件会被当成「没变」跳过——
+      // 升级完还是旧代码，版本号却已经是新的。现在按 git blob sha 比内容；sha 缺失的退回按大小比。
+      let localOk = false
+      try {
+        const local = fs.readFileSync(path.join(filesDir, f.path))
+        localOk = f.sha ? gitBlobSha(local) === f.sha : local.length === f.size
+      } catch { localOk = false }
+      if (always.has(f.path) || !localOk) need.push(f)
     }
     const base = 'https://cdn.jsdelivr.net/gh/jidao888/dsh-whale@' + sha + '/'
-    const fetchOne = async (rel) => {
+    const pick = (f, buf) => (buf && (!f.sha || gitBlobSha(buf) === f.sha) ? buf : null)
+    const fetchOne = async (f) => {
+      const rel = f.path
       const encoded = rel.split('/').map(encodeURIComponent).join('/')
       try {
         const res = await fetchImpl(base + encoded, { signal: AbortSignal.timeout(timeoutMs) })
         if (res.ok) {
           const buf = Buffer.from(await res.arrayBuffer())
-          if (buf.length > 0) return buf
+          if (buf.length > 0) {
+            // 下载到的内容要对得上文件树的 sha（CDN 缓存串版本、半截文件都拦下，再去 contents API 试一次）
+            if (pick(f, buf)) return buf
+          }
         }
       } catch {}
       // 备用：GitHub contents API（base64）
       try {
         const res = await fetchImpl(GITHUB_API + '/contents/' + encoded + '?ref=' + sha, { signal: AbortSignal.timeout(timeoutMs), headers: GH_HEADERS })
-        if (res.ok) { const j = await res.json(); if (j && j.content) return Buffer.from(String(j.content).replace(/\s+/g, ''), 'base64') }
+        if (res.ok) { const j = await res.json(); if (j && j.content) return pick(f, Buffer.from(String(j.content).replace(/\s+/g, ''), 'base64')) }
       } catch {}
       return null
     }
-    const results = await mapLimit(need, concurrency, async (f) => ({ rel: f.path, buf: await fetchOne(f.path) }))
+    const results = await mapLimit(need, concurrency, async (f) => {
+      const buf = await fetchOne(f)
+      return { rel: f.path, buf }
+    })
     const files = new Map()
     const failed = []
     for (const r of results) { if (r.buf) files.set(r.rel, r.buf); else failed.push(r.rel) }
