@@ -80,6 +80,9 @@ function queryTerms(q) {
   for (const run of s.match(/[\u4e00-\u9fff]+/g) ?? []) {
     for (let i = 0; i < run.length - 1; i++) out.add(run.slice(i, i + 2))
   }
+  // 英文问题（把中文问句译成英文去论文库查）：按实词算覆盖；不收的话 total=0 会被当成「全对题」。
+  const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an'.split(' '))
+  for (const w of s.match(/[a-z][a-z0-9-]{2,}/g) ?? []) if (!STOP.has(w)) out.add(w)
   return out
 }
 
@@ -135,6 +138,98 @@ export const SEARCH_ENGINES = [
     parse: (html, limit) => parseSoResults(html, limit),
   },
 ]
+
+/**
+ * 论文库（OpenAlex，免费、不用 key）。搜索引擎是给「网上大家都怎么说」用的；
+ * 问到「食欲素、睡眠剥夺、进食量」这种研究性问题，360/Bing 一被限流或回科普页就什么都没了。
+ * OpenAlex 直接回论文：标题 + 年份 + DOI + 被引次数，摘要有时没有。
+ * 这些是「已发表的研究」，不是「对题答案」——给模型看的时候要说明。
+ */
+export const LITERATURE_URL = (q) => `https://api.openalex.org/works?search=${encodeURIComponent(q)}&per-page=6&select=id,title,publication_year,doi,cited_by_count,abstract_inverted_index,primary_location`
+
+/** 把 OpenAlex 的 abstract_inverted_index（词 → 出现位置）还原成摘要，最多 max 字。 */
+export function abstractFromInverted(index, max = 240) {
+  if (!index || typeof index !== 'object') return ''
+  const pos = []
+  for (const [word, idxs] of Object.entries(index)) {
+    if (!Array.isArray(idxs)) continue
+    for (const i of idxs) if (Number.isFinite(i)) pos.push([i, word])
+  }
+  pos.sort((a, b) => a[0] - b[0])
+  const s = pos.map((p) => p[1]).join(' ').replace(/\s+/g, ' ').trim()
+  return s.length > max ? s.slice(0, max - 1) + '…' : s
+}
+
+/** OpenAlex 返回体 → [{title, snippet, url, year, citedBy, doi}]。纯函数，方便自测。 */
+export function parseOpenAlex(json, limit = 4) {
+  const out = []
+  for (const w of (json && json.results) || []) {
+    const title = unescapeHtml(w?.title || '')
+    if (!title) continue
+    const year = Number(w?.publication_year) || 0
+    const doi = w?.doi ? String(w.doi).replace(/^https?:\/\/doi\.org\//i, '') : ''
+    const url = doi ? `https://doi.org/${doi}` : (w?.primary_location?.landing_page_url || '')
+    const abs = abstractFromInverted(w?.abstract_inverted_index)
+    const cited = Number(w?.cited_by_count) || 0
+    const meta = [year ? `${year} 年` : '', cited ? `被引用 ${cited} 次` : '', doi ? `DOI ${doi}` : ''].filter(Boolean).join(' · ')
+    const snippet = (abs ? abs + ' ' : '') + (meta ? `（${meta}）` : '')
+    if (out.some((x) => x.title === title)) continue
+    out.push({ title: title.slice(0, 160), snippet: snippet.slice(0, 300), url: String(url).slice(0, 300), year, citedBy: cited, doi, source: 'openalex' })
+    if (out.length >= limit) break
+  }
+  return out
+}
+
+/** 真去 OpenAlex 查论文。失败不抛，返回 { ok:false, error }。 */
+export async function searchLiterature(query, opts = {}) {
+  const q = String(query ?? '').trim()
+  if (!q) return { ok: false, error: '空查询', query: q, results: [], tried: [] }
+  const fetchImpl = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : globalThis.fetch
+  if (typeof fetchImpl !== 'function') return { ok: false, error: '没有 fetch', query: q, results: [], tried: [] }
+  try {
+    const res = await fetchImpl(LITERATURE_URL(q), {
+      headers: { 'user-agent': 'dsh-whale/0.37.49 (https://github.com/jidao888/dsh-whale)', accept: 'application/json' },
+      signal: AbortSignal.timeout(Number(opts.timeoutMs) || 15000),
+    })
+    if (!res.ok) return { ok: false, error: `OpenAlex HTTP ${res.status}`, query: q, results: [], tried: [{ engine: 'openalex', ok: false, error: `HTTP ${res.status}` }] }
+    const json = await res.json()
+    const results = parseOpenAlex(json, Number(opts.limit) || 4)
+    if (results.length === 0) return { ok: false, error: 'OpenAlex 没搜到论文', query: q, results: [], tried: [{ engine: 'openalex', ok: false, error: '没结果' }] }
+    return { ok: true, query: q, results, engine: 'openalex', engineLabel: 'OpenAlex 论文库', tried: [{ engine: 'openalex', ok: true, count: results.length }] }
+  } catch (error) {
+    return { ok: false, error: String(error?.message ?? error), query: q, results: [], tried: [{ engine: 'openalex', ok: false, error: String(error?.message ?? error) }] }
+  }
+}
+
+/** 把中文问句译成英文（MyMemory 免费接口，不用 key），只给论文库用；译不出来就空串，不硬凑。 */
+export const TRANSLATE_URL = (text) => `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=zh-CN|en`
+
+export function parseMyMemory(json) {
+  if (json?.responseStatus && Number(json.responseStatus) !== 200) return ''
+  const t = String(json?.responseData?.translatedText ?? '').replace(/\s+/g, ' ').trim()
+  if (!t || !/[A-Za-z]{3}/.test(t)) return ''   // 还是中文/空的：没译动
+  if (/MYMEMORY WARNING|USED ALL AVAILABLE/i.test(t)) return ''
+  return t.slice(0, 196)
+}
+
+export async function translateToEnglish(text, opts = {}) {
+  const q = String(text ?? '').trim()
+  if (!q || !/[\u4e00-\u9fff]/.test(q)) return { ok: false, text: '', error: '不是中文' }
+  const fetchImpl = 'fetchImpl' in opts ? opts.fetchImpl : globalThis.fetch
+  if (typeof fetchImpl !== 'function') return { ok: false, text: '', error: '没有 fetch' }
+  try {
+    const res = await fetchImpl(TRANSLATE_URL(q), {
+      headers: { 'user-agent': 'dsh-whale/0.37.49 (https://github.com/jidao888/dsh-whale)', accept: 'application/json' },
+      signal: AbortSignal.timeout(Number(opts.timeoutMs) || 12000),
+    })
+    if (!res.ok) return { ok: false, text: '', error: `HTTP ${res.status}` }
+    const json = await res.json()
+    const text = parseMyMemory(json)
+    return text ? { ok: true, text } : { ok: false, text: '', error: '没译出来' }
+  } catch (error) {
+    return { ok: false, text: '', error: String(error?.message ?? error) }
+  }
+}
 
 /**
  * 真上网查一次。按引擎顺序试，结果不对题就换下一个；
@@ -232,18 +327,76 @@ export async function searchWeb(query, opts = {}) {
   return { ...first, tried, error: first.error + '；换个短说法也没查到' }
 }
 
+/**
+ * 自己去查：先搜网页（Bing → 360），再拿同一个问题去论文库（OpenAlex）翻一遍。
+ * 网页给人话和科普；论文库给实打实的研究（标题/年份/被引/摘要）。中文问句先译成英文再查论文库，
+ * 论文按英文实词判断对不对题（matchQuery 存着英文问句，验收和线索判断都用它）。
+ * 两边都失败才算没查到；不抛。
+ */
+export async function researchDeep(query, opts = {}) {
+  const q = String(query ?? '').trim()
+  if (!q) return { ok: false, error: '空查询', query: q, results: [], tried: [] }
+  const fetchImpl = 'fetchImpl' in opts ? opts.fetchImpl : globalThis.fetch
+  let web
+  try { web = await searchWeb(q, opts) } catch (error) { web = { ok: false, error: String(error?.message ?? error), results: [], tried: [] } }
+  const webOk = !!web.ok && researchMatches(q, web.results || [])
+  const tried = [ ...(web.tried || []) ]
+  let en = ''
+  let litOk = false
+  let lit = null
+  // 网页就算「对题」也多半是科普/媒体转述（真机 00:28：腾讯新闻、豆丁、道客巴巴）；
+  // 研究性的问题再翻一遍论文库，给她的是能追到原文的研究。
+  if (/[\u4e00-\u9fff]/.test(q)) {
+    const tr = await translateToEnglish(q, { fetchImpl, timeoutMs: opts.translateTimeoutMs })
+    tried.push({ translate: tr.ok ? tr.text : (tr.error || '没译出来') })
+    if (tr.ok) en = tr.text
+  } else {
+    en = q
+  }
+  if (en) {
+    lit = await searchLiterature(en, { fetchImpl, limit: opts.litLimit || 4, timeoutMs: opts.litTimeoutMs })
+    tried.push(...(lit.tried || []))
+    litOk = !!lit.ok && researchMatches(en, lit.results || [])
+    if (lit && lit.ok && !litOk) tried.push({ engine: 'openalex', ok: false, error: '结果不对题' })
+  }
+  if (!webOk && !litOk) {
+    const why = web.error || '没搜到结果'
+    const litNote = lit ? `；论文库：${lit.ok ? '结果不对题' : (lit.error || '没查到')}` : ''
+    return { ok: false, query: q, results: [], error: why + litNote, tried }
+  }
+  const results = []
+  if (litOk) for (const r of lit.results || []) results.push({ ...r, source: 'openalex' })
+  for (const r of web.results || []) if (webOk && !results.some((x) => x.title === r.title)) results.push({ ...r, source: r.source || 'web' })
+  const engine = litOk && webOk ? 'mixed' : litOk ? 'openalex' : web.engine
+  const engineLabel = litOk && webOk ? `${web.engineLabel || web.engine} + OpenAlex 论文库` : litOk ? (lit.engineLabel || 'OpenAlex 论文库') : (web.engineLabel || web.engine)
+  return {
+    ok: true, query: q, results, engine, engineLabel, tried,
+    ...(litOk ? { matchQuery: en, literature: true } : {}),
+    ...(litOk && en && en !== q ? { translatedAs: en } : {}),
+  }
+}
+
 /** 把查到的结果压成一小段给模型看的文字。 */
 export function renderResearch(result, max = 4) {
   if (!result || !Array.isArray(result.results) || result.results.length === 0) {
     return `关于「${result?.query ?? ''}」没查到东西（${result?.error || '无结果'}）。`
   }
-  const lines = result.results.slice(0, max).map((r, i) => `${i + 1}. ${r.title}${r.snippet ? ' — ' + r.snippet : ''}`)
+  const papers = result.results.filter((r) => r.source === 'openalex').length
+  const shown = [...(papers ? result.results.filter((r) => r.source === 'openalex') : []), ...result.results.filter((r) => r.source !== 'openalex')].slice(0, max)
+  const lines = shown.map((r, i) => `${i + 1}. ${r.title}${r.snippet ? ' — ' + r.snippet : ''}`)
   // 搜到的全是沾点边、没答到点上的东西（真机：问食欲素神经元，回来一堆睡眠科普）——明说，别当成查到答案了
-  const off = queryCoverage(result.query, result.results)
-  const note = off.total > 0 && !researchMatches(result.query, result.results)
+  const judgeBy = result.matchQuery || result.query
+  const off = queryCoverage(judgeBy, result.results)
+  const note = off.total > 0 && !researchMatches(judgeBy, result.results)
     ? `\n（注意：这些结果跟「${result.query}」基本不沾边——${off.total} 个关键实词只中了 ${off.hit} 个。没查到就是没查到，别拿它们当答案。）`
     : ''
-  return `关于「${result.query}」查到的（网上的说法，不一定对）：\n${lines.join('\n')}${note}`
+  const translated = result.translatedAs ? `\n（中文问句先译成英文再查论文库：${result.translatedAs}）` : ''
+  const head = papers === 0
+    ? `关于「${result.query}」查到的（网上的说法，不一定对）：`
+    : papers === result.results.length
+      ? `关于「${result.query}」在论文库（OpenAlex）查到的论文（真实存在的文献，年份和被引次数见括注；摘要只是线索，结论要读原文才算数）：`
+      : `关于「${result.query}」查到的（论文 + 网上的说法；网页那部分不一定对）：`
+  return `${head}${translated}\n${lines.join('\n')}${note}`
 }
 
 /** 真的去查以后，让她自己写下想法用的提示词。 */
@@ -253,7 +406,7 @@ export function buildResearchPrompt(intent, research, memories = []) {
   if (memories.length > 0) {
     lines.push('你翻到以前相关的记忆：\n' + memories.slice(0, 3).map((m, i) => `${i + 1}. ${String(m).slice(0, 140)}`).join('\n'))
   }
-  lines.push(renderResearch(research))
+  lines.push(renderResearch(research, 5))
   lines.push('看了这些，你自己怎么想？说人话，两三句，可以不确定、可以说没查到、可以接着想下一步要弄明白什么。只给你自己看。')
   return lines.join('\n\n')
 }

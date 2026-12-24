@@ -75,7 +75,7 @@ const {
   buildGroundedVoiceSystem, buildGroundedVoicePrompt, workLedger, EVENT_GROWTH,
 } = await loadSrc('agency.js')
 const {
-  researchQuery, searchWeb, renderResearch, buildResearchPrompt, parseBingResults, buildQuestionPrompt, cleanQuestion,
+  researchQuery, searchWeb, researchDeep, renderResearch, buildResearchPrompt, parseBingResults, buildQuestionPrompt, cleanQuestion,
   researchMatches, queryCoverage,
 } = await loadSrc('research.js')
 const {
@@ -3929,8 +3929,12 @@ export function apply(ctx, pluginConfig) {
       }
       if (query) {
         let res
-        try { res = await searchWeb(query, { limit: 4 }) } catch (error) { noteFail('research', error); res = { ok: false, error: String(error?.message ?? error), results: [] } }
-        research = { at: Date.now(), query, ok: !!res.ok, error: res.error || '', results: res.results ?? [], engine: res.engine || '', engineLabel: res.engineLabel || '', tried: res.tried ?? [], relevant: !!res.ok && researchMatches(query, res.results ?? []) }
+        // 先搜网页，再（无论网页成不成）译成英文去 OpenAlex 论文库翻一遍——真机问「睡眠剥夺→食欲素→进食量」，
+        // 网页回来的是腾讯新闻/豆丁/道客巴巴，论文库给的是 DOI、年份、被引次数都在的研究。
+        try { res = await researchDeep(query, { limit: 4 }) } catch (error) { noteFail('research', error); res = { ok: false, error: String(error?.message ?? error), results: [] } }
+        // 论文是按英文问句判对题的：matchQuery 存着它，coverage/线索判断都用它，不能用中文问句去量英文标题。
+        const matchQuery = res.matchQuery || query
+        research = { at: Date.now(), query, ok: !!res.ok, error: res.error || '', results: res.results ?? [], engine: res.engine || '', engineLabel: res.engineLabel || '', tried: res.tried ?? [], relevant: !!res.ok && researchMatches(matchQuery, res.results ?? []), ...(res.matchQuery ? { matchQuery: res.matchQuery } : {}), ...(res.translatedAs ? { translatedAs: res.translatedAs } : {}) }
         stateStore.value.research = research
         if (res.ok) okClear('no-net')
         prompt = buildResearchPrompt(intent, { query, results: research.results, error: research.error }, memories)
@@ -3969,7 +3973,7 @@ export function apply(ctx, pluginConfig) {
       else {
         // 这一步到底有没有进展：查了却不对题、或自己都说「又扑空了 / 没沾着 / 没查到」，就不算往前走了。
         // 之前这里一律记 thought 并把 stuck 清零，所以同一条线索每 15 分钟搜同一句、六步全在原地，stuck 一直是 0。
-        const stale = research && !researchMatches(research.query, research.results)
+        const stale = research && !researchMatches(research.matchQuery || research.query, research.results)
         const deadEnd = /又扑空|扑空了|没沾着|没沾到|没查到|查不到|不对题|全是睡眠科普|这条道.*堵死|这条路.*走不通|网上.*走不通|白查了/.test(text)
         if (research && !stale && !deadEnd) stepAgenda(stateStore.value.agenda, agenda.id, { kind: 'research', text: `${research.query}：${text}` }, Date.now())
         else if (stale || deadEnd) {

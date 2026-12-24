@@ -5,7 +5,8 @@ import { readFileSync } from 'node:fs'
 import {
   researchQuery, parseBingResults, searchWeb, renderResearch, buildResearchPrompt,
   buildQuestionPrompt, cleanQuestion, parseSoResults, resultsRelevant, SEARCH_ENGINES,
-  queryCoverage, researchMatches,
+  queryCoverage, researchMatches, parseOpenAlex, abstractFromInverted, searchLiterature,
+  translateToEnglish, parseMyMemory, researchDeep,
 } from '../src/research.js'
 
 let pass = 0, fail = 0
@@ -194,15 +195,107 @@ console.log('=== 5. 先问对问题 ===')
 }
 
 console.log('')
+console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
+{
+  const OA = {
+    results: [
+      { id: 'https://openalex.org/W1', title: 'Hypothalamic Orexin Neurons Regulate Arousal According to Energy Balance in Mice', publication_year: 2003, doi: 'https://doi.org/10.1016/s0896-6273(03)00331-3', cited_by_count: 1035, abstract_inverted_index: { Orexin: [0], neurons: [1], and: [2, 5], food: [3], intake: [4], sleep: [6], deprivation: [7] } },
+      { id: 'https://openalex.org/W2', title: 'The orexin story, sleep and sleep disturbances', publication_year: 2022, doi: null, cited_by_count: 89 },
+    ],
+  }
+  const EN = 'Does activation of hypothalamic orexin neurons after sleep deprivation lead to increased food intake?'
+  const oa = parseOpenAlex(OA, 4)
+  check('OpenAlex：解析出 2 篇', oa.length === 2, String(oa.length))
+  check('OpenAlex：标题/年份/DOI/被引 都进来了', oa[0].title.startsWith('Hypothalamic Orexin') && oa[0].year === 2003 && oa[0].doi === '10.1016/s0896-6273(03)00331-3' && oa[0].citedBy === 1035, JSON.stringify(oa[0]).slice(0, 260))
+  check('OpenAlex：DOI 变可点的 https://doi.org/', oa[0].url === 'https://doi.org/10.1016/s0896-6273(03)00331-3')
+  check('OpenAlex：倒排摘要还原成英文句子', abstractFromInverted(OA.results[0].abstract_inverted_index) === 'Orexin neurons and food intake and sleep deprivation', abstractFromInverted(OA.results[0].abstract_inverted_index))
+  check('OpenAlex：没摘要没 DOI 也不炸', oa[1].snippet.includes('2022 年') && oa[1].url === '')
+  check('OpenAlex：垃圾输入返回空数组', parseOpenAlex(null).length === 0 && parseOpenAlex({ results: [{}] }).length === 0)
+  check('空/无摘要不编', abstractFromInverted(null) === '' && abstractFromInverted({ a: 'x' }) === '')
+
+  // 英文问句按词算覆盖：不收英文词的话 total=0 会被 researchMatches 当成「全对题」
+  check('英文问句：实词进覆盖（不再是 total=0）', queryCoverage(EN, [OA.results[0]]).total >= 5, JSON.stringify(queryCoverage(EN, [OA.results[0]])))
+  check('英文问句：对题论文过 researchMatches', researchMatches(EN, [OA.results[0]]) === true, JSON.stringify(queryCoverage(EN, [OA.results[0]])))
+  check('英文问句：不沾边的论文不过', researchMatches(EN, [{ title: 'A history of the Roman Empire', snippet: 'Emperors and legions' }]) === false)
+  check('中文问句覆盖照旧（不含英文词）', queryCoverage('鲸鱼为什么唱歌', [{ title: '鲸鱼为什么会唱歌', snippet: '座头鲸' }]).hit >= 1)
+
+  // MyMemory 翻译
+  check('翻译：正常译文', parseMyMemory({ responseStatus: 200, responseData: { translatedText: EN } }) === EN)
+  check('翻译：配额用完的警告算失败', parseMyMemory({ responseStatus: 200, responseData: { translatedText: 'MYMEMORY WARNING: YOU USED ALL AVAILABLE FREE TRANSLATIONS FOR TODAY' } }) === '')
+  check('翻译：没译动（还是中文）算失败', parseMyMemory({ responseStatus: 200, responseData: { translatedText: '睡眠剥夺后下丘脑食欲素神经元' } }) === '')
+  const fakeTranslate = async (url) => String(url).includes('mymemory') ? new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: EN } }), { status: 200 }) : new Response('{}', { status: 200 })
+  const tr = await translateToEnglish('睡眠剥夺后下丘脑食欲素神经元被激活，会不会导致进食量增加？', { fetchImpl: fakeTranslate })
+  check('翻译：中文问句 → 英文', tr.ok === true && tr.text === EN)
+  check('翻译：英文问句不重复翻', (await translateToEnglish('why do whales sing', { fetchImpl: fakeTranslate })).ok === false)
+  check('翻译：网络抛错不算成功', (await translateToEnglish('中文问句', { fetchImpl: async () => { throw new Error('fetch failed') } })).ok === false)
+
+  // searchLiterature 只认对题的
+  const fakeOa = async () => new Response(JSON.stringify(OA), { status: 200 })
+  const lit = await searchLiterature(EN, { fetchImpl: fakeOa })
+  check('论文库：拿到 2 篇、engine=openalex', lit.ok === true && lit.results.length === 2 && lit.engine === 'openalex')
+  const litOff = await searchLiterature(EN, { fetchImpl: async () => new Response(JSON.stringify({ results: [{ title: 'A history of the Roman Empire', publication_year: 1999 }] }), { status: 200 }) })
+  check('论文库：返回了内容不对题的（searchLiterature 本身只解析，题不对题交给上层判）', litOff.ok === true && researchMatches(EN, litOff.results) === false)
+  check('论文库：空结果 → ok=false，不抛', (await searchLiterature(EN, { fetchImpl: async () => new Response(JSON.stringify({ results: [] }), { status: 200 }) })).ok === false)
+  check('论文库：HTTP 500 → ok=false 带 500', (await searchLiterature(EN, { fetchImpl: async () => new Response('bad', { status: 500 }) })).error.includes('500'))
+  check('论文库：网络异常 → ok=false', (await searchLiterature(EN, { fetchImpl: async () => { throw new Error('fetch failed') } })).ok === false)
+
+  // researchDeep：网页全是睡眠百科 + 360 验证码 → 译成英文查论文库 → 有对题的论文
+  const SLEEP_JUNK2 = `<html><body><ol id="b_results"><li class="b_algo"><h2><a href="https://baike.baidu.com/item/睡眠">睡眠（医学名词）_百度百科</a></h2><p>睡眠是生命的需要。</p></li></ol></body></html>`
+  const CAPTCHA_PAGE = '<html><head><title>访问异常页面</title></head><body>' + '请完成安全验证 '.repeat(700) + '</body></html>'
+  const deepFetch = async (url) => {
+    const u = String(url)
+    if (u.includes('bing.com')) return new Response(SLEEP_JUNK2, { status: 200 })
+    if (u.includes('so.com')) return new Response(CAPTCHA_PAGE, { status: 200 })
+    if (u.includes('mymemory')) return new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: EN } }), { status: 200 })
+    if (u.includes('openalex.org')) return new Response(JSON.stringify(OA), { status: 200 })
+    return new Response('{}', { status: 200 })
+  }
+  const deep = await researchDeep('睡眠剥夺后下丘脑食欲素神经元被激活，会不会导致进食量增加？', { fetchImpl: deepFetch })
+  check('researchDeep：网页全灭（百科/验证码）→ 论文库救场，ok=true', deep.ok === true && deep.engine === 'openalex' && deep.results.length === 2 && deep.results.every((r) => r.source === 'openalex'), JSON.stringify(deep).slice(0, 300))
+  check('researchDeep：记着英文问句（matchQuery）和译文（translatedAs）', deep.matchQuery === EN && deep.translatedAs === EN)
+  check('researchDeep：论文按英文问句判对题', researchMatches(deep.matchQuery, deep.results) === true)
+  const deepText = renderResearch(deep)
+  check('给模型看的文字：说清是 OpenAlex 论文库、有年份/被引/DOI', deepText.includes('OpenAlex') && deepText.includes('2003 年') && deepText.includes('被引用 1035 次') && deepText.includes('DOI 10.1016/'))
+  check('给模型看的文字：附上译成英文的问句', deepText.includes('先译成英文再查论文库') && deepText.includes('Does activation of hypothalamic'))
+  check('给模型看的文字：摘要只是线索、结论要读原文', deepText.includes('结论要读原文才算数'))
+  check('给模型看的文字：不再说「网上的说法，不一定对」给论文', !deepText.includes('网上的说法，不一定对'))
+
+  // 网页对题 + 论文库也对题 → 论文排前面
+  // Bing 的解析认 b_algo 结构（拿 360 的 res-list 给它解不出来）——这里用 Bing 自己的格式。
+  const BING_OK = `<html><body><ol id="b_results"><li class="b_algo"><h2><a href="https://example.org/orexin">大鼠正常睡眠和睡眠剥夺后食欲素原mRNA的表达</a></h2><p>睡眠剥夺后下丘脑食欲素神经元激活与进食量增加的关系研究。</p></li></ol></body></html>`
+  const mixFetch = async (url, init) => String(url).includes('bing.com') ? new Response(BING_OK, { status: 200 }) : deepFetch(url, init)
+  const mix = await researchDeep('大鼠睡眠剥夺后食欲素神经元与进食量', { fetchImpl: mixFetch })
+  check('researchDeep：网页对题也照样翻论文库', mix.ok === true && mix.results.some((r) => r.source === 'openalex') && mix.results.some((r) => r.source !== 'openalex'), JSON.stringify((mix.results || []).map((r) => r.source)))
+  check('researchDeep：混合时论文排前面、engine=mixed', mix.engine === 'mixed' && mix.results[0].source === 'openalex')
+
+  // 翻译挂了 → 只用网页的结果，不编论文
+  const noTrFetch = async (url, init) => String(url).includes('mymemory') ? new Response('bad', { status: 500 }) : mixFetch(url, init)
+  const noTr = await researchDeep('大鼠睡眠剥夺后食欲素神经元与进食量', { fetchImpl: noTrFetch })
+  check('researchDeep：翻译挂了网页对题照样 ok、不硬凑论文', noTr.ok === true && noTr.results.every((r) => r.source !== 'openalex') && !noTr.matchQuery)
+
+  // 全挂 → 老实说没查到，带上论文库的原因
+  const deadFetch = async (url) => {
+    const u = String(url)
+    if (u.includes('bing.com') || u.includes('so.com')) return new Response(SLEEP_JUNK2, { status: 200 })
+    if (u.includes('mymemory')) return new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: EN } }), { status: 200 })
+    if (u.includes('openalex.org')) return new Response('bad', { status: 503 })
+    return new Response('{}', { status: 200 })
+  }
+  const dead = await researchDeep('睡眠剥夺后下丘脑食欲素神经元被激活，会不会导致进食量增加？', { fetchImpl: deadFetch })
+  check('researchDeep：网页+论文库全挂 → ok=false，不编结果', dead.ok === false && dead.results.length === 0 && /论文库/.test(dead.error) && dead.error.includes('503'), dead.error)
+  check('researchDeep：空查询不炸', (await researchDeep('  ', { fetchImpl: deepFetch })).ok === false)
+}
+
+console.log('')
 console.log('=== 6. index.js 接线 ===')
 {
   check('import research', (src.includes("from './src/research.js'") || src.includes("loadSrc('research.js')")))
-  check('好奇 → 调 searchWeb', /intent\.drive === 'curiosity'/.test(src) && /searchWeb\(query/.test(src))
+  check('好奇 → 调 researchDeep（先网页再论文库）', /intent\.drive === 'curiosity'/.test(src) && /researchDeep\(query/.test(src))
   check('先让模型挑具体问题', /buildQuestionPrompt\(/.test(src) && /cleanQuestion\(picked\)/.test(src))
   check('查到的写进 state.research', /stateStore\.value\.research = research/.test(src))
   check('查询结果给「自己想」的提示词', /buildResearchPrompt\(intent/.test(src))
   check('查不到也记下来（不编）', /没想出具体要查什么/.test(src))
-  check('state.research 带 relevant（搜到网页 ≠ 对题）', /relevant: !!res\.ok && researchMatches\(query, res\.results \?\? \[\]\)/.test(src))
+  check('state.research 带 relevant（搜到网页 ≠ 对题；论文按英文问句判）', /relevant: !!res\.ok && researchMatches\(matchQuery, res\.results \?\? \[\]\)/.test(src) && /const matchQuery = res\.matchQuery \|\| query/.test(src))
   check('state.research 记下用了哪个引擎/试过哪些', /engine: res\.engine/.test(src) && /tried: res\.tried/.test(src))
   check('/state 暴露 research', /research: stateStore\.value\.research \?\? null/.test(src))
 }

@@ -11,6 +11,17 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.50] — 2026-12-25
+
+- 查研究性问题只靠网页搜索，回来的多半是科普/媒体转述：真机问「睡眠剥夺后下丘脑食欲素神经元被激活，会不会导致进食量增加」，360 给的是腾讯新闻、豆丁、道客巴巴，没有一篇能追到原文。
+  - `src/research.js` 接上论文库：`searchLiterature`（OpenAlex，免费、免 key）→ 标题、年份、被引次数、DOI、摘要（OpenAlex 的倒排索引 `abstract_inverted_index` 还原成英文句子）；`translateToEnglish`（MyMemory 免费翻译，把中文问句译成英文再查论文库）；`researchDeep` 把网页搜索和论文库串起来——网页对题与否都还会翻论文库，论文按英文问句的实词判对题（`matchQuery`），都失败才说没查到。
+  - 给模型看的文字：论文明说「真实存在的文献，年份和被引次数见括注；摘要只是线索，结论要读原文才算数」，附上译成英文的问句，不再把论文说成「网上的说法，不一定对」。中英混合按论文在前排列。
+  - `queryTerms` 收英文实词（去停用词）：之前英文问句的实词数是 0，`researchMatches` 会把它当「全对题」放过去。
+  - `index.js` 好奇心查证改走 `researchDeep`，`state.research` 多存 `matchQuery` / `translatedAs`，线索判断与草稿提示都用 `matchQuery` 判对题。
+- 自测：research 69→103（+34：OpenAlex 解析/倒排摘要/DOI、英文实词覆盖、MyMemory 译文与配额警告、翻译失败、论文库 HTTP/网络错、researchDeep 论文库救场/混合排序/翻译挂/全挂/空查询、渲染文字）；agenda 断言同步改成按 `matchQuery` 判。全套 55 套。
+
+- 实测（本机 00:36，真 fetch）：360 网页这次短说法也对题了（腾讯新闻/豆丁/道客巴巴）；但 `researchDeep` 最终用的是 OpenAlex——译成 “Does activation of hypothalamic orexin neurons after sleep deprivation lead to increased food intake?” 后拿到 4 篇论文（如 2003 年 Hypothalamic Orexin Neurons Regulate Arousal According to Energy Balance in Mice，被引 1035 次，DOI 10.1016/s0896-6273(03)00331-3；2023 年 Orexin and MCH neurons: regulators of sleep and metabolism，被引 45 次），英文实词命中 4/10 判对题。
+
 ## [0.37.49] — 2026-12-24
 
 - 设置页「最近想说的话（验真结果）」把没送到的句子印成「✗ 拦下」：20:44 那句是验过了、只是 QQ 连不上暂时没送到（stashed-undelivered），跟真被拦下的假话一个记号，看着像是这句有问题。
