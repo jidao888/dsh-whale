@@ -32,7 +32,7 @@ const { PLATFORMS, openPlatform, normalizeScrollPause } = await loadSrc('shortvi
 const { CHAT_PLATFORMS, capabilityMatrix: chatCapabilities, openChat } = await loadSrc('chat.js')
 const { detectFfmpeg, renderScenes, renderCover, findFont } = await loadSrc('render.js')
 const { ensureFfmpeg } = await loadSrc('ffmpeg-provision.js')
-const { fetchLatestVersion } = await loadSrc('version-feed.js')
+const { fetchLatestVersion, compareVersions } = await loadSrc('version-feed.js')
 const { downloadNewVersion, downloadNewVersionListing, validateNewVersion, applyFiles } = await loadSrc('self-update.js')
 const { readQqLogin, refreshQqCode, startNapCat, findNapCatDir } = await loadSrc('napcat.js')
 const {
@@ -1679,7 +1679,12 @@ const indexEvent = (session, event) => {
       const found = await fetchLatestVersion()
       if (!found.ok) throw new Error(found.error || '检查更新失败')
       const remote = found.version
-      const up = { ok: !!(local && remote), at: Date.now(), mode: 'version', local, remote, behind: !!remote && remote !== local, source: found.source, sourceLabel: found.sourceLabel }
+      // 「有没有新版」要按版本号比，不能拿字符串不等当新版：远端比本地旧（CDN 缓存退回去了 / 被回退）
+      // 时字符串比较仍会说「发现新版本」，用户点了「升级到新版本」又被 validateNewVersion 拦下
+      // （「新版本 X 不比当前 Y 新，不覆盖」）——一个永远点不掉的横幅。
+      const cmp = compareVersions(remote, local)
+      const behind = cmp === null ? (!!remote && remote !== local) : cmp > 0
+      const up = { ok: !!(local && remote), at: Date.now(), mode: 'version', local, remote, behind, source: found.source, sourceLabel: found.sourceLabel }
       u.upstream = up
       if (!up.behind) {
         u.lastPull = { at: Date.now(), upgraded: false, to: local, note: '已经是最新（' + local + '）' }

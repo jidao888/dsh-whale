@@ -152,6 +152,18 @@ try {
 } catch (error) { check('同版本检查', false, String(error)) }
 
 console.log('')
+console.log('=== 远端比本地旧（CDN 缓存退回去了）→ 不算有新版；别挂一个点不掉的「发现新版本」 ===')
+remoteVersion = '0.0.1'
+fetchCalls = []
+try {
+  const res = await call('POST', '/dsh-whale/upgrades/pull', {})
+  const up = res.json?.upstream || {}
+  check('远端 0.0.1 < 本地 → behind=false（按版本号比，不是字符串不等）', up.behind === false, JSON.stringify(up).slice(0, 200))
+  check('远端旧版时 lastPull 说已经是最新、不报下载失败', /已经是最新/.test(String(res.json?.lastPull?.note || '')) && res.json?.lastPull?.upgraded === false, String(res.json?.lastPull?.note || '').slice(0, 120))
+  check('没有先去下载归档（旧版不该触发升级流程）', !fetchCalls.some((u) => u.includes('tar.gz') || u.includes('/git/trees/')))
+} catch (error) { check('远端旧版检查', false, String(error)) }
+
+console.log('')
 console.log('=== 远端取不到（断网）→ 如实报错，不崩 ===')
 globalThis.fetch = async () => { throw new Error('network down') }
 try {
