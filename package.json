@@ -1,6 +1,6 @@
 {
   "name": "dsh-whale",
-  "version": "0.37.50",
+  "version": "0.37.51",
   "description": "大肥鱼阿栖：一只住在 DeepSeek Harness 里的大肥鱼。记得以前聊过的事，有自己的情绪和念头，会自己琢磨、自己找事做。",
   "type": "module",
   "main": "index.js",

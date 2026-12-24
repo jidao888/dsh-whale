@@ -390,6 +390,24 @@ try {
   delete fakeState.autonomy.agency.research.relevant
   hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
   check('旧 state 没有 relevant 字段：照常显示条数（不误报对不上）', JSON.stringify(expand(Page())).includes('1 条结果') && !JSON.stringify(expand(Page())).includes('都对不上问题'))
+  // 论文库查到的论文：不只写「4 条结果」，要能看出是论文、哪几篇、哪一年、被引多少
+  fakeState.autonomy = { agency: { research: { query: '睡眠剥夺后下丘脑食欲素神经元被激活，会不会导致进食量增加？', ok: true, relevant: true, engine: 'openalex', results: [
+    { title: 'Hypothalamic Orexin Neurons Regulate Arousal According to Energy Balance in Mice', year: 2003, citedBy: 1035, source: 'openalex' },
+    { title: 'The orexin story, sleep and sleep disturbances', year: 2022, citedBy: 89, source: 'openalex' },
+  ] } } }
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  const litFlat = JSON.stringify(expand(Page()))
+  check('自主页：论文库的结果写「2 篇论文（论文库）」而不是「2 条结果」', litFlat.includes('2 篇论文（论文库）') && !litFlat.includes('2 条结果'))
+  check('自主页：列前几篇论文标题（看得见查的是什么）', litFlat.includes('Hypothalamic Orexin Neurons Regulate Arousal According to Energy Balance in Mice') && litFlat.includes('The orexin story, sleep and sleep disturbances'))
+  check('自主页：论文带年份和被引次数', litFlat.includes('（2003，被引 1035 次）') && litFlat.includes('（2022，被引 89 次）'))
+  // 混合结果：网页 + 一篇论文
+  fakeState.autonomy.agency.research.results = [{ title: '某条网页', source: 'web' }, { title: '某篇论文', year: 2023, source: 'openalex' }]
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  check('自主页：网页+论文混合时说「其中 1 篇论文」', JSON.stringify(expand(Page())).includes('2 条结果（其中 1 篇论文）'))
+  // 旧数据（网页结果没有 source）：照旧说「条结果」
+  fakeState.autonomy.agency.research.results = [{ title: '旧网页结果' }]
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  check('自主页：旧 state 没 source 字段不误报成论文', JSON.stringify(expand(Page())).includes('1 条结果') && !JSON.stringify(expand(Page())).includes('篇论文（论文库）'))
   delete fakeState.autonomy
 
   // 心跳：真机上 QQ 回话一次之后「QQ 入站：62008 秒前」——几万秒没人读、且它只在成功回了一条才记。现在「QQ 回话：约 1 天前」。
