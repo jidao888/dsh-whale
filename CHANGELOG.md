@@ -11,6 +11,12 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.57] — 2026-12-25
+
+- 上一条的安装提示只写了 `github.com/NapNeko/NapCatQQ`。实测这个仓库 Releases 是空的、还改了说明（`has_downloads:false`，releases/tags 都空），用户照着 GitHub 找不到下载；官方文档站 `napcat.napneko.icu` 正常（`/guide/boot/Shell.html` 200，写着手动装和 Windows 一键包 `NapCat.Shell.Windows.OneKey.zip`）。提示改成文档站 + 一键包名，并给一个能直接点开的「打开 NapCat 安装说明」链接。
+  - `client.js`：中英 `qqNeedNapcat` 文案换成文档站；新增 `qqNapcatDocs` 词条与 `<a>`（Shell 页，新窗口、noopener noreferrer）。
+- 自测：render 108→109（+1：安装说明链接 href/target/rel 与文案），全套 55 套。
+
 ## [0.37.56] — 2026-12-25
 
 - 新用户没装 NapCat：设置 →「聊天」的 QQ 登录卡片里且只显示「启动 QQ」按钮，点它只会弹「没找到 NapCat 目录」；不知道去哪装、装什么。现在 `error === 'no-napcat'` 时不再给这个空按钮，换成一句直说：得先装本机协议端 NapCat（免费开源），去 github.com/NapNeko/NapCatQQ 装好再回来点「启动 QQ」，或把目录填到下面的「NapCat（QQ 协议端）目录」。

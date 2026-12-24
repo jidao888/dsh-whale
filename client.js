@@ -136,7 +136,8 @@ window.__ModuleLoader__.load({
       qqLoginRefresh: '刷新二维码',
       qqLoginStart: '启动 QQ',
       qqLoginNeedScan: '请用手机 QQ 扫这个二维码',
-      qqNeedNapcat: 'QQ 得靠本机的一个协议端（NapCat，免费开源）才能登。先去 github.com/NapNeko/NapCatQQ 装好，再回来点「启动 QQ」；也可以把它的目录填到下面「NapCat（QQ 协议端）目录」。',
+      qqNeedNapcat: 'QQ 得靠本机的一个协议端（NapCat，免费开源）才能登。装法看 napcat.napneko.icu（Windows 有一键包 NapCat.Shell.Windows.OneKey.zip）；装好再回来点「启动 QQ」，或把它的目录填到下面「NapCat（QQ 协议端）目录」。',
+      qqNapcatDocs: '打开 NapCat 安装说明',
       chatRead: '读消息',
       chatSend: '发文字',
       chatReply: '回复最后一条',
@@ -520,7 +521,8 @@ window.__ModuleLoader__.load({
       qqLoginRefresh: 'Refresh code',
       qqLoginStart: 'Start QQ',
       qqLoginNeedScan: 'Scan this code with mobile QQ',
-      qqNeedNapcat: 'QQ needs a local protocol endpoint (NapCat, free and open source) to sign in. Install it from github.com/NapNeko/NapCatQQ, then come back and press Start QQ — or put its folder in NapCat folder below.',
+      qqNeedNapcat: 'QQ needs a local protocol endpoint (NapCat, free and open source) to sign in. Install guide: napcat.napneko.icu (Windows has a one-click NapCat.Shell.Windows.OneKey.zip). Then come back and press Start QQ — or put its folder in the NapCat folder field below.',
+      qqNapcatDocs: 'Open the NapCat install guide',
       chatRead: 'Read messages',
       chatSend: 'Send text',
       chatReply: 'Reply last',
@@ -2168,7 +2170,10 @@ window.__ModuleLoader__.load({
                           h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(async () => { try { await call('/qq/start', { method: 'POST', body: '{}' }) } catch {} await new Promise((resolve) => setTimeout(resolve, 4000)); setQqLogin(await call('/qq/login')) }) }, t('qqLoginStart')),
                         )
                       : L.error === 'no-napcat'
-                        ? h('div', { style: { ...C.hint, marginTop: 6 } }, t('qqNeedNapcat'))
+                        ? h('div', { style: { ...C.hint, marginTop: 6 } },
+                            h('div', null, t('qqNeedNapcat')),
+                            h('a', { href: 'https://napcat.napneko.icu/guide/boot/Shell.html', target: '_blank', rel: 'noopener noreferrer', style: { color: THEME.accent } }, t('qqNapcatDocs')),
+                          )
                         : null,
                   ),
           )

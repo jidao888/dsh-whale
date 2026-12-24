@@ -283,7 +283,8 @@ try {
   hooks.values[21] = { ok: true, available: false, loggedIn: false, error: 'no-napcat', text: '本机没找到 NapCat（QQ 协议端）。设置里填「NapCat 目录」或重新安装协议端。', qrSvg: '', qrUrl: '' }
   hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
   const noN = JSON.stringify(Page(), (k, v) => (typeof v === 'function' ? undefined : v))
-  check('没装 NapCat 时：提示去哪装（github.com/NapNeko/NapCatQQ）', noN.includes('github.com/NapNeko/NapCatQQ'))
+  check('没装 NapCat 时：提示去哪装（官方文档 napcat.napneko.icu）', noN.includes('napcat.napneko.icu'))
+  check('没装 NapCat 时：有能直接点开的安装说明链接（Shell 页，新窗口）', noN.includes('https://napcat.napneko.icu/guide/boot/Shell.html') && noN.includes('打开 NapCat 安装说明') && noN.includes('"target":"_blank"') && noN.includes('"rel":"noopener noreferrer"'))
   check('没装 NapCat 时：不给点了只会报「没找到目录」的「启动 QQ」按钮', !/"children":"启动 QQ"/.test(noN))
   check('没装 NapCat 时：仍显示原因（本机没找到 NapCat）', noN.includes('本机没找到 NapCat'))
   // 装好了但没起（napcat-down）：仍要能点「启动 QQ」
@@ -291,7 +292,7 @@ try {
   hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
   const down = JSON.stringify(Page(), (k, v) => (typeof v === 'function' ? undefined : v))
   check('NapCat 没起时：有「启动 QQ」按钮', /"children":"启动 QQ"/.test(down))
-  check('NapCat 没起时：不显示去安装的提示', !down.includes('github.com/NapNeko/NapCatQQ'))
+  check('NapCat 没起时：不显示去安装的提示', !down.includes('napcat.napneko.icu'))
   hooks.values[21] = saveQq
 }
 
