@@ -1725,13 +1725,25 @@ window.__ModuleLoader__.load({
                 notes.length === 0 ? h('div', { style: line }, t('none')) : notes.map((n, i) => h('div', { key: i, style: line }, String(n.text).slice(0, 180))),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('researchTitle')),
                 ag.research
-                  ? h('div', { style: line }, `${ag.research.query || '—'}  ·  ${!ag.research.ok ? '没查到：' + (ag.research.error || '') : ag.research.relevant === false ? `搜到 ${(ag.research.results || []).length} 条，但都对不上问题（没查到正题）` : (() => {
-                    const rs = ag.research.results || []
-                    const papers = rs.filter((r) => r.source === 'openalex').length
-                    const what = papers === 0 ? ' 条结果' : papers === rs.length ? ` 篇论文（论文库）` : ` 条结果（其中 ${papers} 篇论文）`
-                    const t2 = rs.slice(0, 3).map((r) => `　· ${r.title}${r.year ? `（${r.year}${r.citedBy ? '，被引 ' + r.citedBy + ' 次' : ''}）` : ''}`).join('\n')
-                    return rs.length + what + t2
-                  })()}`)
+                  ? (() => {
+                    const r = ag.research
+                    const rs = r.results || []
+                    const papers = rs.filter((x) => x.source === 'openalex').length
+                    const what = papers === 0 ? ' 条结果' : papers === rs.length ? ' 篇论文（论文库）' : ` 条结果（其中 ${papers} 篇论文）`
+                    const head = `${r.query || '—'}  ·  ${!r.ok ? '没查到：' + (r.error || '') : r.relevant === false ? `搜到 ${rs.length} 条，但都对不上问题（没查到正题）` : rs.length + what}`
+                    // 查到的能点开看原文（只认 http/https；旧 state 没 url 的照旧只写标题）
+                    const items = r.ok && r.relevant !== false ? rs.slice(0, 3) : []
+                    return h('div', null,
+                      h('div', { style: line }, head),
+                      ...items.map((x, i) => {
+                        const label = `　· ${x.title}${x.year ? `（${x.year}${x.citedBy ? '，被引 ' + x.citedBy + ' 次' : ''}）` : ''}`
+                        const href = typeof x.url === 'string' && /^https?:\/\//i.test(x.url) ? x.url : ''
+                        return h('div', { key: 'rs' + i, style: { ...line, marginTop: 2 } },
+                          href
+                            ? h('a', { href, target: '_blank', rel: 'noopener noreferrer', style: { color: THEME.accent, textDecoration: 'none' } }, label)
+                            : label)
+                      }))
+                  })()
                   : h('div', { style: line }, t('none')),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('voiceTitle')),
                 // 「✗ 拦下」只该给验真没过的句子。没送到（stashed-undelivered）是验过、只是 QQ 连不上，

@@ -407,8 +407,44 @@ try {
   // 旧数据（网页结果没有 source）：照旧说「条结果」
   fakeState.autonomy.agency.research.results = [{ title: '旧网页结果' }]
   hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
-  check('自主页：旧 state 没 source 字段不误报成论文', JSON.stringify(expand(Page())).includes('1 条结果') && !JSON.stringify(expand(Page())).includes('篇论文（论文库）'))
-  delete fakeState.autonomy
+check('自主页：旧 state 没 source 字段不误报成论文', JSON.stringify(expand(Page())).includes('1 条结果') && !JSON.stringify(expand(Page())).includes('篇论文（论文库）'))
+// 查到的能点开看原文：有 url 的论文/网页包成链接，只认 http(s)
+{
+  fakeState.autonomy.agency.research.results = [
+    { title: 'Orexin activation precedes increased NPY expression', year: 2010, citedBy: 108, source: 'openalex', url: 'https://doi.org/10.1152/ajpendo.00660.2009' },
+    { title: '有坏链接的论文', year: 2020, source: 'openalex', url: 'javascript:alert(1)' },
+    { title: '没链接的论文', year: 2021, source: 'openalex' },
+  ]
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  // 只看渲染出来的文字/链接（不能用 JSON.stringify：它把 fakeState 原样也带出来了）
+  const textOf = (n) => !n ? '' : typeof n === 'string' ? n : typeof n === 'number' ? String(n) : typeof n === 'object' ? (n.children || []).map(textOf).join('') : ''
+  const anchorsOf = (n) => !n || typeof n !== 'object' ? [] : [...(n.type === 'a' ? [n] : []), ...(n.children || []).flatMap(anchorsOf)]
+  const rendered = expand(Page())
+  const linkedText = textOf(rendered)
+  const anchors = anchorsOf(rendered)
+  check('自主页：论文标题成链接（https://doi.org/…，新窗口打开）', anchors.some((a) => a.props.href === 'https://doi.org/10.1152/ajpendo.00660.2009' && a.props.target === '_blank' && a.props.rel === 'noopener noreferrer'), JSON.stringify(anchors.map((a) => a.props.href)))
+  check('自主页：链接文字还是论文标题（带年份/被引）', anchors.some((a) => textOf(a).includes('Orexin activation precedes increased NPY expression') && textOf(a).includes('（2010，被引 108 次）')))
+  check('自主页：javascript: 链接不当链接（只显示标题）', !anchors.some((a) => /^javascript:/i.test(String(a.props.href))) && linkedText.includes('有坏链接的论文'))
+  check('自主页：没 url 的论文照旧只显示标题（不套链接）', linkedText.includes('没链接的论文') && !anchors.some((a) => textOf(a).includes('没链接的论文')))
+  fakeState.autonomy.agency.research.results.push({ title: '第4篇不显示', year: 2019, source: 'openalex', url: 'https://example.org/4' })
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  const rendered4 = expand(Page())
+  check('自主页：第 4 条起不列（最多 3 条）', !textOf(rendered4).includes('第4篇不显示') && !anchorsOf(rendered4).some((a) => a.props.href === 'https://example.org/4'))
+  // 结果对不上问题时不把链接摆出来（没查到正题，别让人以为捞到了）
+  fakeState.autonomy.agency.research.relevant = false
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  const offRendered = expand(Page())
+  const researchHrefs = (n) => anchorsOf(n).map((a) => String(a.props.href || '')).filter((u) => /doi\.org|example\.org/.test(u))
+  check('自主页：对不上问题时只报数，不列标题/链接', textOf(offRendered).includes('搜到 4 条，但都对不上问题') && researchHrefs(offRendered).length === 0)
+  delete fakeState.autonomy.agency.research.relevant
+  // 没查到（ok:false）：照旧显示原因，不列旧结果
+  fakeState.autonomy.agency.research.ok = false
+  fakeState.autonomy.agency.research.error = '全挂了'
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'auto'
+  const errRendered = expand(Page())
+  check('自主页：没查到时显示原因、不列旧结果链接', textOf(errRendered).includes('没查到：全挂了') && researchHrefs(errRendered).length === 0)
+}
+delete fakeState.autonomy
 
   // 心跳：真机上 QQ 回话一次之后「QQ 入站：62008 秒前」——几万秒没人读、且它只在成功回了一条才记。现在「QQ 回话：约 1 天前」。
   fakeState.autonomy = { agency: { heartbeat: { beats: { maintain: { agoSec: 12 }, autonomy: { agoSec: 130 }, qq: { agoSec: 62008 } } } } }

@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.55] — 2026-12-25
+
+- 「自主」页「最近自己查的」只能看，查到的论文/网页点不开：想看原文还得自己复制标题去搜。现在每条结果如果是 http/https 链接，标题（带年份/被引）就是可点的链接，新窗口打开原文（DOI 或来源页）。
+  - `client.js`：把结果渲染拆成标题行 + 最多 3 条结果；`javascript:` 之类的非 http(s) 地址不套链接，只显示标题；旧 state 没 `url` 的照旧纯文字；结果对不上问题或没查到时不列标题/链接（只报数/报错）。
+  - 真机已有旧结果里 `url` 都在（360 搜索结果带链接），不用重新查就能点。
+- 自测：render 96→103（+7：链接 href/target/rel、链接文字带年份被引、javascript: 不套、无 url 不套、最多 3 条、对不上问题不列链接、没查到时只报错）；全套 55 套。
+
 ## [0.37.54] — 2026-12-25
 
 - 上一条只补了正文前缀。翻真机会话日志（`session.v4.jsonl.zstd`，03:12 统计）发现：role=user 的消息里 `runtime-context` 有 4713 条、`time-context` 547、`goal` 143、`skill-catalog` 52、`compact-checkpoint` 48、`model-selection` 44……主人自己敲的 `kind='user'` 只有 190 条。02:37 漏掉的那条就是 `runtime-context` 快照——正文以 `<system-reminder>` 开头、里面装着压缩摘要，`isSystemInjected` 却把它当主人话：对方情绪又被打成焦虑、`lastIncomingAt` 又更新、还学出「5. 别在无证据时宣布目标完成」。
