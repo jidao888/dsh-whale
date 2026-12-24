@@ -1,4 +1,4 @@
-# 更新日志
+﻿# 更新日志
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
@@ -16,7 +16,7 @@
 - NapCat 官方已停更：主仓 README 现在只剩「## Ending 到这里告一段落。」，最新提交是 `docs: ending`（2026-11-12）；`has_downloads:false`，releases / tags / releases.atom / releases/latest 全空（最新版 404）。所以 0.37.57 那句「看官方文档装」还是把人领到死路——文档站还挂着旧下载指引。
 - 实测可用的下载：社区归档 `XingYunStar/NapCatQQ` 的 `v4.18.42`（2026-11-12，非 draft / 非 prerelease，324 star），带 `NapCat.Shell.Windows.OneKey.zip`（971 KB，HEAD 跟随跳转后 200，content-length 994134）和 `NapCat.Shell.zip`（34 MB）。一键包只是个引导器，装时还会下 QQ 本体。
   - 没装 NapCat 时，QQ 登录卡片明说官方已停更、Releases 空了，给社区归档 v4.18.42 的下载页（可点、新窗口、`noopener noreferrer`）、包名与大概体积；保留文档站和下面填目录的指引。
-  - README 两处（运行环境 / QQ）同步成这个说法；没动本机已装好的 T:\\DSH\\napcat。
+  - README 两处（运行环境 / QQ）同步成这个说法；没动本机已装好的 NapCat 目录（E 盘 DSH 下的 napcat）。
 - 自测：render 109→111（+2：说清停更、给归档版本与链接），全套 55 套。
 
 ## [0.37.59] — 2026-12-25
