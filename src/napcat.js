@@ -20,16 +20,37 @@ import { createRequire } from 'node:module'
 
 const WEBUI_PORT = 6099
 
-/** 在候选目录里找 NapCat 安装位置（有 node/index.js 和 node/napcat/config/webui.json 才算）。 */
-export function findNapCatDir({ configured = '', home = '', dataDir = '', env = process.env } = {}) {
+const isNapCatRoot = (dir) => {
+  try { return Boolean(dir) && fs.existsSync(path.join(dir, 'node', 'index.js')) } catch { return false }
+}
+
+/**
+ * 在候选目录里找 NapCat 安装位置（有 node/index.js 才算）。
+ *
+ * 以前只认 DSH 数据目录旁的 `napcat/`。但用户照官方说明跑 Windows 一键包，
+ * 解压出来的是 `NapCat.XXXX.Shell/`，通常落在桌面/下载/文档——插件找不到，
+ * 又没人会去手填目录。所以再把家目录里常见位置扫一层（只看名字像 NapCat 的子目录，不递归）。
+ */
+export function findNapCatDir({ configured = '', home = '', dataDir = '', env = process.env, profile = os.homedir() } = {}) {
   const candidates = []
   if (configured) candidates.push(String(configured))
   if (env?.DSH_WHALE_NAPCAT) candidates.push(String(env.DSH_WHALE_NAPCAT))
   if (home) candidates.push(path.join(home, 'napcat'))
   if (dataDir) candidates.push(path.join(path.dirname(dataDir), 'napcat'), path.join(dataDir, 'napcat'))
-  for (const dir of candidates) {
+  for (const dir of candidates) if (isNapCatRoot(dir)) return dir
+
+  const scanRoots = []
+  if (home) scanRoots.push(String(home))
+  if (profile) {
+    for (const sub of ['', 'Desktop', 'Downloads', 'Documents']) scanRoots.push(path.join(String(profile), sub))
+  }
+  for (const root of scanRoots) {
     try {
-      if (dir && fs.existsSync(path.join(dir, 'node', 'index.js'))) return dir
+      const found = fs.readdirSync(root, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && /^napcat(\.|-|_|$)/i.test(entry.name))
+        .map((entry) => path.join(root, entry.name))
+        .find((dir) => isNapCatRoot(dir))
+      if (found) return found
     } catch {}
   }
   return ''
@@ -125,7 +146,7 @@ export async function readQqLogin({ napcatDir = '', settings = {}, fetchImpl = f
   if (!dir) return { ok: false, loggedIn: false, phase: '', text: '本机没找到 NapCat（QQ 协议端）。设置里填「NapCat 目录」或重新安装协议端。', qrUrl: '', qrSvg: '', error: 'no-napcat' }
   // 路径根本不存在 → 当没装（可能填的就是个空路径）；目录在、但里面没有 node/index.js → 填错了/包没解压完
   if (!fs.existsSync(dir)) return { ok: false, loggedIn: false, phase: '', text: `没找到 NapCat 目录（${dir}）。设置里「NapCat（QQ 协议端）目录」留空会自动找。`, qrUrl: '', qrSvg: '', error: 'no-napcat', napcatDir: dir }
-  if (!fs.existsSync(path.join(dir, 'node', 'index.js'))) return { ok: false, loggedIn: false, phase: '', text: `NapCat 目录不对（${dir} 里没有 node/index.js）。设置里「NapCat（QQ 协议端）目录」留空会自动找。`, qrUrl: '', qrSvg: '', error: 'bad-napcat', napcatDir: dir }
+  if (!isNapCatRoot(dir)) return { ok: false, loggedIn: false, phase: '', text: `NapCat 目录不对（${dir} 里没有 node/index.js）。设置里「NapCat（QQ 协议端）目录」留空会自动找。`, qrUrl: '', qrSvg: '', error: 'bad-napcat', napcatDir: dir }
   const cfg = readWebUiConfig(dir)
   if (!cfg) return { ok: false, loggedIn: false, phase: '', text: 'NapCat 的 webui.json 读不到（还没跑过？）', qrUrl: '', qrSvg: '', error: 'no-webui-config', napcatDir: dir }
   if (cfg.disableWebUI) return { ok: false, loggedIn: false, phase: '', text: 'NapCat 的管理页被关了（webui.json 里 disableWebUI=true）', qrUrl: '', qrSvg: '', error: 'webui-disabled', napcatDir: dir }

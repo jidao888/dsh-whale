@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.62] — 2026-12-25
+
+- 新用户照文档跑 NapCat 的 Windows 一键包，解出来的是 `NapCat.XXXX.Shell/`，一般在桌面/下载/文档里。插件的自动找目录只看了 `$DSH_HOME/napcat` 和 DSH 数据目录旁边，根本扫不到——于是「没装 NapCat」把人堵在第一步，还得自己摸路径去填。
+  - `src/napcat.js` `findNapCatDir`：配置 / 环境变量 / `$DSH_HOME/napcat` / 数据目录旁都没找到时，再扫家目录、桌面、下载、文档这一层，只认名字像 `NapCat*`（`NapCat.4.18.42.Shell` 这种）**且**带 `node/index.js` 的文件夹；不递归、不认半成品。
+  - 设置页「NapCat（QQ 协议端）目录」的占位提示改成说清会自动找哪些地方；README 的运行环境段同步。
+- 自测：qq-login 51→54（+3：扫到桌面上的 `NapCat.*.Shell`、缺 `node/index.js` 的半成品不认、不递归到下一层）。全套 55 套。
+
 ## [0.37.61] — 2026-12-25
 
 - 用户把「NapCat（QQ 协议端）目录」填错（填了上一级、填了 one-key 引导包、或目录还在解压）时，QQ 登录卡片原样报「目录不对」却仍弹一个「启动 QQ」按钮；点了 `POST /qq/start` 会去 `spawn` 一个不存在的 `node.exe`，`spawn` 的 ENOENT 是异步 `error` 事件、之前没监听——会把 DSH 宿主带崩。

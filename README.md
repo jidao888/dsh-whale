@@ -67,7 +67,7 @@ New-Item -ItemType Junction -Path "<profile>\node_modules\dsh-whale" -Target "C:
 
 - Node.js 20 或更高（现在是 22/24）。
 - **零 npm 依赖**，不用 `npm install`，不用另装 Python。
-- 刷短视频用你电脑上的 Chrome 或 Edge；没有的话在设置里填浏览器路径。QQ 不走浏览器，要装一个 OneBot 11 协议端（NapCat / LLOneBot / Lagrange），在设置 →「聊天」里填它的 HTTP 地址和主人 QQ 号。插件不会替你下载或安装 NapCat；没装时，「QQ 登录」卡片会直说 NapCat 官方仓库已停更、Releases 空了，并指到社区归档 `XingYunStar/NapCatQQ` 的 v4.18.42（Windows 一键引导包 `NapCat.Shell.Windows.OneKey.zip`，约 1 MB，装时还要下 QQ 本体），附上能点开的下载页。
+- 刷短视频用你电脑上的 Chrome 或 Edge；没有的话在设置里填浏览器路径。QQ 不走浏览器，要装一个 OneBot 11 协议端（NapCat / LLOneBot / Lagrange），在设置 →「聊天」里填它的 HTTP 地址和主人 QQ 号。插件不会替你下载或安装 NapCat；没装时，「QQ 登录」卡片会直说 NapCat 官方仓库已停更、Releases 空了，并指到社区归档 `XingYunStar/NapCatQQ` 的 v4.18.42（Windows 一键引导包 `NapCat.Shell.Windows.OneKey.zip`，约 1 MB，装时还要下 QQ 本体），附上能点开的下载页。装好后默认不用填目录：插件会找 DSH 数据目录旁的 `napcat`，也会扫桌面/下载/文档/家目录里名字像 `NapCat*` 且带 `node/index.js` 的文件夹（官方一键包解出来就叫 `NapCat.XXXX.Shell`）；扫不到再手填「NapCat（QQ 协议端）目录」。
 - 做视频、做封面用的 ffmpeg，第一次用到时自动下载到数据目录（约 80 MB，会校验能不能跑）。不想让它下，就在「全部设置」里关掉「没有 ffmpeg 时自动下载」，把 ffmpeg 放进 `vendor/`、装进系统 PATH，或用 `DSH_FFMPEG` 环境变量指路。
 
 ---

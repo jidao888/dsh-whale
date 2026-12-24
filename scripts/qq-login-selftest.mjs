@@ -72,6 +72,26 @@ console.log('=== 3. 假 NapCat：auth → 二维码 → 轮询 → 已登录 →
   fs.writeFileSync(path.join(nap, 'node', 'index.js'), '// fake\n')
 
   check('findNapCatDir 能在给定的 home 下找到 napcat 目录', findNapCatDir({ home: tmpRoot, dataDir: path.join(tmpRoot, 'whale') }) === nap)
+  // 官方 Windows 一键包的产物叫 NapCat.XXXX.Shell，通常解在桌面/下载/文档，不在 DSH 数据目录旁
+  {
+    const prof = path.join(tmpRoot, 'profile')
+    const desktopNap = path.join(prof, 'Desktop', 'NapCat.4.18.42.Shell')
+    fs.mkdirSync(path.join(desktopNap, 'node'), { recursive: true })
+    fs.writeFileSync(path.join(desktopNap, 'node', 'index.js'), '// fake\n')
+    const got = findNapCatDir({ home: path.join(tmpRoot, 'empty-home'), dataDir: path.join(tmpRoot, 'empty-home', 'whale'), profile: prof, env: {} })
+    check('findNapCatDir 会扫家目录/桌面/下载/文档里的 NapCat.*.Shell（官方一键包产物）', got === desktopNap, got)
+    // 名字像、但没 node/index.js 的目录不认（没解压完）
+    const half = path.join(prof, 'Downloads', 'NapCat.999.Shell')
+    fs.mkdirSync(half, { recursive: true })
+    check('没 node/index.js 的半成品目录不认', findNapCatDir({ home: '', dataDir: '', profile: prof, env: {} }) === desktopNap)
+    // 不递归：桌面下的子文件夹（深层）不认
+    const deep = path.join(prof, 'Desktop', 'x', 'NapCat.1.Shell')
+    fs.rmSync(desktopNap, { recursive: true, force: true })
+    fs.mkdirSync(path.join(deep, 'node'), { recursive: true })
+    fs.writeFileSync(path.join(deep, 'node', 'index.js'), '// fake\n')
+    check('扫描不递归到下一层（桌面/x/NapCat… 不认）', findNapCatDir({ home: '', dataDir: '', profile: prof, env: {} }) === '')
+    fs.rmSync(prof, { recursive: true, force: true })
+  }
   const cfg = readWebUiConfig(nap)
   check('readWebUiConfig 读到端口和 token', cfg && cfg.port === 6099 && cfg.token === token)
 
