@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.46] — 2026-12-24
+
+- QQ 发不出去的真因：`startNapCat` 拉起 NapCat 时把 **主人 QQ 号**（`chat.onebot.ownerId`）当成了登录号 `-q`。今晚 20:28 协议端就带着主人的号卡在二维码等扫码，3000 端口一直不监听；阿栖 20:44 想说的那句话「连不上 OneBot」没送到（已攒进 contact.expressions 待补送）。
+  - `src/napcat.js`：新增 `guessNapCatQQ(napcatDir, settings)` —— 按「设置里填的 chat.napcatQQ → NapCat 配置目录里已有的 `napcat_<QQ>.json`（取最近改的）→ webui.json 的 autoLoginAccount」认机器人号；一个都认不出就**不传 `-q`**，让 NapCat 直接出二维码（以前是 `qq || '10000'`）。`startNapCat` 改用它，不再碰 ownerId。
+  - 默认设置新增 `chat.napcatQQ: ''`；「聊天」页签加「阿栖用的 QQ 号（机器人号）」输入框；全部设置里加了中文名「阿栖用的 QQ 号（机器人号，留空自动认）」。
+  - README 的 QQ 一节说清：主人 QQ 号是发给谁，阿栖用的 QQ 号是登录谁的号，两个别填成同一个。
+- 自测：qq-login 33→44（+11：startNapCat 不再拿 ownerId 当登录号、改走 guessNapCatQQ、认不出时不传假号、显式 napcatQQ 优先、从 napcat_<QQ>.json 认出机器人号且不会选主人号、多配置取最近修改、退回 autoLoginAccount、全无则空串）。全套 55 套。
+
 ## [0.37.45] — 2026-12-24
 
 - 还睡着时，节律段不再说「刚醒不久」：真机 12-24 06:04，生活状态是 `asleep=true`（02:56 睡回，按设置要到 07:00 才醒），可 `phaseOf` 一过 06:00 就切到 `morning`——同一条系统提示里「此刻（晨间（06:04））：现在是早晨，刚醒不久，可以慢慢来。」和「此刻：困倦 1/10 · 正在睡 · 06:04 · 已睡 3 小时 8 分」互相打架。

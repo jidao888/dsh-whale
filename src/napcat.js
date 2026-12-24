@@ -181,7 +181,38 @@ export async function refreshQqCode({ napcatDir = '', fetchImpl = fetch } = {}) 
   return { ok: true, qrUrl, qrSvg: qrUrl ? qrSvg(qrUrl) : '', napcatDir: dir }
 }
 
-/** 拉起 NapCat（已有进程就不动）。qq 号从设置里主人 QQ 号推。 */
+/**
+ * 拉起 NapCat 时要登录的是**机器人自己的 QQ**，不是主人 QQ。
+ *
+ * 以前这里写的是 `settings.chat.onebot.ownerId`——真机 12-24 夜里 NapCat 被以 `-q 255295226`
+ * 拉起来（那是主人的号），协议端一直停在二维码等扫码、3000 端口不监听，
+ * 阿栖 20:44 想说的话就「连不上 OneBot」没送到。账号要按这个顺序认：
+ *   1. 设置里填的 chat.napcatQQ（机器人号）
+ *   2. NapCat 配置目录里已经存在的 `napcat_<QQ>.json`（哪台登录过就是哪台，取最近改的）
+ *   3. webui.json 的 autoLoginAccount
+ *   4. 都认不出 → 不传 -q，让 NapCat 直接出二维码，由用户扫
+ */
+export function guessNapCatQQ(napcatDir, settings = {}) {
+  const explicit = String(settings?.chat?.napcatQQ ?? '').replace(/\D/g, '')
+  if (explicit) return explicit
+  const cfgDir = path.join(String(napcatDir || ''), 'node', 'napcat', 'config')
+  try {
+    const found = fs.readdirSync(cfgDir).map((name) => {
+      const m = /^napcat_(\d{5,15})\.json$/.exec(name)
+      if (!m) return null
+      try { return { qq: m[1], at: fs.statSync(path.join(cfgDir, name)).mtimeMs } } catch { return null }
+    }).filter(Boolean)
+    if (found.length > 0) return found.sort((a, b) => b.at - a.at)[0].qq
+  } catch {}
+  try {
+    const cfg = JSON.parse(fs.readFileSync(path.join(cfgDir, 'webui.json'), 'utf8'))
+    const q = String(cfg?.autoLoginAccount ?? '').replace(/\D/g, '')
+    if (q) return q
+  } catch {}
+  return ''
+}
+
+/** 拉起 NapCat（已有进程就不动）。登的是机器人 QQ（见 guessNapCatQQ），不是主人 QQ。 */
 let _lastStartAt = 0
 const AUTO_START_GAP_MS = 20000
 export function startNapCat(napcatDir, settings = {}, { force = false } = {}) {
@@ -191,9 +222,11 @@ export function startNapCat(napcatDir, settings = {}, { force = false } = {}) {
   _lastStartAt = Date.now()
   const nodeDir = path.join(napcatDir, 'node')
   const exe = ['node.exe', 'node'].map((x) => path.join(nodeDir, x)).find((p) => fs.existsSync(p)) || process.execPath
-  const qq = String(settings?.chat?.onebot?.ownerId ?? settings?.chat?.napcatQQ ?? '').replace(/\D/g, '')
+  const qq = guessNapCatQQ(napcatDir, settings)
   try {
-    const child = spawn(exe, [path.join(nodeDir, 'index.js'), '-q', qq || '10000'], { cwd: nodeDir, detached: true, stdio: 'ignore', windowsHide: true })
+    const args = [path.join(nodeDir, 'index.js')]
+    if (qq) args.push('-q', qq)
+    const child = spawn(exe, args, { cwd: nodeDir, detached: true, stdio: 'ignore', windowsHide: true })
     child.unref()
     return { ok: true, pid: child.pid, qq }
   } catch (error) {

@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findNapCatDir, readWebUiConfig, qrSvg, loginPhaseText, readQqLogin, refreshQqCode } from '../src/napcat.js'
+import { findNapCatDir, readWebUiConfig, qrSvg, loginPhaseText, readQqLogin, refreshQqCode, guessNapCatQQ } from '../src/napcat.js'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 let pass = 0, fail = 0
@@ -136,6 +136,44 @@ console.log('=== 5. 接线：/qq/login、/qq/refresh、/qq/start 与设置页卡
   check('避免 call() 抛错：/qq/login 永远 ok:true，可用性放 available', idx.includes('available: info.ok === true') && idx.includes("{ ...info, ok: true, available"))
   check('客户端按 available 判断是否自动拉起 NapCat（不是按 ok:false）', client.includes("r.available === false") && !client.includes("r.ok === false && (r.error === 'napcat-down'"))
   check('客户端轮询拿到什么就显示什么（不吞掉失败文案）', client.includes("const r = await call('/qq/login'); if (alive) setQqLogin(r)"))
+}
+
+console.log('')
+console.log('=== 6. 拉起 NapCat 用机器人 QQ，不是主人 QQ（2026-12-24 夜里真机踩的坑）===')
+{
+  // 真机 20:28 NapCat 被以 `-q 255295226` 拉起来——那是主人 QQ，协议端停在二维码等扫码，
+  // 3000 不监听，阿栖 20:44 想说的话「连不上 OneBot」没送到。登的必须是机器人自己的号。
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'napcat.js'), 'utf8')
+  check('startNapCat 不再拿 onebot.ownerId 当登录号', !/const qq = String\(settings\?\.chat\?\.onebot\?\.ownerId/.test(src))
+  check('startNapCat 改走 guessNapCatQQ', /const qq = guessNapCatQQ\(napcatDir, settings\)/.test(src) && /export function guessNapCatQQ/.test(src))
+  // 没认出机器人号时不该硬塞一个假号去登录（以前是 qq || '10000'）
+  check('认不出号时不传假号（walk 到二维码）', !/qq \|\| '10000'/.test(src) && /if \(qq\) args\.push\('-q', qq\)/.test(src))
+
+  const os = await import('node:os')
+  const tmp2 = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-qq2-'))
+  const nd = path.join(tmp2, 'napcat')
+  const cd = path.join(nd, 'node', 'napcat', 'config')
+  fs.mkdirSync(cd, { recursive: true })
+  fs.writeFileSync(path.join(nd, 'node', 'index.js'), '// fake\n')
+  // 显式填了机器人号 → 用它（即使和主人号不同）
+  check('设置里填了 napcatQQ → 用它', guessNapCatQQ(nd, { chat: { napcatQQ: '1414188005', onebot: { ownerId: '255295226' } } }) === '1414188005')
+  // 没填 → 看配置文件目录里已有的 napcat_<QQ>.json；主人号是 255295226，不能被选中
+  fs.writeFileSync(path.join(cd, 'napcat_255295226.json'), '{}')
+  fs.writeFileSync(path.join(cd, 'napcat_1414188005.json'), '{}')
+  const picked = guessNapCatQQ(nd, { chat: { onebot: { ownerId: '255295226' } } })
+  check('没填时从 napcat_<QQ>.json 认出机器人号（绝不拿主人号）', picked === '1414188005' && picked !== '255295226', picked)
+  // 两个都有 → 取最近改的
+  const old = new Date(Date.now() - 86400000)
+  fs.utimesSync(path.join(cd, 'napcat_1414188005.json'), old, old)
+  check('多个账号配置时取最近修改的', guessNapCatQQ(nd, { chat: {} }) === '255295226')
+  // 都没有 → 用 webui.json 的 autoLoginAccount
+  fs.rmSync(path.join(cd, 'napcat_255295226.json')); fs.rmSync(path.join(cd, 'napcat_1414188005.json'))
+  fs.writeFileSync(path.join(cd, 'webui.json'), JSON.stringify({ port: 6099, token: 't', autoLoginAccount: '1414188005' }))
+  check('没有账号配置时退回 webui.autoLoginAccount', guessNapCatQQ(nd, { chat: {} }) === '1414188005')
+  // 什么都没有 → 空串（不瞎猜）
+  fs.rmSync(cd, { recursive: true, force: true }); fs.mkdirSync(cd, { recursive: true })
+  check('全都没有 → 空串，不乱填', guessNapCatQQ(nd, { chat: { onebot: { ownerId: '255295226' } } }) === '')
+  fs.rmSync(tmp2, { recursive: true, force: true })
 }
 
 console.log('')

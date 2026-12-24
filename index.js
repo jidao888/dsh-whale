@@ -198,6 +198,9 @@ const DEFAULT_SETTINGS = {
     onebot: { baseURL: 'http://127.0.0.1:3000', accessToken: '', ownerId: '', wsUrl: 'ws://127.0.0.1:3001' },
     // NapCat（QQ 协议端）目录；空 = 自动找（$DSH_HOME/napcat 等）
     napcatDir: '',
+    // 阿栖自己用的那个 QQ 号（机器人号，不是主人号）。空 = 从 NapCat 配置里认（guessNapCatQQ）。
+    // 以前 startNapCat 拿 onebot.ownerId（主人号）当 -q，协议端拿主人的号去等扫码，3000 永远起不来。
+    napcatQQ: '',
   },
 }
 

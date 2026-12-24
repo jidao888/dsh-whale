@@ -125,6 +125,8 @@ window.__ModuleLoader__.load({
       onebotWs: 'OneBot WebSocket（收消息）',
       onebotNapcat: 'NapCat（QQ 协议端）目录',
       onebotNapcatHint: '留空会自动在本机找；不用填也能登录',
+      onebotNapcatQQ: '阿栖用的 QQ 号（机器人号）',
+      onebotNapcatQQHint: '留空会从 NapCat 配置里认；别填成主人的号',
       chatOpen: '检查连接',
       chatLogin: '检查登录',
       qqLoginTitle: 'QQ 登录',
@@ -505,6 +507,8 @@ window.__ModuleLoader__.load({
       onebotWs: 'OneBot WebSocket (inbound)',
       onebotNapcat: 'NapCat (QQ protocol side) folder',
       onebotNapcatHint: 'Leave empty to auto-detect on this PC; login works without filling it',
+      onebotNapcatQQ: 'Whale bot QQ number',
+      onebotNapcatQQHint: 'Leave empty to detect from NapCat config; not the owner QQ',
       chatOpen: 'Check connection',
       chatLogin: 'Check login',
       qqLoginTitle: 'QQ login',
@@ -975,7 +979,8 @@ window.__ModuleLoader__.load({
   "chat.onebot.accessToken": "OneBot access token",
   "chat.onebot.ownerId": "主人 QQ 号",
   "chat.onebot.wsUrl": "OneBot WebSocket 地址",
-  "chat.napcatDir": "NapCat（QQ）目录（留空自动找）"
+  "chat.napcatDir": "NapCat（QQ）目录（留空自动找）",
+  "chat.napcatQQ": "阿栖用的 QQ 号（机器人号，留空自动认）"
 }
 
     function Stat(props) {
@@ -2249,6 +2254,13 @@ window.__ModuleLoader__.load({
                   h(TextField, {
                     placeholder: t('onebotNapcatHint'), value: chat.napcatDir || '',
                     onCommit: (v) => saveSettings({ chat: { napcatDir: v.trim() } }),
+                  }),
+                ),
+                h(Field, { label: t('onebotNapcatQQ') },
+                  h(TextField, {
+                    placeholder: t('onebotNapcatQQHint'), value: chat.napcatQQ || '',
+                    inputMode: 'numeric',
+                    onCommit: (v) => saveSettings({ chat: { napcatQQ: v.replace(/\D/g, '') } }),
                   }),
                 ),
               )
