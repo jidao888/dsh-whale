@@ -11,6 +11,11 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.59] — 2026-12-25
+
+- README 两处（运行环境 / QQ）：写清插件**不会**替你下载或安装 NapCat；没装时 QQ 登录卡片提示去官方文档 `napcat.napneko.icu`（Windows 一键包 `NapCat.Shell.Windows.OneKey.zip`）并给可点开的安装说明；已装没起才出现「启动 QQ」。
+- 只是说明文档对齐 0.37.56–0.37.57 的行为，无代码改动。
+
 ## [0.37.58] — 2026-12-25
 
 - 上一版清掉了误学的 `learned` 块，但清点真机记忆（04:38）发现还有 75 条 `act` 块也带 `（阿栖learn:learned）` 前缀——`influence()` 记「学到」时写进长期记忆的那份。其中 31 条正文本来就该被 `LEARN_SKIP` 挡掉（「让我看看 settings 是怎么读的」、`- Objective（逐字意图）…`、`- [2026-12-13 act] …` 这类递归旧条目），只因 `isLearnedNoise` 开头 `if (chunk.r !== 'learned') return false` 就永远清不掉；「持久目标…」开头的多段 `act` 残留也在里面。
