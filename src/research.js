@@ -186,9 +186,13 @@ async function searchOnce(query, { limit = 4, timeoutMs = 15000, fetchImpl = glo
       })
       if (!res.ok) { tried.push({ engine: engine.name, ok: false, error: `HTTP ${res.status}` }); lastError = `HTTP ${res.status}`; continue }
       const html = await res.text()
-      if (/安全验证|验证码/.test(html) && html.length < 6000) { tried.push({ engine: engine.name, ok: false, error: '要验证码' }); lastError = `${engine.label} 要验证码`; continue }
       const results = engine.parse(html, limit)
-      if (results.length === 0) { tried.push({ engine: engine.name, ok: false, error: '没解析出结果' }); lastError = `${engine.label} 没解析出结果`; continue }
+      if (results.length === 0) {
+        // 360 对长中文问句会回一整页「访问异常页面」（6466 字、带验证码）：以前只认 <6000 字的，
+        // 于是这一页被报成「没解析出结果」，短说法也一次次撞同一堵墙。验证页算「要验证码」，别装成没结果。
+        if (/安全验证|验证码|访问异常/.test(html) && html.length < 60000) { tried.push({ engine: engine.name, ok: false, error: '要验证码' }); lastError = `${engine.label} 要验证码`; continue }
+        tried.push({ engine: engine.name, ok: false, error: '没解析出结果' }); lastError = `${engine.label} 没解析出结果`; continue
+      }
       // 门槛要比「沾上一个词」严：真机问「睡眠剥夺后下丘脑食欲素神经元激活和进食量增加是什么关系」，
       // Bing 回了 4 条「睡眠」百科，只中了 20 个实词里的 1 个，结果不对题却在这里就被收下，
       // 360 和短说法都没机会试；到了 index 又用 researchMatches 判成没进展。现在用同一把尺。

@@ -119,6 +119,20 @@ console.log('=== 3. 真搜索（假 fetch）：多引擎回退 + 结果对题才
   const fetchCaptcha = async () => ({ ok: true, status: 200, text: async () => '<html><title>安全验证码</title>百度安全验证</html>' })
   const eCap = await searchWeb('x', { fetchImpl: fetchCaptcha })
   check('弹验证码算失败（不硬冲）', eCap.ok === false && eCap.tried[0].error === '要验证码')
+  // 真机 22:06：360 对长中文问句回整页「访问异常页面」——6466 字、带验证码。以前只认 <6000 字的验证页，
+  // 这一页被报成「没解析出结果」，短说法也一次次撞同一堵墙，阿栖还把「没解析出结果」当成「这条道走不通」。
+  const bigCaptcha = '<html><head><title>访问异常页面</title></head><body>' + '请完成安全验证 '.repeat(900) + '</body></html>'
+  const fetchBigCaptchaBoth = async () => ({ ok: true, status: 200, text: async () => bigCaptcha })
+  const eBig = await searchWeb('x', { fetchImpl: fetchBigCaptchaBoth })
+  check('大页验证码（>6000 字）也报「要验证码」，不说没解析出结果', eBig.ok === false && eBig.tried[0].error === '要验证码' && eBig.tried.slice(0, 2).every((t) => t.error === '要验证码' || t.retriedAs), JSON.stringify(eBig.tried).slice(0, 240))
+  check('大页验证码：最终 error 里说的是要验证码', /验证码/.test(eBig.error) && !/没解析出结果/.test(eBig.error), eBig.error)
+  // 只有一页验证、另一引擎给对题结果时照样能拿到 —— 分类改了不影响回退
+  const fetchBingCapSoOk = async (url) => {
+    if (String(url).includes('bing.com')) return { ok: true, status: 200, text: async () => bigCaptcha }
+    return { ok: true, status: 200, text: async () => SO_OREXIN }
+  }
+  const soAfterCap = await searchWeb(LONG_Q, { fetchImpl: fetchBingCapSoOk })
+  check('Bing 给验证码页 → 换 360 仍能拿到食欲素结果', soAfterCap.ok === true && soAfterCap.engine === 'so' && soAfterCap.results.length === 2 && soAfterCap.tried[0].error === '要验证码', JSON.stringify(soAfterCap.tried).slice(0, 200))
   check('空查询不发请求', (await searchWeb('  ', { fetchImpl: fetchThrow })).ok === false)
   const noFetch = await searchWeb('x', { fetchImpl: null, timeoutMs: 3000 })
   check('没有 fetch 也诚实（显式 fetchImpl:null 时走全局 fetch 或诚实报错）', noFetch.ok === false && typeof noFetch.error === 'string' && noFetch.error.length > 0)
