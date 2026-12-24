@@ -49,6 +49,19 @@ console.log('=== 3. 调子文本 ===')
     const map = { rest: 3, morning: 7, day: 12, evening: 20, night: 23 }
     return phaseText(at(map[k])).length > 0
   }))
+  // 真机 12-24 06:04：life.asleep=true（02:56 睡回，07:00 才醒），可 phaseOf 过 06:00 就切 morning，
+  // 提示词里「现在是早晨，刚醒不久」和「此刻：…正在睡…」同时出现。
+  check('还睡着时 06:04 不说「刚醒不久」', !phaseText(at(6, 4), { asleep: true }).includes('刚醒不久'), phaseText(at(6, 4), { asleep: true }))
+  check('还睡着时 06:04 明说是睡着的', phaseText(at(6, 4), { asleep: true }).includes('睡'), phaseText(at(6, 4), { asleep: true }))
+  check('还睡着时每个时段都有文本、且都不说「刚醒」', ['rest', 'morning', 'day', 'evening', 'night'].every((k) => {
+    const map = { rest: 3, morning: 7, day: 12, evening: 20, night: 23 }
+    const t2 = phaseText(at(map[k]), { asleep: true })
+    return t2.length > 0 && !t2.includes('刚醒不久')
+  }))
+  check('醒着时 06:04 照旧说「刚醒不久」', phaseText(at(6, 4), { asleep: false }).includes('刚醒不久'))
+  check('不传 asleep 与旧调用一致（醒着）', phaseText(at(6, 4)) === phaseText(at(6, 4), { asleep: false }))
+  check('还睡着时 10:00 不说「精神正好」', !phaseText(at(10), { asleep: true }).includes('精神正好'), phaseText(at(10), { asleep: true }))
+  check('还睡着时 23:00 不说「该考虑休息了」', !phaseText(at(23), { asleep: true }).includes('该考虑休息了'), phaseText(at(23), { asleep: true }))
 }
 
 console.log('')
@@ -67,6 +80,7 @@ console.log('=== 5. index.js 接线检查 ===')
   check('import rhythm', (src.includes("from './src/rhythm.js'") || src.includes("loadSrc('rhythm.js')")))
   check('有 rhythm 默认设置', /rhythm: \{ enabled: true \}/.test(src))
   check('提示词注册 whale/rhythm', /name: 'whale\/rhythm'[\s\S]{0,80}rhythmText\(\)/.test(src))
+  check('rhythmText 把「是不是还睡着」传给 phaseText', /phaseText\(Date\.now\(\), \{ asleep \}\)/.test(src) && /stateStore\.value\.life\?\.asleep === true/.test(src))
   // 改过：安静时段不该把念头整个吞掉；念头照常生成，只拦「主动开口」那一步
   check('produceIntent 不再因安静时段返回 null', !/isQuietHour\(Date\.now\(\)\)\) return null/.test(src))
   check('安静时段在主动说话处拦截', /isQuietHour\(Date\.now\(\)\)\) return \{ ok: false, skipped: 'quiet-hour' \}/.test(src))

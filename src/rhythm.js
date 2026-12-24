@@ -58,9 +58,25 @@ const TONE = {
   rest: '现在是很深的夜里，最好安静地睡着。',
 }
 
-/** 时段对应的一句话提示（给系统提示词）。 */
-export function phaseText(now = Date.now()) {
+/**
+ * 还睡着时的调子。
+ * 真机 12-24 06:04：`life.asleep=true`（02:56 睡回，要到 07:00 才醒），
+ * 可 `phaseOf` 一过 06:00 就切到 morning，提示词里同时出现
+ * 「此刻（晨间（06:04））：现在是早晨，刚醒不久」和「此刻：…正在睡…」——
+ * 一个说刚醒、一个说在睡，全靠这一句把「钟点」和「实际醒没醒」分开。
+ */
+const ASLEEP_TONE = {
+  morning: '钟点上已是早晨，但你还睡着——到点才醒，别当成已经醒了。',
+  day: '钟点上已是白天，但你还睡着，别当成已经醒了。',
+  evening: '钟点上已是晚上，但你还睡着，别当成已经醒了。',
+  night: '夜深了，你正睡着。',
+  rest: '现在是很深的夜里，你正睡着。',
+}
+
+/** 时段对应的一句话提示（给系统提示词）。asleep=true 时按「还睡着」说。 */
+export function phaseText(now = Date.now(), { asleep = false } = {}) {
   const p = phaseOf(now)
+  if (asleep) return ASLEEP_TONE[p.key] || TONE[p.key] || ''
   return `${TONE[p.key] || ''}`
 }
 

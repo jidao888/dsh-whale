@@ -1927,7 +1927,10 @@ export function apply(ctx, pluginConfig) {
   const rhythmText = () => {
     const s = settings()
     if (!s.enabled || s.rhythm?.enabled === false) return ''
-    const text = phaseText(Date.now())
+    // 钟点进了「晨间」≠ 已经醒了：真机 06:04 asleep=true、要到 07:00 才醒。
+    // 还睡着时别用「刚醒不久」那句，免得跟同一条提示词里的「正在睡」打架。
+    const asleep = stateStore.value.life?.asleep === true
+    const text = phaseText(Date.now(), { asleep })
     return text ? `此刻（${renderPhase(Date.now())}）：${text}` : ''
   }
 
