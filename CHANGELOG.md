@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.52] — 2026-12-25
+
+- 论文库整句搜回来的偏散：真机把「睡眠剥夺→下丘脑食欲素神经元→进食量」译成英文后 `search=` 拿到的 4 篇里有两篇没摘要、一篇讲甘氨酸能神经元，覆盖率只 4/10；同一句问话换成关键词做标题+摘要过滤，回来 25 篇正题（如 2010 年 Orexin activation precedes increased NPY expression… 被引 108 次，2025 年 Sleep deprivation engages the orexin/hypocretin system…）。
+  - `src/research.js`：新增 `literatureKeywords`（去疑问词、虚词、activation/increased 这类泛词，以及 neuron/hypothalamic/mice 这类放哪篇都有的词，留最多 8 个）与 `LITERATURE_FILTER_URL`；`searchLiterature` 改成两趟——先 `search=` 整句，再 `filter=title_and_abstract.search:` 关键词；两趟都按原问句实词覆盖率打分（同分看带摘要的论文数），取好的那趟；记下 `searchedAs`/`keywordSearch`。
+  - `researchDeep` 带着 `litSearchedAs`；给模型看的文字多一行「论文库是按关键词搜的：…」；`state.research` 存 `litSearchedAs`。OpenAlex 结果多带 `hasAbstract` 标志。
+- 实测（01:37–01:44 本机真 fetch）：`researchDeep` 回来 8 条——4 篇论文（前两篇带摘要：Orexin activation precedes increased NPY expression, hyperphagia…2010，被引 108；Sleep deprivation engages the orexin/hypocretin system to regulate food reward seeking…2025，被引 13）+ 4 条网页（腾讯新闻/丁香通/豆丁/360文库）。覆盖率 8/10。另一支问句「What causes insomnia in older adults?」→ 关键词「insomnia older adults」，回 4562 篇相关论文。
+- 自测：research 103→117（+14：关键词挑词 5 项、两趟查 8 项、litSearchedAs 渲染 1 项）；全套 55 套。
+
 ## [0.37.51] — 2026-12-25
 
 - 「自主」页「最近自己查的」只写「4 条结果」：论文库查到的论文跟网页结果看不出区别，也不知道查到了哪几篇。

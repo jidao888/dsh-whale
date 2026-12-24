@@ -147,6 +147,28 @@ export const SEARCH_ENGINES = [
  */
 export const LITERATURE_URL = (q) => `https://api.openalex.org/works?search=${encodeURIComponent(q)}&per-page=6&select=id,title,publication_year,doi,cited_by_count,abstract_inverted_index,primary_location`
 
+/** 只搜标题+摘要的过滤式查询：整句问句在 OpenAlex 的 search= 里会被拆得很散，关键词过滤更准。 */
+export const LITERATURE_FILTER_URL = (kw) => `https://api.openalex.org/works?filter=title_and_abstract.search:${encodeURIComponent(kw)}&per-page=6&select=id,title,publication_year,doi,cited_by_count,abstract_inverted_index,primary_location`
+
+/**
+ * 从英文问句里挑真正能当检索词的内容词：去掉疑问词/虚词和「激活、增加、作用、影响」这种
+ * 放哪篇论文都有的泛词，最多 8 个。真机把那句译成
+ * "Does activation of hypothalamic orexin neurons after sleep deprivation lead to increased food intake?"
+ * 后留下的是 "hypothalamic orexin neurons sleep deprivation food intake"。
+ */
+export function literatureKeywords(query, max = 8) {
+  const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an'.split(' '))
+  const GENERIC = new Set('activation activated increase increased increases increasing decrease decreased effect effects role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce lead leads leading cause causes result results study studies research review using used via following whether'.split(' '))
+  // 这几类词放哪篇论文里都有（神经元/细胞/小鼠/下丘脑…），拿来当 AND 检索词只会把真正管用的词挤掉：
+  // 实测 7 个词全上时 OpenAlex 只回 7 篇杂的；去掉它们剩 "orexin sleep deprivation food intake" 回 25 篇正题。
+  const LOW_SIGNAL = new Set('neuron neurons neuronal cell cells brain hypothalamic cortex protein proteins gene genes receptor receptors pathway pathways mice mouse rat rats human humans patients'.split(' '))
+  const toks = String(query ?? '').toLowerCase().replace(/[^a-z\s-]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !STOP.has(w))
+  const core = toks.filter((w) => !GENERIC.has(w))
+  const sharp = core.filter((w) => !LOW_SIGNAL.has(w))
+  const picked = sharp.length >= 2 ? sharp : core.length >= 2 ? core : toks
+  return [...new Set(picked)].slice(0, max).join(' ')
+}
+
 /** 把 OpenAlex 的 abstract_inverted_index（词 → 出现位置）还原成摘要，最多 max 字。 */
 export function abstractFromInverted(index, max = 240) {
   if (!index || typeof index !== 'object') return ''
@@ -174,30 +196,58 @@ export function parseOpenAlex(json, limit = 4) {
     const meta = [year ? `${year} 年` : '', cited ? `被引用 ${cited} 次` : '', doi ? `DOI ${doi}` : ''].filter(Boolean).join(' · ')
     const snippet = (abs ? abs + ' ' : '') + (meta ? `（${meta}）` : '')
     if (out.some((x) => x.title === title)) continue
-    out.push({ title: title.slice(0, 160), snippet: snippet.slice(0, 300), url: String(url).slice(0, 300), year, citedBy: cited, doi, source: 'openalex' })
+    out.push({ title: title.slice(0, 160), snippet: snippet.slice(0, 300), url: String(url).slice(0, 300), year, citedBy: cited, doi, hasAbstract: !!abs, source: 'openalex' })
     if (out.length >= limit) break
   }
   return out
 }
 
-/** 真去 OpenAlex 查论文。失败不抛，返回 { ok:false, error }。 */
+async function fetchLiterature(url, q, limit, opts) {
+  const fetchImpl = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : globalThis.fetch
+  try {
+    const res = await fetchImpl(url, {
+      headers: { 'user-agent': 'dsh-whale/0.37.51 (https://github.com/jidao888/dsh-whale)', accept: 'application/json' },
+      signal: AbortSignal.timeout(Number(opts.timeoutMs) || 15000),
+    })
+    if (!res.ok) return { ok: false, error: `OpenAlex HTTP ${res.status}` }
+    const json = await res.json()
+    const results = parseOpenAlex(json, limit)
+    if (results.length === 0) return { ok: false, error: 'OpenAlex 没搜到论文', results: [] }
+    return { ok: true, results }
+  } catch (error) {
+    return { ok: false, error: String(error?.message ?? error) }
+  }
+}
+
+/**
+ * 真去 OpenAlex 查论文。先整句搜（search=），再拿去掉泛词的关键词做一次标题+摘要过滤查询
+ * （filter=title_and_abstract.search:…）。两趟都按原问句的实词覆盖率打分（同分看谁带摘要的论文多），
+ * 取好的那趟。失败不抛，返回 { ok:false, error }。
+ */
 export async function searchLiterature(query, opts = {}) {
   const q = String(query ?? '').trim()
   if (!q) return { ok: false, error: '空查询', query: q, results: [], tried: [] }
-  const fetchImpl = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : globalThis.fetch
+  const fetchImpl = 'fetchImpl' in opts ? opts.fetchImpl : globalThis.fetch
   if (typeof fetchImpl !== 'function') return { ok: false, error: '没有 fetch', query: q, results: [], tried: [] }
-  try {
-    const res = await fetchImpl(LITERATURE_URL(q), {
-      headers: { 'user-agent': 'dsh-whale/0.37.49 (https://github.com/jidao888/dsh-whale)', accept: 'application/json' },
-      signal: AbortSignal.timeout(Number(opts.timeoutMs) || 15000),
-    })
-    if (!res.ok) return { ok: false, error: `OpenAlex HTTP ${res.status}`, query: q, results: [], tried: [{ engine: 'openalex', ok: false, error: `HTTP ${res.status}` }] }
-    const json = await res.json()
-    const results = parseOpenAlex(json, Number(opts.limit) || 4)
-    if (results.length === 0) return { ok: false, error: 'OpenAlex 没搜到论文', query: q, results: [], tried: [{ engine: 'openalex', ok: false, error: '没结果' }] }
-    return { ok: true, query: q, results, engine: 'openalex', engineLabel: 'OpenAlex 论文库', tried: [{ engine: 'openalex', ok: true, count: results.length }] }
-  } catch (error) {
-    return { ok: false, error: String(error?.message ?? error), query: q, results: [], tried: [{ engine: 'openalex', ok: false, error: String(error?.message ?? error) }] }
+  const limit = Number(opts.limit) || 4
+  const attempts = []
+  const first = await fetchLiterature(LITERATURE_URL(q), q, limit, opts)
+  attempts.push({ as: q, via: 'search', ...first })
+  const kw = literatureKeywords(q)
+  if (kw && kw !== q.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim()) {
+    const second = await fetchLiterature(LITERATURE_FILTER_URL(kw), q, limit, opts)
+    attempts.push({ as: kw, via: 'filter', ...second })
+  }
+  const tried = attempts.map((a) => a.ok
+    ? { engine: 'openalex', ok: true, count: a.results.length, via: a.via, ...(a.via === 'filter' ? { keyword: a.as } : {}) }
+    : { engine: 'openalex', ok: false, error: a.error, via: a.via })
+  const good = attempts.filter((a) => a.ok)
+  if (good.length === 0) return { ok: false, error: attempts[0].error || 'OpenAlex 没搜到论文', query: q, results: [], tried }
+  const score = (a) => queryCoverage(q, a.results).ratio + 0.001 * a.results.filter((r) => r.hasAbstract).length
+  const best = good.slice().sort((a, b) => score(b) - score(a))[0]
+  return {
+    ok: true, query: q, results: best.results, engine: 'openalex', engineLabel: 'OpenAlex 论文库', tried,
+    ...(best.via === 'filter' && best.as !== q ? { searchedAs: best.as, keywordSearch: true } : {}),
   }
 }
 
@@ -371,7 +421,7 @@ export async function researchDeep(query, opts = {}) {
   const engineLabel = litOk && webOk ? `${web.engineLabel || web.engine} + OpenAlex 论文库` : litOk ? (lit.engineLabel || 'OpenAlex 论文库') : (web.engineLabel || web.engine)
   return {
     ok: true, query: q, results, engine, engineLabel, tried,
-    ...(litOk ? { matchQuery: en, literature: true } : {}),
+    ...(litOk ? { matchQuery: en, literature: true, ...(lit.searchedAs && lit.keywordSearch ? { litSearchedAs: lit.searchedAs } : {}) } : {}),
     ...(litOk && en && en !== q ? { translatedAs: en } : {}),
   }
 }
@@ -391,12 +441,13 @@ export function renderResearch(result, max = 4) {
     ? `\n（注意：这些结果跟「${result.query}」基本不沾边——${off.total} 个关键实词只中了 ${off.hit} 个。没查到就是没查到，别拿它们当答案。）`
     : ''
   const translated = result.translatedAs ? `\n（中文问句先译成英文再查论文库：${result.translatedAs}）` : ''
+  const kwNote = result.litSearchedAs ? `\n（论文库是按关键词搜的：${result.litSearchedAs}）` : ''
   const head = papers === 0
     ? `关于「${result.query}」查到的（网上的说法，不一定对）：`
     : papers === result.results.length
       ? `关于「${result.query}」在论文库（OpenAlex）查到的论文（真实存在的文献，年份和被引次数见括注；摘要只是线索，结论要读原文才算数）：`
       : `关于「${result.query}」查到的（论文 + 网上的说法；网页那部分不一定对）：`
-  return `${head}${translated}\n${lines.join('\n')}${note}`
+  return `${head}${translated}${kwNote}\n${lines.join('\n')}${note}`
 }
 
 /** 真的去查以后，让她自己写下想法用的提示词。 */

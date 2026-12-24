@@ -6,7 +6,7 @@ import {
   researchQuery, parseBingResults, searchWeb, renderResearch, buildResearchPrompt,
   buildQuestionPrompt, cleanQuestion, parseSoResults, resultsRelevant, SEARCH_ENGINES,
   queryCoverage, researchMatches, parseOpenAlex, abstractFromInverted, searchLiterature,
-  translateToEnglish, parseMyMemory, researchDeep,
+  translateToEnglish, parseMyMemory, researchDeep, literatureKeywords,
 } from '../src/research.js'
 
 let pass = 0, fail = 0
@@ -284,6 +284,54 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   const dead = await researchDeep('睡眠剥夺后下丘脑食欲素神经元被激活，会不会导致进食量增加？', { fetchImpl: deadFetch })
   check('researchDeep：网页+论文库全挂 → ok=false，不编结果', dead.ok === false && dead.results.length === 0 && /论文库/.test(dead.error) && dead.error.includes('503'), dead.error)
   check('researchDeep：空查询不炸', (await researchDeep('  ', { fetchImpl: deepFetch })).ok === false)
+
+  // 关键词：把整句英文问句缩成能当 AND 检索的词——去掉虚词、泛词（activation/increased…）和到处都有的词（neurons/hypothalamic…）
+  check('关键词：真机的英文问句 → orexin sleep deprivation food intake', literatureKeywords(EN) === 'orexin sleep deprivation food intake', literatureKeywords(EN))
+  check('关键词：别再拿去问 "neurons/hypothalamic"（那会把正题挤掉）', !/neuron|hypothalam/.test(literatureKeywords(EN)))
+  check('关键词：insomnia in older adults 只留 insomnia older adults', literatureKeywords('What causes insomnia in older adults?') === 'insomnia older adults', literatureKeywords('What causes insomnia in older adults?'))
+  check('关键词：英文散文问句 "Does sleep deprivation increase appetite in healthy humans?"', literatureKeywords('Does sleep deprivation increase appetite in healthy humans?') === 'sleep deprivation appetite healthy', literatureKeywords('Does sleep deprivation increase appetite in healthy humans?'))
+  check('关键词：空串/没有内容词不炸', literatureKeywords('') === '' && literatureKeywords('how do why') === '')
+
+  // 两趟查：整句 search= 回的（4 条、两条没摘要、覆盖率 0.4）不如关键词过滤（filter=）回的（覆盖率 0.8）好——取好的那趟
+  const FILTER_HIT = {
+    results: [
+      { id: 'https://openalex.org/Wa', title: 'Orexin activation precedes increased NPY expression, hyperphagia, and metabolic changes after sleep deprivation', publication_year: 2010, cited_by_count: 108, abstract_inverted_index: { 'Orexin': [0], 'sleep': [6], 'deprivation': [7], 'food': [3], 'intake': [5] } },
+      { id: 'https://openalex.org/Wb', title: 'Sleep deprivation engages the orexin system to regulate food reward seeking', publication_year: 2025, cited_by_count: 13 },
+    ],
+  }
+  const SEARCH_HIT = {
+    results: [
+      { id: 'https://openalex.org/Wc', title: 'Hypothalamic Orexin Neurons Regulate Arousal According to Energy Balance in Mice', publication_year: 2003, cited_by_count: 1035 },
+      { id: 'https://openalex.org/Wd', title: 'The orexin story', publication_year: 2022, cited_by_count: 89 },
+    ],
+  }
+  const urlsHit = []
+  const twoPassFetch = async (url) => {
+    urlsHit.push(String(url))
+    if (String(url).includes('filter=title_and_abstract.search')) return new Response(JSON.stringify(FILTER_HIT), { status: 200 })
+    if (String(url).includes('openalex.org')) return new Response(JSON.stringify(SEARCH_HIT), { status: 200 })
+    return new Response('{}', { status: 200 })
+  }
+  const two = await searchLiterature(EN, { fetchImpl: twoPassFetch, limit: 4 })
+  check('论文库两趟查：一趟 search=、一趟 filter=title_and_abstract.search:', urlsHit.length === 2 && urlsHit.some((u) => u.includes('filter=title_and_abstract.search:')) && urlsHit.some((u) => /[?&]search=/.test(u)), JSON.stringify(urlsHit.map((u) => u.slice(0, 70))))
+  check('论文库两趟查：取覆盖率高的关键词那趟（不是被引多但只有 2/10 实词的整句那趟）', two.ok === true && two.results[0].title.startsWith('Orexin activation precedes'), JSON.stringify(two.results.map((r) => r.title)).slice(0, 140))
+  check('论文库两趟查：记着是按关键词搜的（searchedAs + keywordSearch）', two.searchedAs === 'orexin sleep deprivation food intake' && two.keywordSearch === true && two.results.length === 2)
+  check('论文库两趟查：tried 里两趟都记了', Array.isArray(two.tried) && two.tried.length === 2 && two.tried.some((t) => t.via === 'filter' && t.keyword === 'orexin sleep deprivation food intake'))
+  check('OpenAlex 论文带 hasAbstract 标志（有摘要才给摘要，不当成没有）', two.results[0].hasAbstract === true && two.results[1].hasAbstract === false)
+  check('论文库两趟查：整句那趟成功、关键词那趟挂了 → 还能用整句的结果', (await searchLiterature(EN, { fetchImpl: async (url) => String(url).includes('filter=') ? new Response('bad', { status: 500 }) : new Response(JSON.stringify(SEARCH_HIT), { status: 200 }) })).ok === true)
+  check('论文库两趟查：整句那趟挂了、关键词那趟成功 → 用关键词的', (await searchLiterature(EN, { fetchImpl: async (url) => String(url).includes('filter=') ? new Response(JSON.stringify(FILTER_HIT), { status: 200 }) : new Response('bad', { status: 500 }) })).results[0].title.startsWith('Orexin activation precedes'))
+
+  // researchDeep 带着关键词搜索的说明给模型看
+  const deepTwoFetch = async (url, init) => {
+    const u = String(url)
+    if (u.includes('mymemory')) return new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: EN } }), { status: 200 })
+    if (u.includes('openalex.org')) return twoPassFetch(url, init)
+    return new Response(SLEEP_JUNK2, { status: 200 })
+  }
+  const deepTwo = await researchDeep('睡眠剥夺后下丘脑食欲素神经元被激活，会不会导致进食量增加？', { fetchImpl: deepTwoFetch })
+  check('researchDeep：论文库按关键词搜的，结果里带着 litSearchedAs', deepTwo.ok === true && deepTwo.litSearchedAs === 'orexin sleep deprivation food intake' && deepTwo.engine === 'openalex', JSON.stringify({ engine: deepTwo.engine, e: deepTwo.error }).slice(0, 200))
+  const deepTwoText = renderResearch(deepTwo)
+  check('给模型看的文字：写明论文库是按哪些关键词搜的', deepTwoText.includes('论文库是按关键词搜的：orexin sleep deprivation food intake'), deepTwoText.slice(0, 260))
 }
 
 console.log('')

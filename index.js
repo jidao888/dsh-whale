@@ -3934,7 +3934,7 @@ export function apply(ctx, pluginConfig) {
         try { res = await researchDeep(query, { limit: 4 }) } catch (error) { noteFail('research', error); res = { ok: false, error: String(error?.message ?? error), results: [] } }
         // 论文是按英文问句判对题的：matchQuery 存着它，coverage/线索判断都用它，不能用中文问句去量英文标题。
         const matchQuery = res.matchQuery || query
-        research = { at: Date.now(), query, ok: !!res.ok, error: res.error || '', results: res.results ?? [], engine: res.engine || '', engineLabel: res.engineLabel || '', tried: res.tried ?? [], relevant: !!res.ok && researchMatches(matchQuery, res.results ?? []), ...(res.matchQuery ? { matchQuery: res.matchQuery } : {}), ...(res.translatedAs ? { translatedAs: res.translatedAs } : {}) }
+        research = { at: Date.now(), query, ok: !!res.ok, error: res.error || '', results: res.results ?? [], engine: res.engine || '', engineLabel: res.engineLabel || '', tried: res.tried ?? [], relevant: !!res.ok && researchMatches(matchQuery, res.results ?? []), ...(res.matchQuery ? { matchQuery: res.matchQuery } : {}), ...(res.translatedAs ? { translatedAs: res.translatedAs } : {}), ...(res.litSearchedAs ? { litSearchedAs: res.litSearchedAs } : {}) }
         stateStore.value.research = research
         if (res.ok) okClear('no-net')
         prompt = buildResearchPrompt(intent, { query, results: research.results, error: research.error }, memories)
