@@ -84,6 +84,13 @@ check('act 里的（阿栖learn:learned）「- [2026-12-13 act] …」判为噪�
 check('act 里的（阿栖learn:learned）带反引号的也算噪音', isLearnedNoise({ r: 'act', x: '（阿栖learn:learned）用 `plugin_manager set_plugin` 触发重载，还有必须重载才生效' }) === true)
 check('act 里（阿栖learn:learned）的用户事实不误删', isLearnedNoise({ r: 'act', x: '（阿栖learn:learned）大肥鱼插件禁止用本地已有的模型，必须插件自己在网络上搜索添加' }) === false)
 check('其它 act（自己翻的/自己琢磨的）不归学习清理管', isLearnedNoise({ r: 'act', x: '（阿栖自己去翻的）让我看看 settings 是怎么读的' }) === false && isLearnedNoise({ r: 'act', x: '（阿栖自己琢磨）让我看看 settings 是怎么读的' }) === false)
+// 真机 05:52：上一条清完后还残留 7 条 goal/checkpoint 自述碎片（开头是「用户仍是「全做到…」的持久目标）」之类）
+check('goal 提醒碎片 act「用户仍是「全做到、别停、别删功能」的持久目标）/ …」判噪音', isLearnedNoise({ r: 'act', x: '（阿栖learn:learned）用户仍是「全做到、别停、别删功能」的持久目标） / 没查到就是没查到，别拿它们当答案' }) === true)
+check('goal 碎片 act「持久目标「全做到、别停、别删功能」）…」判噪音', isLearnedNoise({ r: 'act', x: '（阿栖learn:learned）持久目标「全做到、别停、别删功能」） / - 20:44:23 expression → 调模型成功' }) === true)
+check('goal 碎片 learned「用户「全做到、别停、别删功能」持久目标）」判噪音', isLearnedNoise({ r: 'learned', x: '（阿栖学到）用户「全做到、别停、别删功能」持久目标）' }) === true)
+check('goal 碎片 act「目标轮次 49/256 进行中，用户仍是…」判噪音', isLearnedNoise({ r: 'act', x: '（阿栖learn:learned）目标轮次 49/256 进行中，用户仍是「全做到、别停、别删功能」的持久目标） / case B（最近说的是超窗/别的话题：正常发出）' }) === true)
+check('用户自己说的持久目标偏好不误删：「我们做的目标是别删功能」', isLearnedNoise({ r: 'learned', x: '（阿栖学到）我们做的目标是别删功能，新版要保留旧功能' }) === false)
+check('用户陈述「持久目标定成…」开头不算提醒碎片', isLearnedNoise({ r: 'learned', x: '（阿栖学到）持久目标定成 minimax 的编程额度，别再自动轮换' }) === false)
 
 console.log('')
 console.log('=== 4. MemoryIndex.prune 要正确重建索引 ===')
