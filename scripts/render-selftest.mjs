@@ -288,6 +288,16 @@ try {
   check('没装 NapCat 时：给可点开的归档下载页链接（新窗口）', noN.includes('https://github.com/XingYunStar/NapCatQQ/releases/tag/v4.18.42') && noN.includes('打开 NapCat v4.18.42 下载页（社区归档）') && noN.includes('"target":"_blank"') && noN.includes('"rel":"noopener noreferrer"'))
   check('没装 NapCat 时：保留文档站 napcat.napneko.icu 与一键包名', noN.includes('napcat.napneko.icu') && noN.includes('NapCat.Shell.Windows.OneKey.zip'))
   check('没装 NapCat 时：不给点了只会报「没找到目录」的「启动 QQ」按钮', !/"children":"启动 QQ"/.test(noN))
+  // 目录填错（bad-napcat）：不给「启动 QQ」按钮（以前它也算在 no-napcat 里没按钮，但提示是去装新的——其实人已经装了，是填错了）
+  hooks.values[21] = { ok: true, available: false, loggedIn: false, error: 'bad-napcat', text: 'NapCat 目录不对（D:\\上一级 里没有 node/index.js）。设置里「NapCat（QQ 协议端）目录」留空会自动找。', qrSvg: '', qrUrl: '' }
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
+  const badN = JSON.stringify(Page(), (k, v) => (typeof v === 'function' ? undefined : v))
+  check('目录填错时：不给「启动 QQ」按钮（起来也没用）', !/"children":"启动 QQ"/.test(badN))
+  check('目录填错时：提示要填装好的根目录（里面含 node/index.js），清空让插件自己找', badN.includes('里面有 node/index.js') && badN.includes('清空'))
+  check('目录填错时：不重复推销下载（人已经装了）', !badN.includes('XingYunStar/NapCatQQ'))
+  check('目录填错时：仍显示后端给的原因（目录不对）', badN.includes('NapCat 目录不对'))
+  hooks.values[21] = { ok: true, available: false, loggedIn: false, error: 'no-napcat', text: '本机没找到 NapCat（QQ 协议端）。设置里填「NapCat 目录」或重新安装协议端。', qrSvg: '', qrUrl: '' }
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
   check('没装 NapCat 时：仍显示原因（本机没找到 NapCat）', noN.includes('本机没找到 NapCat'))
   // 装好了但没起（napcat-down）：仍要能点「启动 QQ」
   hooks.values[21] = { ok: true, available: false, loggedIn: false, error: 'napcat-down', text: '连不上 NapCat 管理页（127.0.0.1:6099）。点「启动 QQ」让它跑起来。', qrSvg: '', qrUrl: '' }

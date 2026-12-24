@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findNapCatDir, readWebUiConfig, qrSvg, loginPhaseText, readQqLogin, refreshQqCode, guessNapCatQQ } from '../src/napcat.js'
+import { findNapCatDir, readWebUiConfig, qrSvg, loginPhaseText, readQqLogin, refreshQqCode, guessNapCatQQ, startNapCat } from '../src/napcat.js'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 let pass = 0, fail = 0
@@ -106,6 +106,14 @@ console.log('=== 3. 假 NapCat：auth → 二维码 → 轮询 → 已登录 →
   // 没装 NapCat → 说清楚
   const none = await readQqLogin({ napcatDir: path.join(tmpRoot, 'nope'), autoStart: false, fetchImpl: fakeFetch })
   check('找不到 NapCat → 提示安装协议端（error=no-napcat）', none.ok === false && none.error === 'no-napcat')
+
+  // 目录填错（填了上一级、填了 one-key 引导包、或填了还没解压完的目录）
+  const badDir = path.join(tmpRoot, 'wrong-dir')
+  fs.mkdirSync(badDir, { recursive: true })
+  const badDirRes = await readQqLogin({ napcatDir: badDir, autoStart: false, fetchImpl: fakeFetch })
+  check('目录不对（缺 node/index.js）→ error=bad-napcat，不是 no-napcat', badDirRes.ok === false && badDirRes.error === 'bad-napcat', JSON.stringify(badDirRes).slice(0, 160))
+  check('目录不对 → 文案指出缺 node/index.js', String(badDirRes.text).includes('node/index.js'), badDirRes.text)
+  check('目录不对 → 带上 napcatDir（界面/排查能知道是哪个目录）', badDirRes.napcatDir === badDir)
   fs.rmSync(tmpRoot, { recursive: true, force: true })
 }
 
@@ -174,6 +182,23 @@ console.log('=== 6. 拉起 NapCat 用机器人 QQ，不是主人 QQ（2026-12-24
   fs.rmSync(cd, { recursive: true, force: true }); fs.mkdirSync(cd, { recursive: true })
   check('全都没有 → 空串，不乱填', guessNapCatQQ(nd, { chat: { onebot: { ownerId: '255295226' } } }) === '')
   fs.rmSync(tmp2, { recursive: true, force: true })
+}
+
+console.log('')
+console.log('=== 7. 目录填错时拉 NapCat：先验证再 spawn，别让 ENOENT 带崩宿主 ===')
+{
+  const os = await import('node:os')
+  const tmp3 = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-qq3-'))
+  const wrong = path.join(tmp3, 'wrong')
+  fs.mkdirSync(wrong, { recursive: true })
+  const r = startNapCat(wrong, {}, { force: true })
+  check('目录里没有 node/index.js → startNapCat 返回 ok:false（不 spawn）', r && r.ok === false, JSON.stringify(r).slice(0, 160))
+  check('报错说清缺 node/index.js 并指向正确填法', String(r.error).includes('node/index.js') && String(r.error).includes('NapCat'), r.error)
+  const r2 = startNapCat('', {}, { force: true })
+  check('空目录 → 报没找到 NapCat 目录', r2 && r2.ok === false && String(r2.error).includes('没找到'), JSON.stringify(r2))
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'napcat.js'), 'utf8')
+  check('spawn 的异步 error 事件有监听（不变成未捕获异常）', /child\.on\('error'/.test(src))
+  fs.rmSync(tmp3, { recursive: true, force: true })
 }
 
 console.log('')

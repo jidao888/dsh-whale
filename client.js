@@ -138,6 +138,7 @@ window.__ModuleLoader__.load({
       qqLoginNeedScan: '请用手机 QQ 扫这个二维码',
       qqNeedNapcat: 'QQ 得靠本机的一个协议端（NapCat，免费开源）才能登。NapCat 官方仓库已停更，Releases 也空了；社区归档 XingYunStar/NapCatQQ 留了 v4.18.42 的包（Windows 一键引导包 NapCat.Shell.Windows.OneKey.zip，约 1 MB，装时还要下载 QQ 本体）。装好再回来点「启动 QQ」，或把它的目录填到下面「NapCat（QQ 协议端）目录」；用法看 napcat.napneko.icu。',
       qqNapcatDocs: '打开 NapCat v4.18.42 下载页（社区归档）',
+      qqBadNapcatHint: '要填的是装好的 NapCat 根目录（里面有 node/index.js）；不确定就清空，让插件自己找。',
       chatRead: '读消息',
       chatSend: '发文字',
       chatReply: '回复最后一条',
@@ -523,6 +524,7 @@ window.__ModuleLoader__.load({
       qqLoginNeedScan: 'Scan this code with mobile QQ',
       qqNeedNapcat: 'QQ needs a local protocol endpoint (NapCat, free and open source) to sign in. The official NapCat repo has been discontinued and its Releases are gone; a community archive (XingYunStar/NapCatQQ) keeps v4.18.42 — Windows: NapCat.Shell.Windows.OneKey.zip, ~1 MB (it downloads QQ itself). Then come back and press Start QQ — or put its folder in the NapCat folder field below. Docs: napcat.napneko.icu.',
       qqNapcatDocs: 'Open the NapCat v4.18.42 download page (community archive)',
+      qqBadNapcatHint: 'Point this to the installed NapCat root — the folder that contains node/index.js. Not sure? Clear it and let the plugin find it.',
       chatRead: 'Read messages',
       chatSend: 'Send text',
       chatReply: 'Reply last',
@@ -2169,6 +2171,8 @@ window.__ModuleLoader__.load({
                       ? h('div', { style: { ...C.row, marginTop: 6 } },
                           h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(async () => { try { await call('/qq/start', { method: 'POST', body: '{}' }) } catch {} await new Promise((resolve) => setTimeout(resolve, 4000)); setQqLogin(await call('/qq/login')) }) }, t('qqLoginStart')),
                         )
+                      : L.error === 'bad-napcat'
+                        ? h('div', { style: { ...C.hint, marginTop: 6 } }, t('qqBadNapcatHint'))
                       : L.error === 'no-napcat'
                         ? h('div', { style: { ...C.hint, marginTop: 6 } },
                             h('div', null, t('qqNeedNapcat')),

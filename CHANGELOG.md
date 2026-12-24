@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.61] — 2026-12-25
+
+- 用户把「NapCat（QQ 协议端）目录」填错（填了上一级、填了 one-key 引导包、或目录还在解压）时，QQ 登录卡片原样报「目录不对」却仍弹一个「启动 QQ」按钮；点了 `POST /qq/start` 会去 `spawn` 一个不存在的 `node.exe`，`spawn` 的 ENOENT 是异步 `error` 事件、之前没监听——会把 DSH 宿主带崩。
+  - `src/napcat.js` `startNapCat`：先确认 `<dir>/node/index.js` 在，不在直接返回 `ok:false` + 指路的报错，不再 `spawn`；`spawn` 出来的子进程挂 `error` 监听（失败的异步错误不再抛到宿主）。
+  - `readQqLogin`：目录不存在仍报 `no-napcat`（当没装）；目录在但缺 `node/index.js` 改报 `bad-napcat`（是填错了，不是没装），并带上 `napcatDir`。
+  - 设置页 QQ 卡片：`bad-napcat` 时不给「启动 QQ」、也不再推销下载（人已经装了），只提示「要填装好的根目录（里面有 node/index.js），不确定就清空让插件自己找」。
+- 自测：qq-login 40→51（+11：目录不对的 error/文案/napcatDir、不 spawn、异步 error 监听、空目录）；render 111→115（+4：填错时的提示与按钮）。全套 55 套。
+
 ## [0.37.60] — 2026-12-25
 
 - NapCat 官方已停更：主仓 README 现在只剩「## Ending 到这里告一段落。」，最新提交是 `docs: ending`（2026-11-12）；`has_downloads:false`，releases / tags / releases.atom / releases/latest 全空（最新版 404）。所以 0.37.57 那句「看官方文档装」还是把人领到死路——文档站还挂着旧下载指引。

@@ -123,7 +123,9 @@ export function loginPhaseText(phase) {
 export async function readQqLogin({ napcatDir = '', settings = {}, fetchImpl = fetch, autoStart = true, log = () => {} } = {}) {
   const dir = napcatDir || findNapCatDir({ configured: settings?.chat?.napcatDir || '', home: process.env.DSH_HOME || '', dataDir: path.join(process.env.DSH_HOME || '', 'whale') })
   if (!dir) return { ok: false, loggedIn: false, phase: '', text: '本机没找到 NapCat（QQ 协议端）。设置里填「NapCat 目录」或重新安装协议端。', qrUrl: '', qrSvg: '', error: 'no-napcat' }
-  if (!fs.existsSync(path.join(dir, 'node', 'index.js'))) return { ok: false, loggedIn: false, phase: '', text: `NapCat 目录不对（${dir} 里没有 node/index.js）。设置里「NapCat（QQ 协议端）目录」留空会自动找。`, qrUrl: '', qrSvg: '', error: 'no-napcat' }
+  // 路径根本不存在 → 当没装（可能填的就是个空路径）；目录在、但里面没有 node/index.js → 填错了/包没解压完
+  if (!fs.existsSync(dir)) return { ok: false, loggedIn: false, phase: '', text: `没找到 NapCat 目录（${dir}）。设置里「NapCat（QQ 协议端）目录」留空会自动找。`, qrUrl: '', qrSvg: '', error: 'no-napcat', napcatDir: dir }
+  if (!fs.existsSync(path.join(dir, 'node', 'index.js'))) return { ok: false, loggedIn: false, phase: '', text: `NapCat 目录不对（${dir} 里没有 node/index.js）。设置里「NapCat（QQ 协议端）目录」留空会自动找。`, qrUrl: '', qrSvg: '', error: 'bad-napcat', napcatDir: dir }
   const cfg = readWebUiConfig(dir)
   if (!cfg) return { ok: false, loggedIn: false, phase: '', text: 'NapCat 的 webui.json 读不到（还没跑过？）', qrUrl: '', qrSvg: '', error: 'no-webui-config', napcatDir: dir }
   if (cfg.disableWebUI) return { ok: false, loggedIn: false, phase: '', text: 'NapCat 的管理页被关了（webui.json 里 disableWebUI=true）', qrUrl: '', qrSvg: '', error: 'webui-disabled', napcatDir: dir }
@@ -217,16 +219,23 @@ let _lastStartAt = 0
 const AUTO_START_GAP_MS = 20000
 export function startNapCat(napcatDir, settings = {}, { force = false } = {}) {
   if (!napcatDir) return { ok: false, error: '没找到 NapCat 目录' }
+  // 目录填错（常见：填了上一级或 onekey 引导包）时别去 spawn 一个不存在的 node.exe：
+  // spawn 的 ENOENT 是异步 error 事件，没监听会把 DSH 宿主带崩。先验证再起。
+  const nodeDir = path.join(napcatDir, 'node')
+  if (!fs.existsSync(path.join(nodeDir, 'index.js'))) {
+    return { ok: false, error: `NapCat 目录不对（${napcatDir} 里没有 node/index.js）。把「NapCat（QQ 协议端）目录」填成装好的 NapCat.XXXX.Shell 文件夹，或留空让插件自己找。` }
+  }
   // 轮询/重复点击时别一秒拉起一个：同一台机器 20 秒内只拉一次
   if (!force && Date.now() - _lastStartAt < AUTO_START_GAP_MS) return { ok: false, error: '刚启动过，稍等几秒' }
   _lastStartAt = Date.now()
-  const nodeDir = path.join(napcatDir, 'node')
   const exe = ['node.exe', 'node'].map((x) => path.join(nodeDir, x)).find((p) => fs.existsSync(p)) || process.execPath
   const qq = guessNapCatQQ(napcatDir, settings)
   try {
     const args = [path.join(nodeDir, 'index.js')]
     if (qq) args.push('-q', qq)
     const child = spawn(exe, args, { cwd: nodeDir, detached: true, stdio: 'ignore', windowsHide: true })
+    // 起不来（exe 被杀软拦了、缺 dll…）是异步 error 事件；接住，别让它变成未捕获异常。
+    child.on('error', () => { _lastStartAt = 0 })
     child.unref()
     return { ok: true, pid: child.pid, qq }
   } catch (error) {
