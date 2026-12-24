@@ -277,6 +277,23 @@ try {
   check('QQ 登录卡片带「用手机 QQ 扫码」按钮', chatLoginFlat.includes('用手机 QQ 扫码'))
   check('QQ 登录卡片提示在设置页内直接扫码', chatLoginFlat.includes('手机 QQ 扫这个码'))
   check('聊天页不再有「打开网页版」按钮', !chatLoginFlat.includes('打开网页版'))
+// 本机没装 NapCat（error=no-napcat）时：别给一个点了只会报「没找到 NapCat 目录」的「启动 QQ」按钮，改成告诉他去哪装、装完回来点
+{
+  const saveQq = hooks.values[21]
+  hooks.values[21] = { ok: true, available: false, loggedIn: false, error: 'no-napcat', text: '本机没找到 NapCat（QQ 协议端）。设置里填「NapCat 目录」或重新安装协议端。', qrSvg: '', qrUrl: '' }
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
+  const noN = JSON.stringify(Page(), (k, v) => (typeof v === 'function' ? undefined : v))
+  check('没装 NapCat 时：提示去哪装（github.com/NapNeko/NapCatQQ）', noN.includes('github.com/NapNeko/NapCatQQ'))
+  check('没装 NapCat 时：不给点了只会报「没找到目录」的「启动 QQ」按钮', !/"children":"启动 QQ"/.test(noN))
+  check('没装 NapCat 时：仍显示原因（本机没找到 NapCat）', noN.includes('本机没找到 NapCat'))
+  // 装好了但没起（napcat-down）：仍要能点「启动 QQ」
+  hooks.values[21] = { ok: true, available: false, loggedIn: false, error: 'napcat-down', text: '连不上 NapCat 管理页（127.0.0.1:6099）。点「启动 QQ」让它跑起来。', qrSvg: '', qrUrl: '' }
+  hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
+  const down = JSON.stringify(Page(), (k, v) => (typeof v === 'function' ? undefined : v))
+  check('NapCat 没起时：有「启动 QQ」按钮', /"children":"启动 QQ"/.test(down))
+  check('NapCat 没起时：不显示去安装的提示', !down.includes('github.com/NapNeko/NapCatQQ'))
+  hooks.values[21] = saveQq
+}
 
   // QQ 近况卡片（/state 的 chat.inbound / chat.qq）：连上没有、上一句、答应去办的事到哪一步了
   {
