@@ -4060,6 +4060,10 @@ export function apply(ctx, pluginConfig) {
           stateStore.value.notebook = appendNotebook(stateStore.value.notebook, saidEntry(pending.text))
           try { growByEvent(stateStore.value.growth, 'speak', pending.text) } catch {}
           audit({ text: pending.text.slice(0, 120), ok: true, reason: 'expression' })
+          // 心跳的 qq 节拍记的是「真发出去了一条」，不管这句是回主人的还是阿栖主动说的。
+          // 22:44 主动开口也真发到了（voiceAudit ok、qqHistory 有、failures 清零），可心跳还停在
+          // 昨天 10:58——因为只有「收到主人消息→回话」那条路记 beat。设置页看着像 QQ 一天没动。
+          stateStore.value.heartbeat = beat(stateStore.value.heartbeat, 'qq', Date.now())
           stateStore.schedule()
           return { ok: true, platform, text: pending.text, from: 'expression' }
         }
@@ -4162,6 +4166,7 @@ export function apply(ctx, pluginConfig) {
     stateStore.value.notebook = appendNotebook(stateStore.value.notebook, saidEntry(message))
     try { growByEvent(stateStore.value.growth, 'speak', message) } catch {}
     audit({ text: message.slice(0, 120), ok: true, reason: 'grounded', evidence: check.evidence })
+    stateStore.value.heartbeat = beat(stateStore.value.heartbeat, 'qq', Date.now())
     stateStore.schedule()
     return { ok: true, platform, text: message, evidence: check.evidence }
   }

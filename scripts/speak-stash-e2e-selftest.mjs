@@ -167,6 +167,10 @@ if (applied) {
     check('第二次：结果里 from=expression', r2.json?.result?.ok === true && r2.json?.result?.from === 'expression', JSON.stringify(r2.json?.result || null).slice(0, 220))
     check('第二次：那条标成已说', (s2.contact?.expressions || []).length === 1 && s2.contact.expressions[0].said === true)
     check('第二次：进了 QQ 历史和小本子', (s2.qqHistory?.messages || []).some((m) => m.role === 'assistant' && m.text === LINE) && (s2.notebook || []).some((n) => n.kind === 'said' && n.text === LINE))
+    // 真机 22:44：攒的那句真发出去了，可心跳里「QQ 回话」还停在昨天 10:58——因为只有「收到消息→回话」才记 beat。
+    // 现在不管走哪条路真发出去都要记一笔，不然设置页看着像 QQ 一天没动。
+    const qqBeat2 = Number(s2.heartbeat?.beats?.qq || 0)
+    check('第二次：补送成功后心跳 QQ 回话记上了（不再是昨天的）', qqBeat2 >= now && qqBeat2 <= Date.now(), `qq=${qqBeat2}`)
   } else if (CASE === 'B') {
     // 攒着的那条 1 小时前已经送过：窗口内不该发；但这轮会照常问模型写新的一句（并成功送出）。
     const r = await call('POST', '/dsh-whale/autonomy', { act: true })
@@ -175,6 +179,8 @@ if (applied) {
     check('B：6 小时内不重复送旧的那句（没有再发一条一样的）', !sentQq.some((x) => x.text === OLD_LINE) && sentQq.every((x) => x.text !== OLD_LINE), JSON.stringify(sentQq).slice(0, 240))
     check('B：这一轮照常出了一条新话（模型被叫 1 次）', llmCalls === 1 && sentQq.length === 1 && sentQq[0].text === LINE, `llm=${llmCalls} sent=${JSON.stringify(sentQq).slice(0, 200)}`)
     check('B：旧那条还留着、没丢', (st.contact?.expressions || []).some((e) => e.text === LINE && e.said === true) === true, JSON.stringify(st.contact?.expressions || []).slice(0, 240))
+    const qqBeatB = Number(st.heartbeat?.beats?.qq || 0)
+    check('B：主动开口（刚写好那句）发出后也记心跳 QQ 回话', qqBeatB >= now && qqBeatB <= Date.now(), `qq=${qqBeatB}`)
   } else {
     // C：攒着的那句已经和最近说出来的一样：作废，不重发，直接走新的一句（不，是同一句的话会被 repeatSaid 拦；这里一样也拦）。
     const r = await call('POST', '/dsh-whale/autonomy', { act: true })
