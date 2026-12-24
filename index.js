@@ -1316,14 +1316,30 @@ export function apply(ctx, pluginConfig) {
     return kind === 'whale-autonomy'
   }
 
-  /** 事件是不是鲸鱼自己投给会话的「去办这件事」指令（workPromise 的 source.kind 是 whale-work）。 */
-  const isWorkDirectiveEvent = (event) => {
-    const kind = event?.data?.source?.kind ?? event?.data?.message?.source?.kind
-    return kind === 'whale-work'
-  }
+/** 事件是不是鲸鱼自己投给会话的「去办这件事」指令（workPromise 的 source.kind 是 whale-work）。 */
+const isWorkDirectiveEvent = (event) => {
+  const kind = event?.data?.source?.kind ?? event?.data?.message?.source?.kind
+  return kind === 'whale-work'
+}
 
-  // ---------------------------------------------------------------- 索引消息
-  const indexEvent = (session, event) => {
+/**
+ * DSH 给每条消息都带 source.kind：主人自己敲的是 'user'，而它会以 role=user 塞进
+ * 自动压缩的 checkpoint（'compact-checkpoint'）、运行上下文（'runtime-context'）、
+ * 待办提醒（'todo-reminder'）、目标轮（'goal'）、定时任务（'schedule'）等。
+ * 以前只靠正文开头辨认，换个前缀就漏——真机 22:58 和 02:37 的 checkpoint 就是从这儿进来的。
+ * 以后认来源：不是主人发的一律不算「主人在聊」、不推情绪、不进记忆、不学事实。
+ */
+const HUMAN_SOURCE_KINDS = new Set(['user', 'user-question-reply'])
+const isInjectedSource = (event) => {
+  const src = event?.data?.source ?? event?.data?.message?.source
+  if (!src || typeof src !== 'object') return false
+  const kind = String(src.kind ?? '')
+  if (!kind) return false
+  return !HUMAN_SOURCE_KINDS.has(kind)
+}
+
+// ---------------------------------------------------------------- 索引消息
+const indexEvent = (session, event) => {
     if (!settings().memory.enabled) return
     const role = roleOfEventType(event?.type)
     if (role === null) return
@@ -1340,9 +1356,11 @@ export function apply(ctx, pluginConfig) {
       // 其实是鲸鱼自己投给自己的模板——不能当成「主人说过的话」进记忆/推情绪/学事实/长印记。
       if (isSelfAutonomyEvent(event)) return
       // 鲸鱼自己投给会话的「去办这件事」指令（source.kind = whale-work）同样不是主人说的话；
-      // 它是 workPromise 的状态机要认的那条 user 消息，不能进记忆/推情绪/学事实。
-      if (isWorkDirectiveEvent(event)) return
-      memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
+    // 它是 workPromise 的状态机要认的那条 user 消息，不能进记忆/推情绪/学事实。
+    if (isWorkDirectiveEvent(event)) return
+    // 来源不是主人：DSH 的压缩摘要/上下文/提醒/目标轮等，一律不当主人说话。
+    if (isInjectedSource(event)) return
+    memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
       lastUserBySession.set(sessionId, text)
       lastActiveSessionId = sessionId
       // 用户的话推动情绪
@@ -1508,7 +1526,7 @@ export function apply(ctx, pluginConfig) {
         const text = extractMessageText(event.data)
         if (text.length === 0) continue
         // 回填老会话时同样别把「系统注入 / 自主念头」当主人说的
-        if (role === 'user' && (isSystemInjected(text) || isSelfAutonomyEvent(event))) continue
+        if (role === 'user' && (isSystemInjected(text) || isSelfAutonomyEvent(event) || isInjectedSource(event))) continue
         memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
         indexed += 1
       }
@@ -2037,6 +2055,11 @@ export function apply(ctx, pluginConfig) {
     // 注意：只匹配「句首」的思考腔，不能误杀用户真的陈述（如「大肥鱼插件禁止用本地模型」）。
     /^(让我看看|让我们|我看看|我先|我再|我想想|我想|我猜|Hmm|Wait|Let me)/i,
     /^(等等|啊哈|有意思[，,。]|好问题)/,
+// 真机两次：runtime-context 快照（<system-reminder> 里装着压缩摘要）被当用户话时，
+// 从里面学到了列表碎片「5. 别在无证据时宣布目标完成」和她自己的嘀咕「我在想，会不会是关键词不对…」。
+// 这两种都不是主人陈述的事实：编号列表项、第一人称猜测。
+/^\d+[.、)]\s/,
+/^(我在想|我在琢磨|我在考虑|我在猜)/,
     // 曾经把带「学到/learn:learned」的旧条目又学了一遍 —— 递归回环，挡掉。
     /^(（?(阿栖|鲸鱼)学到）|（?(阿栖|鲸鱼)learn:learned）)/,
     // 系统注入文本（目标/计划原文）不是用户陈述

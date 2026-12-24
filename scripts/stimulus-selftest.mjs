@@ -60,6 +60,33 @@ for (const text of [
 }
 
 console.log('')
+console.log('=== 2.5 按来源认人：DSH 给每条消息都带 source.kind ===')
+{
+  // 真实会话日志里 role=user 的消息来源（12-25 03:12 统计）：runtime-context 4713、time-context 547、user 190、
+  // goal 143、skill-catalog 52、compact-checkpoint 48、model-selection 44……主人自己敲的只有 kind='user'。
+  const hm = src.match(/const HUMAN_SOURCE_KINDS = new Set\(\[[\s\S]*?\]\)/)
+  const fm = src.match(/const isInjectedSource = \(event\) => \{[\s\S]*?\n  \}/)
+  if (!hm || !fm) { console.log('抽取 isInjectedSource 失败', Boolean(hm), Boolean(fm)); process.exit(1) }
+  const isInjectedSource = new Function(hm[0] + '\n' + fm[0] + '\nreturn isInjectedSource;')()
+  const ev = (kind) => ({ type: 'user/message', data: { source: kind === undefined ? undefined : { kind }, content: [{ type: 'text', text: 'x' }] } })
+  for (const kind of ['runtime-context', 'time-context', 'goal', 'compact-checkpoint', 'todo-reminder', 'schedule', 'skill-catalog', 'model-selection', 'whale-autonomy', 'whale-work', 'tool-goals']) {
+    check(`非主人来源 ${kind} → 拦住`, isInjectedSource(ev(kind)) === true)
+  }
+  check('主人敲的（kind=user）→ 放行', isInjectedSource(ev('user')) === false)
+  check('用户回答工具提问（kind=user-question-reply）→ 放行', isInjectedSource(ev('user-question-reply')) === false)
+  check('旧日志没有 source → 不靠来源判，放行（还由 isSystemInjected 兜底）', isInjectedSource(ev(undefined)) === false)
+  check('source 是 null / 顶层没 data → 不炸', isInjectedSource({ type: 'user/message', data: { source: null } }) === false && isInjectedSource(null) === false && isInjectedSource({}) === false)
+  // 结构：indexEvent 在 memory.add 之前、applyStimulus 之前就挡住了
+  const iSrc = src.indexOf('if (isInjectedSource(event)) return')
+  const iAdd = src.indexOf('memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })')
+  const iStim = src.indexOf('applyStimulus(stateStore.value.emotion, text)')
+  check('indexEvent 调用了 isInjectedSource', iSrc > 0)
+  check('isInjectedSource 的拦截在 memory.add 之前', iSrc > 0 && iAdd > 0 && iSrc < iAdd, `src@${iSrc} add@${iAdd}`)
+  check('isInjectedSource 的拦截在 applyStimulus 之前', iSrc > 0 && iStim > 0 && iSrc < iStim, `src@${iSrc} stim@${iStim}`)
+  check('历史回填也按来源挡住', /isSystemInjected\(text\) \|\| isSelfAutonomyEvent\(event\) \|\| isInjectedSource\(event\)/.test(src))
+}
+
+console.log('')
 console.log('=== 3. 结构：调用点确实用了它 ===')
 check('indexEvent 调用了 isSystemInjected', /isSystemInjected\(text\)/.test(src))
 // 拦截点在 applyStimulus 之前

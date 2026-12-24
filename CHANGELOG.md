@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.54] — 2026-12-25
+
+- 上一条只补了正文前缀。翻真机会话日志（`session.v4.jsonl.zstd`，03:12 统计）发现：role=user 的消息里 `runtime-context` 有 4713 条、`time-context` 547、`goal` 143、`skill-catalog` 52、`compact-checkpoint` 48、`model-selection` 44……主人自己敲的 `kind='user'` 只有 190 条。02:37 漏掉的那条就是 `runtime-context` 快照——正文以 `<system-reminder>` 开头、里面装着压缩摘要，`isSystemInjected` 却把它当主人话：对方情绪又被打成焦虑、`lastIncomingAt` 又更新、还学出「5. 别在无证据时宣布目标完成」。
+  - `index.js`：加 `HUMAN_SOURCE_KINDS = {'user','user-question-reply'}` 和 `isInjectedSource(event)`——`data.source.kind` 存在且不是主人来源就跳过，`indexEvent`（在 memory.add 和情绪之前）与历史回填都用它。没 source 的老记录照旧走正文判据。
+  - `LEARN_SKIP` 再加两条：编号列表项（`^\d+[.、)]\s`，真机学到的「5. 别在无证据时宣布目标完成」）和第一人称猜测（`^(我在想|我在琢磨|我在考虑|我在猜)`，22:58 学到的「我在想，会不会是关键词不对…」）。不是主人陈述的事实。旧的这两条会在启动时被 `isLearnedNoise` 清掉。
+- 自测：stimulus 24→43（+19：按来源拦 11 种、放行主人/用户回答、无 source 不误杀、结构 4 项），learn 27→31（+4）；commit-selftest 回填断言跟着改；全套 55 套。真机 03:19 已是 0.37.53，本次改动待重载后生效。
+
 ## [0.37.53] — 2026-12-25
 
 - 真机 22:58：插件把 DSH 自己注入的两类消息当成了主人说的话——自动压缩的 checkpoint（`This is an automatically generated checkpoint …`）和目标轮的进度提醒（`Task progress checkpoint …`）。`isSystemInjected` 没覆盖它们，`indexEvent` 于是照常 `recordIncoming`（「主人正在聊」被更新）、`assessEmotion`（正文里有「不确定」「一定」这类词，对方情绪被打成焦虑）、`learnFrom`（从 checkpoint 里摘出她自己 22:44 说的一句话，学成「（阿栖学到）…」）。
