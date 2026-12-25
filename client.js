@@ -1734,7 +1734,7 @@ window.__ModuleLoader__.load({
                   ? (() => {
                     const r = ag.research
                     const rs = r.results || []
-                    const papers = rs.filter((x) => x.source === 'openalex').length
+                    const papers = rs.filter((x) => x.source === 'openalex' || x.source === 'europepmc').length
                     const what = papers === 0 ? ' 条结果' : papers === rs.length ? ' 篇论文（论文库）' : ` 条结果（其中 ${papers} 篇论文）`
                     const head = `${r.query || '—'}  ·  ${!r.ok ? '没查到：' + (r.error || '') : r.relevant === false ? `搜到 ${rs.length} 条，但都对不上问题（没查到正题）` : rs.length + what}`
                     // 查到的能点开看原文（只认 http/https；旧 state 没 url 的照旧只写标题）

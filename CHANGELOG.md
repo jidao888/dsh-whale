@@ -11,6 +11,15 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.72] — 2026-12-25
+
+- 查文献只有 OpenAlex 一条路：它的免费额度按 IP 共享，真机今天下午 429/503 了半天，博客/百科又都不对题，结果思维停在「OpenAlex 还在 503，先换个路子」却无路可换。
+  - `src/research.js` 新增 Europe PMC（免费、不用 key，摘要通常直接给）备用：`europePmcQuery` 把关键词拼成 `TITLE_ABS:"词" AND …`（实测 orexin sleep deprivation food intake 五词全 AND 回 9 篇，前三条就是 2010 NPY/贪食、2025 食物奖赏、2023 Anandamide 那几篇正题），`parseEuropePmc` 转成同样的论文格式（年份/被引/DOI/摘要，没 DOI 用 PubMed 链接），`searchEuropePmc` 第一趟没结果去掉一半词再试。
+  - `researchDeep`：OpenAlex 挂了或结果不对题 → 换 Europe PMC 再查一遍；用它时 `engine/engineLabel` 如实写 Europe PMC，不冒充 OpenAlex；两个都挂时错误里两个原因都带上。
+  - `renderResearch` 按结果来源写「论文库（OpenAlex）/（Europe PMC）」；设置页「最近自己查的」把 Europe PMC 的结果也算论文。
+- README「自主」段同步：先说 OpenAlex，被限流或不对题自动改查 Europe PMC，结果里写明是哪一家。
+- 自测：research 120→135（+15：TITLE_ABS 查询/空查询/解析 2 篇与字段/HTML 去标签/没 DOI 用 PubMed/垃圾输入/URL/searchEuropePmc 正常与减词重试/500/OpenAlex 429 换 PMC 成功与判对题/文字写 Europe PMC 不冒充 OpenAlex/OpenAlex 不对题换 PMC/两个都挂报两个原因/设置页把 PMC 算论文）。全套 55 套。真机探过：Europe PMC 接口回 200、hitCount 1067／五词 AND 9 篇，全部带摘要。
+
 ## [0.37.71] — 2026-12-25
 
 - 模型偶尔只回半句话，被当成一次「自己琢磨」完整收下：真机 15:37 小本子、思维树、线索步骤都记了两个字「又是」（12-21 14:02 还有一条「上次」）。设置页的「你自己之前琢磨出来的」就挂着这两个字，线索还被记成「没查到」往前走/退一步。

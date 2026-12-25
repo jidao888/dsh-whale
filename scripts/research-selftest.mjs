@@ -7,6 +7,7 @@ import {
   buildQuestionPrompt, cleanQuestion, parseSoResults, resultsRelevant, SEARCH_ENGINES,
   queryCoverage, researchMatches, parseOpenAlex, abstractFromInverted, searchLiterature,
   translateToEnglish, parseMyMemory, researchDeep, literatureKeywords,
+  europePmcQuery, parseEuropePmc, searchEuropePmc, EUROPEPMC_URL,
 } from '../src/research.js'
 
 let pass = 0, fail = 0
@@ -332,6 +333,66 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   check('researchDeep：论文库按关键词搜的，结果里带着 litSearchedAs', deepTwo.ok === true && deepTwo.litSearchedAs === 'orexin sleep deprivation food intake' && deepTwo.engine === 'openalex', JSON.stringify({ engine: deepTwo.engine, e: deepTwo.error }).slice(0, 200))
   const deepTwoText = renderResearch(deepTwo)
   check('给模型看的文字：写明论文库是按哪些关键词搜的', deepTwoText.includes('论文库是按关键词搜的：orexin sleep deprivation food intake'), deepTwoText.slice(0, 260))
+
+  // —— Europe PMC：OpenAlex 免费额度按 IP 共享，限流后整天 429/503，论文这条道不能断 ——
+  const EPMC = {
+    hitCount: 2,
+    resultList: { result: [
+      { title: 'Orexin activation precedes increased NPY expression, hyperphagia, and metabolic changes in response to sleep deprivation', pubYear: '2010', doi: '10.1152/ajpendo.00660.2009', citedByCount: 67, abstractText: 'Orexin neurons and food intake after sleep deprivation in hypothalamic tissue.', source: 'MED', id: '20089905', pmid: '20089905' },
+      { title: 'Sleep deprivation engages the &lt;i&gt;orexin&lt;/i&gt;/hypocretin system to regulate food reward seeking', pubYear: '2025', doi: '', citedByCount: 9, abstractText: '', source: 'MED', id: '999', pmid: '999' },
+    ] },
+  }
+  check('Europe PMC 查询：每个词都要求出现在标题或摘要里（TITLE_ABS AND）', europePmcQuery('orexin sleep deprivation food intake') === 'TITLE_ABS:"orexin" AND TITLE_ABS:"sleep" AND TITLE_ABS:"deprivation" AND TITLE_ABS:"food" AND TITLE_ABS:"intake"', europePmcQuery('orexin sleep deprivation food intake'))
+  check('Europe PMC 查询：空串/没内容词不拼查询', europePmcQuery('') === '' && europePmcQuery('a of') === '')
+  const epParsed = parseEuropePmc(EPMC, 4)
+  check('Europe PMC：解析出 2 篇', epParsed.length === 2, String(epParsed.length))
+  check('Europe PMC：标题/年份/DOI/被引 都进来了', epParsed[0].title.startsWith('Orexin activation precedes') && epParsed[0].year === 2010 && epParsed[0].doi === '10.1152/ajpendo.00660.2009' && epParsed[0].citedBy === 67, JSON.stringify(epParsed[0]).slice(0, 160))
+  check('Europe PMC：DOI 变可点的 https://doi.org/，HTML 标签去掉', epParsed[0].url === 'https://doi.org/10.1152/ajpendo.00660.2009' && epParsed[1].title.includes('<i>orexin</i>'.replace(/<[^>]+>/g, '')) && !epParsed[1].title.includes('&lt;'))
+  check('Europe PMC：没 DOI 用 PubMed 链接，没摘要 hasAbstract=false', epParsed[1].url === 'https://pubmed.ncbi.nlm.nih.gov/999/' && epParsed[1].hasAbstract === false && epParsed[0].hasAbstract === true)
+  check('Europe PMC：垃圾输入返回空数组', parseEuropePmc(null).length === 0 && parseEuropePmc({ resultList: { result: [{}] } }).length === 0)
+  const epUrl = EUROPEPMC_URL('TITLE_ABS:"orexin"')
+  check('Europe PMC URL 指向 ebi.ac.uk 的 REST 接口', epUrl.startsWith('https://www.ebi.ac.uk/europepmc/webservices/rest/search?query='))
+  const ep1 = await searchEuropePmc(EN, { fetchImpl: async () => new Response(JSON.stringify(EPMC), { status: 200 }) })
+  check('searchEuropePmc：拿到 2 篇、engine=europepmc、searchedAs 记关键词', ep1.ok === true && ep1.results.length === 2 && ep1.engine === 'europepmc' && ep1.engineLabel === 'Europe PMC 论文库' && ep1.searchedAs === 'orexin sleep deprivation food intake', JSON.stringify({ ok: ep1.ok, err: ep1.error, engine: ep1.engine }).slice(0, 160))
+  // 第一次 TITLE_ABS 5 词没结果 → 减半再试
+  const epUrls = []
+  const ep2 = await searchEuropePmc(EN, { fetchImpl: async (url) => { epUrls.push(String(url)); return epUrls.length === 1 ? new Response(JSON.stringify({ hitCount: 0, resultList: { result: [] } }), { status: 200 }) : new Response(JSON.stringify(EPMC), { status: 200 }) } })
+  check('searchEuropePmc：第一趟没结果 → 去掉一半词再试', ep2.ok === true && epUrls.length === 2 && decodeURIComponent(epUrls[1]).split('TITLE_ABS').length < decodeURIComponent(epUrls[0]).split('TITLE_ABS').length, String(epUrls.length))
+  check('searchEuropePmc：HTTP 500 → ok=false 带 500', (await searchEuropePmc(EN, { fetchImpl: async () => new Response('bad', { status: 500 }) })).error.includes('500'))
+  // researchDeep：OpenAlex 429 → Europe PMC 救场，对题的留下
+  const oaDownEpUp = async (url) => {
+    const u = String(url)
+    if (u.includes('bing.com') || u.includes('so.com')) return new Response(SLEEP_JUNK2, { status: 200 })
+    if (u.includes('mymemory')) return new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: EN } }), { status: 200 })
+    if (u.includes('openalex.org')) return new Response('rate limited', { status: 429 })
+    if (u.includes('ebi.ac.uk/europepmc')) return new Response(JSON.stringify(EPMC), { status: 200 })
+    return new Response('{}', { status: 200 })
+  }
+  const epDeep = await researchDeep('睡眠剥夺后下丘脑食欲素神经元被激活，会不会导致进食量增加？', { fetchImpl: oaDownEpUp })
+  check('researchDeep：OpenAlex 429 → 换 Europe PMC，ok=true、engine=europepmc', epDeep.ok === true && epDeep.engine === 'europepmc' && epDeep.results.length === 2 && epDeep.results.every((r) => r.source === 'europepmc'), JSON.stringify({ ok: epDeep.ok, engine: epDeep.engine, err: epDeep.error }).slice(0, 200))
+  check('researchDeep：Europe PMC 这篇也记着英文问句，并按它判对题', epDeep.matchQuery === EN && epDeep.literature === true && researchMatches(EN, epDeep.results) === true)
+  const epText = renderResearch(epDeep)
+  check('给模型看的文字：写明是 Europe PMC 论文库（不冒充 OpenAlex）', epText.includes('论文库（Europe PMC）') && !epText.includes('论文库（OpenAlex）'), epText.slice(0, 160))
+  check('给模型看的文字：Europe PMC 也带年份/被引/DOI', epText.includes('2010 年') && epText.includes('被引用 67 次') && epText.includes('DOI 10.1152/ajpendo.00660.2009'))
+  // OpenAlex 回了一堆不对题的 → 也换 Europe PMC
+  const oaOffEpUp = async (url) => {
+    const u = String(url)
+    if (u.includes('openalex.org')) return new Response(JSON.stringify({ results: [{ title: 'A history of the Roman Empire', publication_year: 1999 }] }), { status: 200 })
+    return oaDownEpUp(url)
+  }
+  const epDeep2 = await researchDeep('睡眠剥夺后下丘脑食欲素神经元被激活，会不会导致进食量增加？', { fetchImpl: oaOffEpUp })
+  check('researchDeep：OpenAlex 结果不对题 → 换 Europe PMC 拿到对题的', epDeep2.ok === true && epDeep2.engine === 'europepmc' && epDeep2.results.every((r) => r.source === 'europepmc'), JSON.stringify({ ok: epDeep2.ok, engine: epDeep2.engine, err: epDeep2.error }).slice(0, 200))
+  // 两个论文库都挂 → 错误里两个原因都在
+  const bothDown = async (url) => {
+    const u = String(url)
+    if (u.includes('openalex.org')) return new Response('bad', { status: 429 })
+    if (u.includes('ebi.ac.uk/europepmc')) return new Response('bad', { status: 503 })
+    return deadFetch(url)
+  }
+  const bothDead = await researchDeep('睡眠剥夺后下丘脑食欲素神经元被激活，会不会导致进食量增加？', { fetchImpl: bothDown })
+  check('researchDeep：OpenAlex + Europe PMC 都挂 → ok=false，错误里两个原因都在', bothDead.ok === false && bothDead.results.length === 0 && /OpenAlex HTTP 429/.test(bothDead.error) && /Europe PMC HTTP 503/.test(bothDead.error), bothDead.error)
+  const clientSrc = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+  check('设置页把 Europe PMC 的结果也算「论文」', clientSrc.includes("x.source === 'openalex' || x.source === 'europepmc'"))
 }
 
 console.log('')

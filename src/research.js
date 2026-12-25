@@ -251,6 +251,89 @@ export async function searchLiterature(query, opts = {}) {
   }
 }
 
+/**
+ * Europe PMC（免费、不用 key，摘要通常直接给全文）——OpenAlex 的免费额度按 IP 共享，
+ * 真机 2026-12-25 下午一直 429/503，查文献这条路等于断了。OpenAlex 失败时换它，不是并排凑数。
+ * 查询用 TITLE_ABS 要求关键词都出现在标题或摘要里（实测「orexin sleep deprivation food intake」
+ * 全词 AND 只有 9 篇，前三条就是 2010 NPY/贪食、2025 食物奖赏、2023 Anandamide 那几篇正题）。
+ */
+export function europePmcQuery(keywords) {
+  const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an'.split(' '))
+  const terms = String(keywords ?? '').split(/\s+/).map((w) => w.replace(/[^a-zA-Z0-9-]/g, '')).filter((w) => w.length >= 3 && !STOP.has(w.toLowerCase())).slice(0, 6)
+  if (terms.length === 0) return ''
+  return terms.map((w) => `TITLE_ABS:"${w}"`).join(' AND ')
+}
+
+export const EUROPEPMC_URL = (epmcQuery) => `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(epmcQuery)}&format=json&pageSize=6&resultType=core`
+
+/** Europe PMC 返回体 → [{title, snippet, url, year, citedBy, doi, hasAbstract, source:'europepmc'}]。 */
+export function parseEuropePmc(json, limit = 4) {
+  const out = []
+  for (const w of (json && json.resultList && json.resultList.result) || []) {
+    const title = unescapeHtml(w?.title || '')
+    if (!title) continue
+    const year = Number(w?.pubYear) || 0
+    const doi = w?.doi ? String(w.doi).replace(/^https?:\/\/doi\.org\//i, '') : ''
+    const pmid = w?.pmid ? String(w.pmid) : ''
+    const pmcid = w?.pmcid ? String(w.pmcid) : ''
+    const url = doi ? `https://doi.org/${doi}` : pmid ? `https://pubmed.ncbi.nlm.nih.gov/${pmid}/` : pmcid ? `https://europepmc.org/article/PMC/${pmcid}` : (w?.source && w?.id ? `https://europepmc.org/article/${w.source}/${w.id}` : '')
+    const abs = unescapeHtml(w?.abstractText || '').slice(0, 240)
+    const cited = Number(w?.citedByCount) || 0
+    const meta = [year ? `${year} 年` : '', cited ? `被引用 ${cited} 次` : '', doi ? `DOI ${doi}` : ''].filter(Boolean).join(' · ')
+    const snippet = (abs ? abs + ' ' : '') + (meta ? `（${meta}）` : '')
+    if (out.some((x) => x.title === title)) continue
+    out.push({ title: title.slice(0, 160), snippet: snippet.slice(0, 300), url: String(url).slice(0, 300), year, citedBy: cited, doi, hasAbstract: !!abs, source: 'europepmc' })
+    if (out.length >= limit) break
+  }
+  return out
+}
+
+async function fetchEuropePmc(url, q, limit, opts) {
+  const fetchImpl = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : globalThis.fetch
+  try {
+    const res = await fetchImpl(url, {
+      headers: { 'user-agent': 'dsh-whale/0.37.72 (https://github.com/jidao888/dsh-whale)', accept: 'application/json' },
+      signal: AbortSignal.timeout(Number(opts.timeoutMs) || 15000),
+    })
+    if (!res.ok) return { ok: false, error: `Europe PMC HTTP ${res.status}` }
+    const json = await res.json()
+    const results = parseEuropePmc(json, limit)
+    if (results.length === 0) return { ok: false, error: 'Europe PMC 没搜到论文', results: [] }
+    return { ok: true, results }
+  } catch (error) {
+    return { ok: false, error: String(error?.message ?? error) }
+  }
+}
+
+/**
+ * 去 Europe PMC 查论文。先用关键词的 TITLE_ABS AND 查询；0 篇就去掉一半词再试一次。
+ * 失败不抛，返回 { ok:false, error, results:[], tried:[] }。
+ */
+export async function searchEuropePmc(query, opts = {}) {
+  const q = String(query ?? '').trim()
+  if (!q) return { ok: false, error: '空查询', query: q, results: [], tried: [] }
+  const fetchImpl = 'fetchImpl' in opts ? opts.fetchImpl : globalThis.fetch
+  if (typeof fetchImpl !== 'function') return { ok: false, error: '没有 fetch', query: q, results: [], tried: [] }
+  const limit = Number(opts.limit) || 4
+  const kw = literatureKeywords(q) || q.split(/\s+/).slice(0, 5).join(' ')
+  const rows = kw.split(/\s+/).filter(Boolean)
+  const candidates = []
+  if (rows.length > 0) candidates.push(europePmcQuery(kw))
+  if (rows.length >= 4) candidates.push(europePmcQuery(rows.slice(0, Math.max(3, Math.ceil(rows.length / 2))).join(' ')))
+  const tried = []
+  let last = null
+  for (const as of candidates) {
+    if (!as) continue
+    const got = await fetchEuropePmc(EUROPEPMC_URL(as), q, limit, opts)
+    tried.push({ engine: 'europepmc', ok: got.ok, ...(got.ok ? { count: got.results.length } : { error: got.error }), keyword: kw })
+    if (got.ok) {
+      return { ok: true, query: q, results: got.results, engine: 'europepmc', engineLabel: 'Europe PMC 论文库', searchedAs: kw, keywordSearch: true, tried }
+    }
+    last = got
+  }
+  return { ok: false, error: (last && last.error) || 'Europe PMC 没查到', query: q, results: [], tried }
+}
+
 /** 把中文问句译成英文（MyMemory 免费接口，不用 key），只给论文库用；译不出来就空串，不硬凑。 */
 export const TRANSLATE_URL = (text) => `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=zh-CN|en`
 
@@ -408,6 +491,19 @@ export async function researchDeep(query, opts = {}) {
     tried.push(...(lit.tried || []))
     litOk = !!lit.ok && researchMatches(en, lit.results || [])
     if (lit && lit.ok && !litOk) tried.push({ engine: 'openalex', ok: false, error: '结果不对题' })
+    // OpenAlex 的免费额度按 IP 共享，限流后整天 429/503——换 Europe PMC 再试一次，别让整条路就这么断。
+    if (!litOk) {
+      const ep = await searchEuropePmc(en, { fetchImpl, limit: opts.litLimit || 4, timeoutMs: opts.litTimeoutMs })
+      tried.push(...(ep.tried || []))
+      if (ep.ok && researchMatches(en, ep.results || [])) {
+        lit = ep
+        litOk = true
+      } else {
+        if (ep.ok) tried.push({ engine: 'europepmc', ok: false, error: '结果不对题' })
+        if (!lit || lit.ok) lit = { ok: false, error: lit?.ok ? 'OpenAlex 结果不对题' : (lit?.error || '没查到') }
+        try { lit.error = `${lit.error || '没查到'}；Europe PMC：${ep.ok ? '结果不对题' : (ep.error || '没查到')}` } catch {}
+      }
+    }
   }
   if (!webOk && !litOk) {
     const why = web.error || '没搜到结果'
@@ -415,10 +511,12 @@ export async function researchDeep(query, opts = {}) {
     return { ok: false, query: q, results: [], error: why + litNote, tried }
   }
   const results = []
-  if (litOk) for (const r of lit.results || []) results.push({ ...r, source: 'openalex' })
+  if (litOk) for (const r of lit.results || []) results.push({ ...r, source: r.source || 'openalex' })
   for (const r of web.results || []) if (webOk && !results.some((x) => x.title === r.title)) results.push({ ...r, source: r.source || 'web' })
-  const engine = litOk && webOk ? 'mixed' : litOk ? 'openalex' : web.engine
-  const engineLabel = litOk && webOk ? `${web.engineLabel || web.engine} + OpenAlex 论文库` : litOk ? (lit.engineLabel || 'OpenAlex 论文库') : (web.engineLabel || web.engine)
+  const litEngine = litOk ? (lit.engine || 'openalex') : ''
+  const litLabel = litOk ? (lit.engineLabel || 'OpenAlex 论文库') : ''
+  const engine = litOk && webOk ? 'mixed' : litOk ? litEngine : web.engine
+  const engineLabel = litOk && webOk ? `${web.engineLabel || web.engine} + ${litLabel}` : litOk ? litLabel : (web.engineLabel || web.engine)
   return {
     ok: true, query: q, results, engine, engineLabel, tried,
     ...(litOk ? { matchQuery: en, literature: true, ...(lit.searchedAs && lit.keywordSearch ? { litSearchedAs: lit.searchedAs } : {}) } : {}),
@@ -431,8 +529,11 @@ export function renderResearch(result, max = 4) {
   if (!result || !Array.isArray(result.results) || result.results.length === 0) {
     return `关于「${result?.query ?? ''}」没查到东西（${result?.error || '无结果'}）。`
   }
-  const papers = result.results.filter((r) => r.source === 'openalex').length
-  const shown = [...(papers ? result.results.filter((r) => r.source === 'openalex') : []), ...result.results.filter((r) => r.source !== 'openalex')].slice(0, max)
+  const isPaper = (r) => r.source === 'openalex' || r.source === 'europepmc'
+  const paperSource = result.results.find((r) => isPaper(r))?.source || 'openalex'
+  const paperDb = paperSource === 'europepmc' ? 'Europe PMC' : 'OpenAlex'
+  const papers = result.results.filter(isPaper).length
+  const shown = [...(papers ? result.results.filter(isPaper) : []), ...result.results.filter((r) => !isPaper(r))].slice(0, max)
   const lines = shown.map((r, i) => `${i + 1}. ${r.title}${r.snippet ? ' — ' + r.snippet : ''}`)
   // 搜到的全是沾点边、没答到点上的东西（真机：问食欲素神经元，回来一堆睡眠科普）——明说，别当成查到答案了
   const judgeBy = result.matchQuery || result.query
@@ -445,7 +546,7 @@ export function renderResearch(result, max = 4) {
   const head = papers === 0
     ? `关于「${result.query}」查到的（网上的说法，不一定对）：`
     : papers === result.results.length
-      ? `关于「${result.query}」在论文库（OpenAlex）查到的论文（真实存在的文献，年份和被引次数见括注；摘要只是线索，结论要读原文才算数）：`
+      ? `关于「${result.query}」在论文库（${paperDb}）查到的论文（真实存在的文献，年份和被引次数见括注；摘要只是线索，结论要读原文才算数）：`
       : `关于「${result.query}」查到的（论文 + 网上的说法；网页那部分不一定对）：`
   return `${head}${translated}${kwNote}\n${lines.join('\n')}${note}`
 }
