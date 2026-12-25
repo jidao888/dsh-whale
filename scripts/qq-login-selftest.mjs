@@ -9,7 +9,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { findNapCatDir, readWebUiConfig, qrSvg, loginPhaseText, readQqLogin, refreshQqCode, guessNapCatQQ, startNapCat } from '../src/napcat.js'
+import { findNapCatDir, readWebUiConfig, qrSvg, loginPhaseText, readQqLogin, refreshQqCode, guessNapCatQQ, startNapCat, findNodeRuntime } from '../src/napcat.js'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 let pass = 0, fail = 0
@@ -219,6 +219,42 @@ console.log('=== 7. 目录填错时拉 NapCat：先验证再 spawn，别让 ENOE
   const src = fs.readFileSync(path.join(ROOT, 'src', 'napcat.js'), 'utf8')
   check('spawn 的异步 error 事件有监听（不变成未捕获异常）', /child\.on\('error'/.test(src))
   fs.rmSync(tmp3, { recursive: true, force: true })
+}
+
+console.log('')
+console.log('=== 8. 跑 NapCat 的 Node：别拿 DSH 自己的 Electron 凑数 ===')
+{
+  // 真机宿主里 process.execPath 是 DSH 的 Electron（DeepSeek Harness.exe），不是 node。
+  // 以前 NapCat 目录里没有 node.exe 时拿它去跑 node/index.js，等于又开一个 DSH，起不来 QQ。
+  const src = fs.readFileSync(path.join(ROOT, 'src', 'napcat.js'), 'utf8')
+  check('napcat.js 不再拿 process.execPath 当 Node 用（只允许注释里提它）', !/\|\|\s*process\.execPath/.test(src) && !/execFile\(process\.execPath|spawn\(process\.execPath/.test(src))
+  const os = await import('node:os')
+  const tmp4 = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-qq4-'))
+  const nd = path.join(tmp4, 'NapCat.4.18.42.Shell')
+  const nodeDir = path.join(nd, 'node')
+  fs.mkdirSync(nodeDir, { recursive: true })
+  fs.writeFileSync(path.join(nodeDir, 'index.js'), '// fake\n')
+  // 1) 目录里自带 node.exe → 优先用它
+  fs.writeFileSync(path.join(nodeDir, 'node.exe'), 'fake')
+  check('NapCat 目录自带 node.exe → 用它', findNodeRuntime(nodeDir, {}) === path.join(nodeDir, 'node.exe'), findNodeRuntime(nodeDir, {}))
+  // 2) 目录里没有，PATH 里有 → 用 PATH 里的
+  fs.rmSync(path.join(nodeDir, 'node.exe'))
+  const binDir = path.join(tmp4, 'bin'); fs.mkdirSync(binDir)
+  const exeName = process.platform === 'win32' ? 'node.exe' : 'node'
+  fs.writeFileSync(path.join(binDir, exeName), 'fake')
+  check('目录里没有、PATH 里有 node → 用 PATH 里的', findNodeRuntime(nodeDir, { PATH: binDir }) === path.join(binDir, exeName), findNodeRuntime(nodeDir, { PATH: binDir }))
+  // 3) 两处都没有 → 空串（不凑数）
+  check('两处都没有 → 空串', findNodeRuntime(nodeDir, { PATH: path.join(tmp4, 'empty') }) === '')
+  // 4) 真没 Node 时按钮报清楚，不假装启动了
+  const prevEnv = process.env.PATH
+  process.env.PATH = path.join(tmp4, 'empty')
+  const r = startNapCat(nd, {}, { force: true })
+  process.env.PATH = prevEnv
+  check('只有 NapCat 没有 Node → startNapCat 返回 ok:false 并说清缺 Node.js/node.exe', r && r.ok === false && /Node\.js/.test(String(r.error)) && /node\.exe/.test(String(r.error)), JSON.stringify(r))
+  fs.rmSync(tmp4, { recursive: true, force: true })
+  // 「启动 QQ」按钮不再把 /qq/start 的报错吞掉（没 Node / 20 秒间隔里，得让人看见原因）
+  const client = fs.readFileSync(path.join(ROOT, 'client.js'), 'utf8')
+  check('启动 QQ 按钮不再 try/catch 吞掉 /qq/start 的报错', /onClick: \(\) => run\(async \(\) => \{ await call\('\/qq\/start', \{ method: 'POST', body: '\{\}' \}\)/.test(client) && !/onClick: \(\) => run\(async \(\) => \{ try \{ await call\('\/qq\/start'/.test(client))
 }
 
 console.log('')

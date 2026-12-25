@@ -238,7 +238,32 @@ export function guessNapCatQQ(napcatDir, settings = {}) {
 /** 拉起 NapCat（已有进程就不动）。登的是机器人 QQ（见 guessNapCatQQ），不是主人 QQ。 */
 let _lastStartAt = 0
 const AUTO_START_GAP_MS = 20000
-export function startNapCat(napcatDir, settings = {}, { force = false } = {}) {
+
+/**
+ * 找跑 NapCat 用的 Node：先看 NapCat 目录自带的（OneKey 包里有 node.exe），
+ * 再看 PATH 里的。以前找不到就直接用 process.execPath —— 在宿主里它是 DSH 自己的
+ * Electron 可执行文件，拿它去跑 node/index.js 等于再开一个 DSH，起出来的不是 QQ。
+ * 找不到就老实说，不拿别的程序凑数。
+ */
+export function findNodeRuntime(nodeDir, env = process.env) {
+  for (const name of ['node.exe', 'node']) {
+    const p = nodeDir ? path.join(nodeDir, name) : ''
+    try { if (p && fs.existsSync(p)) return p } catch {}
+  }
+  const raw = String(env?.PATH ?? env?.Path ?? '')
+  for (const part of raw.split(path.delimiter)) {
+    const dir = part.trim().replace(/^"|"$/g, '')
+    if (!dir) continue
+    const names = process.platform === 'win32' ? ['node.exe'] : ['node']
+    for (const name of names) {
+      const p = path.join(dir, name)
+      try { if (fs.existsSync(p)) return p } catch {}
+    }
+  }
+  return ''
+}
+
+export function startNapCat(napcatDir, settings = {}, { force = false, env = process.env } = {}) {
   if (!napcatDir) return { ok: false, error: '没找到 NapCat 目录' }
   // 目录填错（常见：填了上一级或 onekey 引导包）时别去 spawn 一个不存在的 node.exe：
   // spawn 的 ENOENT 是异步 error 事件，没监听会把 DSH 宿主带崩。先验证再起。
@@ -246,10 +271,13 @@ export function startNapCat(napcatDir, settings = {}, { force = false } = {}) {
   if (!fs.existsSync(path.join(nodeDir, 'index.js'))) {
     return { ok: false, error: `NapCat 目录不对（${napcatDir} 里没有 node/index.js）。把「NapCat（QQ 协议端）目录」填成装好的 NapCat.XXXX.Shell 文件夹，或留空让插件自己找。` }
   }
+  const exe = findNodeRuntime(nodeDir, env)
+  if (!exe) {
+    return { ok: false, error: '这台电脑上找不到能跑 NapCat 的 Node.js（NapCat 目录里没有 node.exe，PATH 里也没有）。OneKey 包自带 node.exe，换它、或先装 Node.js 再来点。' }
+  }
   // 轮询/重复点击时别一秒拉起一个：同一台机器 20 秒内只拉一次
   if (!force && Date.now() - _lastStartAt < AUTO_START_GAP_MS) return { ok: false, error: '刚启动过，稍等几秒' }
   _lastStartAt = Date.now()
-  const exe = ['node.exe', 'node'].map((x) => path.join(nodeDir, x)).find((p) => fs.existsSync(p)) || process.execPath
   const qq = guessNapCatQQ(napcatDir, settings)
   try {
     const args = [path.join(nodeDir, 'index.js')]

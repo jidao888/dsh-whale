@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.70] — 2026-12-25
+
+- 「启动 QQ」找不到能跑 NapCat 的 Node 时，会拿 DSH 自己的可执行文件顶上：`startNapCat` 先找 NapCat 目录里的 `node.exe`/`node`，找不到就 `process.execPath`——在宿主里那是 DSH 的 Electron（DeepSeek Harness.exe）。拿它去跑 `node/index.js`，等于再开一个 DSH，起不来 QQ；按钮却报「已处理」。而且卡片上的「启动 QQ」把 `/qq/start` 的报错整个 try/catch 吞了，没 Node、20 秒内刚点过，界面照旧只写「点启动 QQ 让它跑起来」。
+  - `src/napcat.js` 新增 `findNodeRuntime(nodeDir, env)`：先 NapCat 目录自带的 `node.exe`/`node`，再 PATH 里的；都没有返回空串。`startNapCat` 用它，找不到就返回 ok:false，并说清缺 Node.js（OneKey 包自带 node.exe）。不再拿 `process.execPath` 凑数。
+  - `client.js` 启动按钮去掉吞错的 try/catch：启动失败的原因（没 Node、刚启动过稍等几秒）现在会显示出来。
+- README 的「QQ」段补了这一点：启动用 NapCat 自带的 node.exe，其次系统 PATH 里的 Node.js，两处都没有就说清。
+- 自测：qq-login 54→60（+6：NapCat 目录自带 node.exe 优先、PATH 里的、两处都没有返回空串、没 Node 时 startNapCat 如实报缺、按钮不再吞错、不再拿 process.execPath）。全套 55 套。真机探过：E:\DSH\napcat\node\node.exe（80 MB）在，findNodeRuntime 返回它。
+
 ## [0.37.69] — 2026-12-25
 
 - 「为什么安静」一句会拿已经翻篇的失败当现在的事：真机 12:49、12:58 已经正常说话/琢磨成功，设置页还写着「这次没成的是 speak：模型额度用完了……这期间不再反复请求模型」。`explainQuiet` 只取 `events` 里最后一条，不看它后来有没有成功过。

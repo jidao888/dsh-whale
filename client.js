@@ -2169,7 +2169,10 @@ window.__ModuleLoader__.load({
                       : null,
                     (L.error === 'napcat-down' || L.error === 'no-webui-config')
                       ? h('div', { style: { ...C.row, marginTop: 6 } },
-                          h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(async () => { try { await call('/qq/start', { method: 'POST', body: '{}' }) } catch {} await new Promise((resolve) => setTimeout(resolve, 4000)); setQqLogin(await call('/qq/login')) }) }, t('qqLoginStart')),
+                          // 以前 try/catch 把 /qq/start 的报错吞了：这台电脑没有能跑 NapCat 的 Node.js、
+                          // 或者刚点过还在 20 秒间隔里，界面照样没反应，只剩一句「点启动 QQ 让它跑起来」。
+                          // 现在让报错冒出来，人知道该装什么、该等几秒。
+                          h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(async () => { await call('/qq/start', { method: 'POST', body: '{}' }); await new Promise((resolve) => setTimeout(resolve, 4000)); setQqLogin(await call('/qq/login')) }) }, t('qqLoginStart')),
                         )
                       : L.error === 'bad-napcat'
                         ? h('div', { style: { ...C.hint, marginTop: 6 } }, t('qqBadNapcatHint'))
