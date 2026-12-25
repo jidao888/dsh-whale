@@ -62,6 +62,17 @@ console.log('=== 3. 走满步数 / 卡住 三次 / 太久没动 ===')
   check('走满步数归档的，6 小时内同一个问题 parkedRecently 抓得到', parkedRecently(a, '弄明白：走满', T0 + 100 + 5 * H) === true)
   check('走满步数归档的，6 小时后可以再问', parkedRecently(a, '弄明白：走满', T0 + 100 + 7 * H) === false)
 
+  // 0.37.73：真机 17:36 那条食欲素线索第 8 步查到了 NPY/贪食那几篇正题；下一次再跑时
+  // stepAgenda 走到「步数满了」分支，直接把最后这一步丢了、closeWhy 还说「想了很多步还没结果」。
+  const p = createAgenda()
+  const px = openAgenda(p, { title: '走满但有结果' }, T0)
+  for (let i = 0; i < AGENDA_LIMITS.maxSteps; i++) stepAgenda(p, px.id, { kind: 'thought', text: '第' + i }, T0 + i)
+  const pr = stepAgenda(p, px.id, { kind: 'research', text: '这回搜对了：食欲素激活在 NPY 升高和暴食之前' }, T0 + 200)
+  check('走满后再来的 research 也留档（不再丢最后一步）', px.steps.length === AGENDA_LIMITS.maxSteps + 1 && px.steps[px.steps.length - 1].kind === 'research' && px.steps[px.steps.length - 1].text.includes('这回搜对了'), String(px.steps.length))
+  check('有进展的那一步归档：closeWhy 不说「没结果」', pr.finished === 'archived' && px.closeWhy.includes('走了 9 步') && !px.closeWhy.includes('没结果'), px.closeWhy)
+  check('走满后的 thought 也留档', (() => { const q = createAgenda(); const qx = openAgenda(q, { title: '走满的念头' }, T0); for (let i = 0; i < AGENDA_LIMITS.maxSteps; i++) stepAgenda(q, qx.id, { kind: 'thought', text: '第' + i }, T0 + i); stepAgenda(q, qx.id, { kind: 'thought', text: '最后想到的下一步' }, T0 + 300); return qx.steps.length === AGENDA_LIMITS.maxSteps + 1 && qx.steps[qx.steps.length - 1].text === '最后想到的下一步' })())
+  check('没进展的（stuck 那份不经过这里）closeWhy 照旧', (() => { const q = createAgenda(); const qx = openAgenda(q, { title: '走满只是 note' }, T0); for (let i = 0; i < AGENDA_LIMITS.maxSteps; i++) stepAgenda(q, qx.id, { kind: 'note', text: '第' + i }, T0 + i); stepAgenda(q, qx.id, { kind: 'note', text: '补一条' }, T0 + 400); return qx.closeWhy === '想了很多步还没结果，先放一放' })())
+
   const b = createAgenda()
   const y = openAgenda(b, { title: '卡住' }, T0)
   markStuck(b, y.id, '没进展1', T0 + 1); markStuck(b, y.id, '没进展2', T0 + 2)

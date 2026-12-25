@@ -85,7 +85,14 @@ export function stepAgenda(agenda, id, step = {}, now = Date.now()) {
   }
   if (item.steps.length >= AGENDA_LIMITS.maxSteps) {
     // 走满了还没结论：放一放
-    item.status = 'archived'; item.closedAt = now; item.closeWhy = '想了很多步还没结果，先放一放'
+    // 这一步本身要留档：真机 17:36 那条食欲素线索第 8 步查到 NPY/贪食那几篇（正题），
+    // 下一次再跑时走进这里, 直接归档还不记这一步，closeWhy 写「想了很多步还没结果」——
+    // 明明最后一步有结果。progress kind（research/thought）先说人话，别把它写成没结果。
+    const progressed = kind === 'research' || kind === 'thought'
+    if (text) item.steps.push({ at: now, kind, text: text.slice(0, 400) })
+    item.lastStepAt = now
+    item.status = 'archived'; item.closedAt = now
+    item.closeWhy = progressed ? `走了 ${item.steps.length} 步，先放一放` : '想了很多步还没结果，先放一放'
     // 也算「刚放下」：以前走满步数归档不写 stuckAt，parkedRecently 的 6 小时防重复抓不到，
     // 真机 8 条走满 8 步的线索就轮流重开（20:46 → 10:31 → 15:32 → 08:01 …）。
     if (!item.stuckAt) item.stuckAt = now
