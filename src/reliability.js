@@ -104,9 +104,13 @@ export function shouldRetry(ledger, reason, now = Date.now()) {
   const policy = FAIL_POLICY[reason] ?? FAIL_POLICY.unknown
   if (!policy.retryable) return { ok: false, waitSec: 0, because: '不可重试' }
   const l = ledger && typeof ledger === 'object' ? ledger : { events: [] }
-  const last = (l.events ?? []).slice().reverse().find((e) => e.reason === reason)
+  // 只看「上次成功之后」的失败。以前只清 counts 不清连续链，成功一次后再摔一跤，
+  // 照样按成功前那串失败算退避 —— 摔得越久，好起来之后也恢复越慢。
+  const since = Number(l.cleared?.[reason]) || 0
+  const recent = (l.events ?? []).filter((e) => e.reason === reason && e.at > since)
+  const last = recent.slice().reverse().find(Boolean)
   if (!last) return { ok: true, waitSec: 0, because: '第一次' }
-  const count = (l.events ?? []).filter((e) => e.reason === reason && e.at >= last.at - 3600 * 1000).length
+  const count = recent.filter((e) => e.at >= last.at - 3600 * 1000).length
   const wait = Math.min(3600, policy.retryAfterSec * Math.max(1, Math.pow(2, Math.min(3, count - 1))))
   // 服务端明确说了几点恢复（recordFail 把它写进 retryAt）就听它的，别在恢复前又去撞。
   const until = Math.max(last.at + wait * 1000, Number(last.retryAt) || 0)
@@ -115,8 +119,11 @@ export function shouldRetry(ledger, reason, now = Date.now()) {
 }
 
 /** 成功后把某类失败的连续计数清掉（避免一直退避）。 */
-export function clearFail(ledger, reason) {
-  if (ledger?.counts) delete ledger.counts[reason]
+export function clearFail(ledger, reason, now = Date.now()) {
+  if (!ledger || typeof ledger !== 'object') return
+  if (ledger.counts) delete ledger.counts[reason]
+  // events 留着（界面要看「最近失败」）；另记一个时间点，shouldRetry 只数这之后的。
+  ledger.cleared = { ...(ledger.cleared && typeof ledger.cleared === 'object' ? ledger.cleared : {}), [reason]: Number(now) || Date.now() }
 }
 
 /** 给 /state 看的摘要：最近失败 + 现在在退避什么。 */

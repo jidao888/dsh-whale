@@ -103,8 +103,17 @@ console.log('=== 4. 退避：失败不狂刷；成功清零 ===')
   check('不可重试的永远 ok=false', shouldRetry(l, 'quota', T0).ok === false && shouldRetry(l, 'nothing-to-say', T0).ok === false)
   check('不同类失败互不干扰', shouldRetry(l, FAIL.NO_NET, T0).ok === true)
   const before = l.events.length
-  clearFail(l, FAIL.TIMEOUT)
+  clearFail(l, FAIL.TIMEOUT, T0 + 402 * S)
   check('clearFail 清计数', l.counts.timeout === undefined)
+  check('clearFail 不清历史（events 还在，界面要看最近失败）', l.events.length === before)
+  // 真机 12-25 13:05 探到：clearFail 只删 counts，shouldRetry 仍数着成功前的失败链 →
+  // 成功一次后再摔一跤，退避按老账算（3 次失败后等了 1200 秒，而不是 300 秒）。现在清连续链。
+  check('成功后立刻可以再试（不再按成功前的失败链退避）', shouldRetry(l, FAIL.TIMEOUT, T0 + 402 * S).ok === true, JSON.stringify(shouldRetry(l, FAIL.TIMEOUT, T0 + 402 * S)))
+  l = recordFail(l, { where: 'think', reason: FAIL.TIMEOUT }, T0 + 900 * S)
+  const wAfter = shouldRetry(l, FAIL.TIMEOUT, T0 + 901 * S).waitSec
+  check('成功后再失败：退避从头算（约 300 秒，不是 1200）', wAfter > 250 && wAfter <= 300, String(wAfter))
+  check('别的失败原因不受影响', shouldRetry(l, FAIL.NO_NET, T0 + 901 * S).ok === true)
+  check('clearFail 传空/怪参数不炸', (() => { try { clearFail(null, FAIL.TIMEOUT); clearFail({}, 'x'); return true } catch { return false } })())
 }
 
 console.log('')
