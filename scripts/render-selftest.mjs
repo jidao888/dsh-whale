@@ -358,6 +358,22 @@ try {
     hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
     const qErr = JSON.stringify(expand(Page()))
     check('上一句失败时显示「上一句出错」和原因', qErr.includes('上一句出错') && qErr.includes('模型 60 秒没返回'))
+    // 真机 12-25：上一句回复是 12-23 10:58 的，卡片只印「10:58」，看着像今早刚回过——
+    // 不是今天的要带日期（今天仍只写时分）。
+    {
+      const old = new Date(); old.setDate(old.getDate() - 2); old.setHours(10, 58, 0, 0)
+      const md = `${String(old.getMonth() + 1).padStart(2, '0')}-${String(old.getDate()).padStart(2, '0')} 10:58`
+      fakeState.chat.qq.status = { ok: true, last: '两天前那句', at: old.getTime() }
+      hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
+      const qOld = JSON.stringify(expand(Page()))
+      check('上一句是前天的：时间带上月日（不是只有 10:58 像今早）', qOld.includes(md) && !qOld.includes('上一句回了 · 10:58'), md)
+      const now = new Date(); now.setHours(10, 58, 0, 0)
+      fakeState.chat.qq.status = { ok: true, last: '今天那句', at: now.getTime() }
+      hooks.cursor = 0; hooks.values[0] = fakeState; hooks.values[1] = 'chat'
+      const qToday = JSON.stringify(expand(Page()))
+      check('上一句是今天的：仍只写时分', qToday.includes('上一句回了 · 10:58') && !qToday.includes(md), md)
+      fakeState.chat.qq.status = { ok: true, last: '弄好了：三块旧备忘补回了当时的样子', at: Date.now() - 60000, elapsedMs: 4200 }
+    }
 
     // 还没答应过：给一句空状态，不是一片空白
     fakeState.chat.qq = { busy: false, queued: 0, status: null, workTasks: [], browseTasks: [] }

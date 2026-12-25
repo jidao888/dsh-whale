@@ -2198,6 +2198,17 @@ window.__ModuleLoader__.load({
           const taskLabel = (st) => st === 'done' ? t('qqTaskDone') : st === 'failed' ? t('qqTaskFailed') : st === 'running' ? t('qqTaskRunning') : t('qqTaskQueued')
           const taskColor = (st) => st === 'failed' ? THEME.danger : st === 'done' ? THEME.accent : st === 'running' ? THEME.warn : THEME.inkDim
           const hhmm = (ms) => { try { const d = new Date(Number(ms) || 0); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` } catch { return '' } }
+          // 「上一句回了 · 10:58」只给时分：真机那条是两天前 12-23 10:58 的，卡片看着像今早刚回的话。
+          // 今天只写时分；不是今天补上月日；跨年再带年份。
+          const whenText = (ms) => {
+            try {
+              const d = new Date(Number(ms) || 0), now = new Date()
+              const hm = hhmm(ms)
+              if (d.toDateString() === now.toDateString()) return hm
+              const md = `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} ${hm}`
+              return d.getFullYear() === now.getFullYear() ? md : `${d.getFullYear()}-${md}`
+            } catch { return '' }
+          }
           const qqPill = (text, color) => h('span', { style: { fontSize: 11, padding: '2px 8px', borderRadius: 999, border: `1px solid ${color}`, color } }, text)
           const qqOverviewCard = h('div', { style: { marginTop: 14, padding: 14, borderRadius: 12, border: `1px solid ${THEME.line}`, background: THEME.panelAlt } },
             h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
@@ -2211,7 +2222,7 @@ window.__ModuleLoader__.load({
             qqLast
               ? h('div', { style: { ...C.item, marginTop: 6 } },
                   h('div', { style: { fontSize: 11, color: qqLast.ok === false ? THEME.danger : THEME.inkDim, marginBottom: 2 } },
-                    `${qqLast.ok === false ? t('qqLastError') : t('qqLastReply')} · ${hhmm(qqLast.at)}${Number.isFinite(qqLast.elapsedMs) ? ' · ' + Math.round(qqLast.elapsedMs / 1000) + 's' : ''}`),
+                    `${qqLast.ok === false ? t('qqLastError') : t('qqLastReply')} · ${whenText(qqLast.at)}${Number.isFinite(qqLast.elapsedMs) ? ' · ' + Math.round(qqLast.elapsedMs / 1000) + 's' : ''}`),
                   qqLast.ok === false
                     ? h('div', { style: { color: THEME.danger } }, String(qqLast.error || '').slice(0, 200))
                     : h('div', {}, String(qqLast.last || '').slice(0, 200)),
@@ -2224,7 +2235,7 @@ window.__ModuleLoader__.load({
                   qqWork.slice(-6).reverse().map((task, i) => h('div', { key: task.id || i, style: C.item },
                     h('div', { style: { display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 2 } },
                       qqPill(taskLabel(task.status), taskColor(task.status)),
-                      h('span', { style: { fontSize: 11, color: THEME.inkDim } }, hhmm(task.at)),
+                      h('span', { style: { fontSize: 11, color: THEME.inkDim } }, whenText(task.at)),
                     ),
                     h('div', { style: { fontSize: 12 } }, String(task.text || '').replace(/\s+/g, ' ').slice(0, 90)),
                     task.status === 'done' && task.report
