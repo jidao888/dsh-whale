@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.77] — 2026-12-26
+
+- 判对题还是漏：真机 06:36 问「睡眠限制和连续睡眠剥夺对食欲素神经元激活的差异」，Europe PMC 回来一篇发酵饲料喂断奶猪（Orexin 是猪的食欲素），只因 `What is the mechanism behind the differences in ...` 里的 mechanism、behind、orexin 三个词就 3/11=0.27 过了 0.25 的线，`relevant` 记 true。
+  - `src/research.js` 的英文虚词表补上提问框词 mechanism/behind/difference(s)/between（它们不是内容词）；`RESEARCH_MATCH_MIN` 0.25→0.30。猪饲料那篇去掉提问框词后 1/7=0.14，不过线；真机搜对的 orexin 论文 6/10、7/10 仍过线。
+- 她自己在小本子里写「没直接回答我」「都是周边」「没讲到」「边角料」「没一篇正面讲」，旧的 `deadEnd` 一个都不认：06:36 明明说没查到正题，却被当成「有进展」记了一条 research、stuck 从 1 清回 0。`index.js` 的 deadEnd 补上这些说法（不误伤「总算搜对了」这类真进展）。
+- 自测：research 144→148；agenda 74→76（deadEnd 认得出、不误伤）；全套 55 套。
+
 ## [0.37.76] — 2026-12-26
 
 - 只改 `src/` 不碰 `index.js` 时，DSH 的 HMR 认不出这个插件要重载（它按入口文件判变化）：页面显示的版本已经是新的，跑在内存里的 `research.js` 却还是旧的——0.37.75 判对题的新尺子因此一直没生效（05:35 那步回来的还是 3 篇代谢/菌群，`relevant` 仍写 true、还当成有进展记了一步）。

@@ -197,6 +197,11 @@ console.log('=== 6. index.js 接线 ===')
   check('没进展要走 markStuck（不是一律 thought 清零）', /markStuck\(stateStore\.value\.agenda, agenda\.id, why, Date\.now\(\)\)/.test(src) && /Number\(it\.stuck\) >= 3/.test(src) && /parkAgenda\(stateStore\.value\.agenda, agenda\.id/.test(src))
   check('走满 maxSteps 的没进展也立即放一放（真机已走到第 8 步）', /it\.steps\.length >= AGENDA_LIMITS\.maxSteps/.test(src) && /走了 \$\{it\.steps\.length\} 步还没结果，先放一放/.test(src))
   check('查了不对题算没进展（论文库结果按 matchQuery 的英文问句判）', /researchMatches\(research\.matchQuery \|\| research\.query, research\.results\)/.test(src) && /const deadEnd =/.test(src))
+  // 0.37.77：她自己在小本子里说「没直接回答我 / 都是周边 / 没讲到正题」，旧 deadEnd 一个词都不认
+  const de = src.match(/const deadEnd = (\/.*\/)\.test\(text\)/)
+  const deRe = de ? (() => { try { return eval(de[1]) } catch { return null } })() : null
+  check('deadEnd 认得出「没直接回答 / 都是周边 / 没讲到 / 边角料」', !!deRe && deRe.test('搜到的这几篇其实没直接回答我——发酵饲料、发作性睡病、激素影响，都是周边，核心那个差异没讲到。') && deRe.test('查到的都是肠道菌群、代谢那些，没一篇正面讲食欲素神经元的差异。') && deRe.test('光靠这些边角料凑不出来'))
+  check('deadEnd 不误伤正常说进展的话（这回总算搜对了/找到原文了）', !!deRe && !deRe.test('这回总算搜对了——食欲素激活确实在NPY升高和暴食之前。') && !deRe.test('第一篇标题直接写着Orexin activation precedes hyperphagia，顺序都对上了。'))
   check('刚放下的 6 小时内不再挑回来', /parkedRecently\(stateStore\.value\.agenda, `弄明白：\$\{query\}`\)/.test(src) && /刚放下的（6 小时内别再挑回来）/.test(src))
 }
 

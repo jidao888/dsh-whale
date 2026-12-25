@@ -81,7 +81,9 @@ function queryTerms(q) {
     for (let i = 0; i < run.length - 1; i++) out.add(run.slice(i, i + 2))
   }
   // 英文问题（把中文问句译成英文去论文库查）：按实词算覆盖；不收的话 total=0 会被当成「全对题」。
-  const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an'.split(' '))
+  // mechanism/behind/differences/between 是英文问句里的提问框（What is the mechanism behind the differences between A and B），
+  // 不是内容词：真机 Europe PMC 的猪饲料论文只凭 mechanism + behind + orexin 三个词就过了 0.25（发酵饲料喂猪，跟睡眠限制八竿子打不着）。
+  const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an mechanism behind differences difference between'.split(' '))
   for (const w of s.match(/[a-z][a-z0-9-]{2,}/g) ?? []) if (!STOP.has(w)) out.add(w)
   return out
 }
@@ -118,11 +120,11 @@ export function bestResultCoverage(query, results) {
   return best
 }
 
-/** 最低门槛：单条结果要命中 1/4 的实词才算对上题。 */
-export const RESEARCH_MATCH_MIN = 0.25
+/** 最低门槛：单条结果要命中 3/10 的实词才算对上题。 */
+export const RESEARCH_MATCH_MIN = 0.3
 
 /**
- * 查出来的东西跟问题对不对得上：看覆盖率最高的那一条，命中不到 1/4 就算没对上。
+ * 查出来的东西跟问题对不对得上：看覆盖率最高的那一条，命中不到 0.3 就算没对上。
  * 真机那条 19 个实词只中「睡眠」一个（0.053）；正常的问答（「为什么困…想吃东西」）是 0.40。
  */
 export function researchMatches(query, results) {

@@ -396,7 +396,7 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
 
   // 0.37.75：对题得是「某一条」接得上，不是几篇各蹭一个词拼起来接得上
   check('单条最高覆盖率：取每条自己的，不合并', bestResultCoverage('alpha beta gamma delta', [{ title: 'alpha' }, { title: 'beta' }]).hit === 1 && bestResultCoverage('alpha beta gamma delta', [{ title: 'alpha' }, { title: 'beta' }]).total === 4)
-  check('门槛是 1/4', RESEARCH_MATCH_MIN === 0.25)
+  check('门槛是 0.3', RESEARCH_MATCH_MIN === 0.3)
   // 真机 2026-12-25：拿「激活是持续放电还是短暂脉冲」去查，Europe PMC 回来三篇毫不相干的（电鱼放电/脉搏血氧/地塞米松），拼起来 5/13 被判对题
   const FAKE_Q = 'Whether this "activation" is a continuous discharge or a brief pulse is unclear, otherwise it\'s hard to explain why there\'s no response to sleep deprivation.'
   const FAKE_RESULTS = [
@@ -411,9 +411,17 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   check('回归：鲸鱼唱歌那类短问句（1/2）仍算对题', researchMatches('Why do whales sing?', [{ title: 'Humpback whale song complexity', snippet: 'whale song sing' }]) === true)
   // 短中文：只有一半词命中仍过线
   check('回归：中文短问句命中一半仍对题', researchMatches('食欲素 睡眠剥夺', [{ title: '食欲素与睡眠剥夺' }]) === true)
-  // 边界：正好 1/4 过线，低于不过
-  check('边界：1/4 过线', researchMatches('alpha beta gamma delta', [{ title: 'alpha' }]) === true)
-  check('边界：1/5 不过线', researchMatches('alpha beta gamma delta epsilon', [{ title: 'alpha' }]) === false)
+  // 边界：3/10 过线，2/10 不过
+  check('边界：3/10 过线', researchMatches('alpha beta gamma delta epsilon zeta eta theta iota kappa', [{ title: 'alpha beta gamma' }]) === true)
+  check('边界：2/10 不过线', researchMatches('planet river cloud forest mountain candle window silver copper glass', [{ title: 'planet river' }]) === false)
+  // 0.37.77：真机 06:36 的欧洲 PMC 猪饲料论文——What is the mechanism behind the differences between A and B?
+  // mechanism/behind 是提问框，被算成实词后它单靠 mechanism+behind+orexin 三个词就过了 0.25。
+  const ASK_Q = 'What is the mechanism behind the differences in orexin neuron activation between sleep restriction and continuous sleep deprivation?'
+  const PIG = { title: 'Supplementation with Fermented Feedstuff Enhances Orexin Expression and Secretion Associated with Increased Feed Intake and Weight Gain in Weaned Pigs', snippet: 'fermented feedstuff orexin expression pigs.' }
+  check('回归：猪饲料论文（只中 orexin 一个实词）不算对题', bestResultCoverage(ASK_Q, [PIG]).hit === 1 && researchMatches(ASK_Q, [PIG]) === false, JSON.stringify(bestResultCoverage(ASK_Q, [PIG])))
+  check('提问框不是实词（mechanism/behind/differences/between 不进实词表）', queryCoverage('What is the mechanism behind the differences in orexin?', [{ title: 'orexin' }]).total === 1 && queryCoverage('What is the mechanism behind the differences in orexin?', [{ title: 'orexin' }]).ratio === 1)
+  check('同一问句真讲食欲素神经元的论文仍然对题', researchMatches(ASK_Q, [{ title: 'Orexin neuron activation during sleep restriction and continuous sleep deprivation', snippet: 'orexin neuron activation sleep deprivation' }]) === true)
+  check('提问框词不算实词：整句只剩 mechanism/orexin 两个内容词', queryCoverage('What is the mechanism behind the differences between sleep and orexin?', [{ title: 'x' }]).total === 2)
 }
 
 console.log('')
