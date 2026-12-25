@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.78] — 2026-12-26
+
+- 线索开着时，每一次好奇都拿 `agenda.title` 原样去搜：真机那条「睡眠限制和连续睡眠剥夺对食欲素神经元激活的差异」07:36 前连搜三次同一句，回来同一批周边论文；可她每一步都在小本子里写了自己想怎么查下一步（「下一步得去找急性 vs 慢性的对照实验」「下一步得直接找 orexin/hypocretin 加上 sleep restriction 的关键词」）。
+  - `src/research.js` 新增 `nextStepHint(text)`：只看「下一步/下回/下次/接下来」那一段，按分句找检索动词（找/搜/查/翻/盯住…），摘出目标（引号里的检索词优先；去掉「别再搜这些了」「直接翻原文」「就盯着那篇…找」这类只指代的）。摘不出就返回空，不硬凑。
+  - `index.js` 开线索检索时，把上一条 research/thought 步里的 hint 接在标题后面（≤100 字）；没有 hint 就还是原样用标题。
+- 实测（真机同一条线索）：只搜标题 → OpenAlex/Europe PMC 都不对题、回来的全是代谢/菌群；标题 + 「急性 vs 慢性的对照实验」→ 检索到食欲素神经元急性睡眠剥夺后突触可塑性那篇（Orexin Neurons Following Acute Sleep Deprivation）。
+- 自测：research 148→161（+13）；全套 55 套。
+
 ## [0.37.77] — 2026-12-26
 
 - 判对题还是漏：真机 06:36 问「睡眠限制和连续睡眠剥夺对食欲素神经元激活的差异」，Europe PMC 回来一篇发酵饲料喂断奶猪（Orexin 是猪的食欲素），只因 `What is the mechanism behind the differences in ...` 里的 mechanism、behind、orexin 三个词就 3/11=0.27 过了 0.25 的线，`relevant` 记 true。

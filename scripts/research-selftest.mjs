@@ -7,7 +7,7 @@ import {
   buildQuestionPrompt, cleanQuestion, parseSoResults, resultsRelevant, SEARCH_ENGINES,
   queryCoverage, researchMatches, parseOpenAlex, abstractFromInverted, searchLiterature,
   translateToEnglish, parseMyMemory, researchDeep, literatureKeywords,
-  europePmcQuery, parseEuropePmc, searchEuropePmc, EUROPEPMC_URL, bestResultCoverage, RESEARCH_MATCH_MIN,
+  europePmcQuery, parseEuropePmc, searchEuropePmc, EUROPEPMC_URL, bestResultCoverage, RESEARCH_MATCH_MIN, nextStepHint,
 } from '../src/research.js'
 
 let pass = 0, fail = 0
@@ -436,6 +436,27 @@ console.log('=== 6. index.js 接线 ===')
   check('state.research 带 relevant（搜到网页 ≠ 对题；论文按英文问句判）', /relevant: !!res\.ok && researchMatches\(matchQuery, res\.results \?\? \[\]\)/.test(src) && /const matchQuery = res\.matchQuery \|\| query/.test(src))
   check('state.research 记下用了哪个引擎/试过哪些', /engine: res\.engine/.test(src) && /tried: res\.tried/.test(src))
   check('/state 暴露 research', /research: stateStore\.value\.research \?\? null/.test(src))
+}
+
+console.log('')
+console.log('=== 7. 线索下一步：别每次拿标题原样重搜 ===')
+{
+  // 真机 07:26 那条开着的线索：最后一步（06:36）她自己写的下一步
+  const REAL_0636 = '搜到的这几篇其实没直接回答我——发酵饲料、发作性睡病、激素影响，都是周边，核心那个“限制 vs 连续剥夺”的差异没讲到。我自己猜：限制是每天睡一点，食欲素神经元还来得及恢复；连续剥夺是累积压着不放，可能是激活过头或者反而被耗竭，方向不一样。下一步得去找急性 vs 慢性的对照实验，光靠这些边角料凑不出来。'
+  check('真机 06:36 那句：下一步得去找急性 vs 慢性的对照实验', nextStepHint(REAL_0636) === '急性 vs 慢性的对照实验', nextStepHint(REAL_0636))
+  const REAL_0536 = '翻了一圈，查到的都是睡眠剥夺影响代谢、肠道菌群、昼夜节律那些，没一篇正面讲食欲素神经元在"限制"和"连续剥夺"两种模式下激活到底差在哪。下一步得直接找 orexin/hypocretin 加上 sleep restriction 的关键词，别再从代谢绕了。'
+  check('真机 05:36 那句：orexin/hypocretin 加上 sleep restriction 的关键词', (() => { const h = nextStepHint(REAL_0536); return h.startsWith('orexin/hypocretin') && !h.includes('别再从代谢') })(), nextStepHint(REAL_0536))
+  check('引号里的检索词：「睡眠剥夺 进食 小鼠」', nextStepHint('下次换个说法搜「睡眠剥夺 进食 小鼠」，别再从「睡眠」这个词开始，太泛了。') === '睡眠剥夺 进食 小鼠')
+  check('「下回别在网页里绕了，直接翻动物实验测下丘脑食欲素的论文」', nextStepHint('下回别在网页里绕了，直接翻动物实验测下丘脑食欲素的论文，或者睡眠剥夺和进食量的对照研究——困') === '动物实验测下丘脑食欲素的论文', nextStepHint('下回别在网页里绕了，直接翻动物实验测下丘脑食欲素的论文，或者睡眠剥夺和进食量的对照研究——困'))
+  check('「别再搜这些了，直接去翻动物实验里测下丘脑食欲素的论文」', nextStepHint('下一步别再搜这些了，直接去翻动物实验里测下丘脑食欲素的论文，或者睡眠剥夺加进食量的对照研究。') === '动物实验里测下丘脑食欲素的论文', nextStepHint('下一步别再搜这些了，直接去翻动物实验里测下丘脑食欲素的论文，或者睡眠剥夺加进食量的对照研究。'))
+  check('「盯住 orexin 和进食量那条线」不把后半句算进检索词', nextStepHint('下一步得盯住orexin和进食量那条线，把湘雅那篇原文翻出来看它到底说的哪个激素。') === 'orexin和进食量那条线', nextStepHint('下一步得盯住orexin和进食量那条线，把湘雅那篇原文翻出来看它到底说的哪个激素。'))
+  check('「下一步想弄明白的是：…」不是检索词 → 空（宁可不拼）', nextStepHint('下一步想弄明白的是：这个"激活"到底是持续放电还是短暂脉冲，不然说不清为什么限制睡眠就没反应。') === '')
+  check('「下一步就盯着那篇2010的全文找」只指代 → 空', nextStepHint('下一步就盯着那篇2010的全文找。') === '')
+  check('「下回直接翻原文」只指代 → 空', nextStepHint('下回直接翻原文，那两篇睡眠剥夺加进食量对照、测下丘脑食欲素的动物实验，我记着呢。') === '')
+  check('没有下一步的话 → 空', nextStepHint('这回总算搜对了——食欲素激活确实在NPY升高和暴食之前。') === '' && nextStepHint('') === '' && nextStepHint(null) === '')
+  check('真机那一句拼在标题后：标题 + 急性 vs 慢性的对照实验', ('睡眠限制和连续睡眠剥夺对食欲素神经元激活的差异 是什么原理' + ' ' + nextStepHint(REAL_0636)).length <= 100)
+  check('index 接线：线索上一步的下一步接在标题后', src.includes("const hint = prev ? nextStepHint(String(prev.text)) : ''") && src.includes('if (hint) query = `${query} ${hint}`.slice(0, 100)') && /nextStepHint/.test(src))
+  check('index 接线：只从 research/thought 步里摘（不把 stuck 里的原因当检索词）', /s\.kind === 'research' \|\| s\.kind === 'thought'/.test(src))
 }
 
 console.log('')

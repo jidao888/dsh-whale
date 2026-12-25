@@ -76,7 +76,7 @@ const {
 } = await loadSrc('agency.js')
 const {
   researchQuery, searchWeb, researchDeep, renderResearch, buildResearchPrompt, parseBingResults, buildQuestionPrompt, cleanQuestion,
-  researchMatches, queryCoverage,
+  researchMatches, queryCoverage, nextStepHint,
 } = await loadSrc('research.js')
 const {
   createAgenda, openAgendas, openAgenda, stepAgenda, markStuck, archiveStale, renderAgenda, agendaView,
@@ -3998,6 +3998,13 @@ const indexEvent = (session, event) => {
       // 有问题才能查：有线索就问线索，没线索就让它从真发生过的事里挑一个具体想问的
       let query = agenda ? agenda.title : researchQuery(intent.text)
       if (query.startsWith('弄明白：')) query = query.slice(4)
+      // 线索开着时别每次拿标题原样重搜（真机连搜三次同一句、回来同一批周边论文）。
+      // 她上一步在小本子里已经写了下一步想查什么（「下一步得去找急性 vs 慢性的对照实验」），把那句接上。
+      if (agenda) {
+        const prev = [...(agenda.steps ?? [])].reverse().find((s) => (s.kind === 'research' || s.kind === 'thought') && String(s.text ?? '').trim())
+        const hint = prev ? nextStepHint(String(prev.text)) : ''
+        if (hint) query = `${query} ${hint}`.slice(0, 100)
+      }
       if (!query) {
         const notes = (stateStore.value.notebook ?? []).filter((n) => n.kind === 'thought').slice(-2).map((n) => ({ ...n, text: scrubThink(n.text) }))
         // 刚放下的那条别马上又挑回来：放一放就是放一放，换个方向。

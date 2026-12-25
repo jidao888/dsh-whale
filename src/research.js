@@ -18,6 +18,46 @@ export function researchQuery(intentText, extra = '') {
   return q.slice(0, 80)
 }
 
+/**
+ * 她上一步自己写下的「下一步想查什么」。
+ *
+ * 线索开着的时候，每一次好奇都拿 agenda.title 原样去搜——真机那条「睡眠限制和连续剥夺…的差异」
+ * 连搜三次同一句，每次都回来同一批周边论文；而她每次都在小本子里写了更具体的下一步
+ * （「下一步得去找急性 vs 慢性的对照实验」）。把这一句摘出来接在标题后面，下一次就真按她说的去找。
+ * 只摘「下一步/下回/下次/接下来」那一句里的检索目标；摘不出干净的词就返回空串（别乱拼）。
+ */
+export function nextStepHint(text) {
+  const s = String(text ?? '')
+  const segs = s.match(/(?:下一步|下回|下次|接下来)[^。！？\n]*/g) ?? []
+  for (const seg of segs) {
+    for (const clause of seg.split(/[，,；;、]/)) {
+      // 「别在网页里绕了，直接翻...」：前半句是别做什么，后半句才是要做什么
+      if (/^(?:别|不要|不用|再也别|真别|先别|别再)/.test(clause.trim()) && /直接|专门|就/.test(clause)) {
+        const tail = clause.split(/(?:直接|专门)/).slice(1).join('')
+        if (tail) clause = tail
+      }
+      // 「下次换个说法搜「睡眠剥夺 进食 小鼠」」——引号里的就是她要搜的词
+      const quoted = clause.match(/[「“"]([^」”"]{2,40})[」”"]/)
+      if (quoted && /搜|查|翻|找|问法|说法|词/.test(clause)) {
+        const q = quoted[1].replace(/\s+/g, ' ').trim()
+        if (q.length >= 2 && !/^(原文|全文|这篇|那篇|论文|文献)$/.test(q)) return q
+      }
+      const m = clause.match(/(?:去找|去搜|去查|去翻|直接找|直接搜|直接查|直接翻|专门找|专门搜|专门查|专门翻|盯住|盯着|找|搜|查|翻)\s*(.+)$/)
+      if (!m) continue
+      let h = m[1].trim()
+      // 「就盯着那篇2010的全文找」——把「那篇…找」这种指代去掉，只留「2010 全文」也不够具体；整句跳过
+      if (/^那篇|^这篇|^它|^它们|^原文|^全文|^整句/.test(h)) continue
+      h = h.replace(/[找翻看查]$/, '')
+      // 「别再搜这些了」里的「这些」不是检索目标
+      if (/^(这些|那些|这样|那样|这个|那个|它|它们|此|原文|全文|整句|那篇|这篇)/.test(h)) continue
+      if (/边角料|绕了|别再从|白费/.test(h)) continue
+      if (h.length < 3) continue
+      return h.slice(0, 36)
+    }
+  }
+  return ''
+}
+
 /** 把 HTML 实体解掉（只解常见几个，够搜索摘要用）。 */
 function unescapeHtml(s) {
   return String(s ?? '')
