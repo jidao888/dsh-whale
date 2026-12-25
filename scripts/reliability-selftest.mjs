@@ -39,6 +39,18 @@ console.log('=== 2. 错误归类 ===')
   const reset = quotaResetAt(limitText, T0)
   check('从服务端原话读出恢复时间：2026-12-23 16:00 UTC + 缓冲', new Date(reset).toISOString().slice(0, 16) === '2026-12-23T16:00' || new Date(reset).toISOString().slice(0, 16) === '2026-12-23T16:01', new Date(reset).toISOString())
   check('读不出恢复时间 → 0（不瞎猜）', quotaResetAt('quota exceeded', T0) === 0 && quotaResetAt(limitText, Date.parse('2026-12-24T00:00:00Z')) === 0)
+  // 真机 12-25：askModel 已经把 429 原话改写成中文（「…北京时间 2026-12-26 00:00 恢复…」）再抛出，
+  // 原来的 UTC 原话没了；quotaResetAt 只认 UTC → 返回 0 → 退避退回 30 分钟，界面一边说「期间不再请求模型」一边每半小时撞墙。
+  {
+    const cn = '模型额度用完（今天的免费额度）：北京时间 2026-12-26 00:00 恢复，期间不再请求模型。'
+    const at = quotaResetAt(cn, T0)
+    check('中文改写后的额度话也读得出恢复点（2026-12-26 00:00 北京 = 12-25 16:00 UTC，+缓冲）', new Date(at).toISOString().slice(0, 16) === '2026-12-25T16:00' || new Date(at).toISOString().slice(0, 16) === '2026-12-25T16:01', new Date(at).toISOString())
+    check('和 UTC 原话算出来是同一个恢复点', Math.abs(quotaResetAt('It resets at 2026-12-25 16:00 UTC', T0) - at) < 1000, `${quotaResetAt('It resets at 2026-12-25 16:00 UTC', T0)} vs ${at}`)
+    check('中文恢复时间已过 → 0', quotaResetAt(cn, Date.parse('2026-12-25T16:01:00Z')) === 0)
+    let q2 = recordFail({ events: [], counts: {} }, { where: 'think', reason: 'model-quota', detail: cn, retryAt: at }, T0)
+    check('记中文额度失败后，半小时后仍不让试（不再每 30 分钟撞一次）', shouldRetry(q2, 'model-quota', T0 + 1800 * S).ok === false)
+    check('记中文额度失败后，到恢复点才放行', shouldRetry(q2, 'model-quota', at + 1000).ok === true)
+  }
   {
     // 额度失败记进账本后，冷却要一直到服务端说的恢复时间，不能 30 分钟后就再撞
     let q = recordFail({ events: [], counts: {} }, { where: 'think', reason: 'model-quota', detail: limitText, retryAt: reset }, T0)

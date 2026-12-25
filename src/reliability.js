@@ -61,11 +61,23 @@ export function classifyError(error) {
  * 例：It resets at 2026-12-23 16:00 UTC (2026-12-24 00:00 Beijing time).
  */
 export function quotaResetAt(text, now = Date.now()) {
-  const m = String(text ?? '').match(/resets? at (\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}) UTC/i)
-  if (!m) return 0
-  const at = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]))
-  if (!Number.isFinite(at) || at <= now) return 0
-  return at + 30 * 1000 // 留半分钟，别卡在整点上又撞一次
+  const s = String(text ?? '')
+  const m = s.match(/resets? at (\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}) UTC/i)
+  if (m) {
+    const at = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]))
+    if (!Number.isFinite(at) || at <= now) return 0
+    return at + 30 * 1000 // 留半分钟，别卡在整点上又撞一次
+  }
+  // askModel 会把 429 原话改写成「…北京时间 2026-12-26 00:00 恢复…」再抛出；那串中文里已经
+  // 标着恢复点，但 UTC 原话没了。只认 UTC 的话这里就返回 0，退避退回 30 分钟一撞——
+  // 界面一边写「期间不再请求模型」，一边每半小时去敲一次墙。两种写法都得认。
+  const c = s.match(/北京时间\s*(\d{4})-(\d{2})-(\d{2})\s+(\d{2}):(\d{2})\s*恢复/)
+  if (c) {
+    const at = Date.UTC(Number(c[1]), Number(c[2]) - 1, Number(c[3]), Number(c[4]) - 8, Number(c[5]))
+    if (!Number.isFinite(at) || at <= now) return 0
+    return at + 30 * 1000
+  }
+  return 0
 }
 
 /**
