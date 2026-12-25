@@ -66,7 +66,7 @@ const {
 const { detectBrowsePromise, classifyPastClaim, claimBackedBy, scrubFalseClaims, promisePlatform } = await loadSrc('commit.js')
 const { detectWorkPromise, buildWorkPrompt, createWorkTask, reduceWorkEvent, renderWorkReport } = await loadSrc('workPromise.js')
 const {
-  INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, buildMindSystem, buildMindPrompt,
+  INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, isStubMusingChunk, pruneStubGrowth, buildMindSystem, buildMindPrompt,
   buildVoiceSystem, buildVoicePrompt, cleanVoice, intentsLastHour, isStubThought,
 } = await loadSrc('inner.js')
 const {
@@ -460,6 +460,15 @@ export function apply(ctx, pluginConfig) {
       stateStore.schedule()
       log(`whale: 清掉半句残念 ${cleaned} 条（「又是」「上次」这种没写完的）`)
     }
+    // 同一个 bug 还留了两处尾巴：长期记忆里两条 `（阿栖自己琢磨）又是/上次`，成长里那次「琢磨」的经历数。
+    try {
+      const stubMusing = memory.prune(isStubMusingChunk)
+      if (stubMusing > 0) log(`whale: 清掉长期记忆里的半句残念 ${stubMusing} 条`)
+    } catch {}
+    try {
+      const stubGrowth = pruneStubGrowth(stateStore.value.growth)
+      if (stubGrowth > 0) { stateStore.schedule(); log(`whale: 清掉成长里的半句经历 ${stubGrowth} 条（经历数还回去）`) }
+    } catch {}
   } catch {}
 
   const pickModel = () => {

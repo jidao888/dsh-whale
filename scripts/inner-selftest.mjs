@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs'
 import {
-  INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, isStubThought,
+  INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, isStubThought, isStubMusingChunk, pruneStubGrowth,
   buildMindSystem, buildMindPrompt, buildVoiceSystem, buildVoicePrompt, cleanVoice, intentsLastHour,
 } from '../src/inner.js'
 
@@ -45,6 +45,16 @@ console.log('=== 2b. 半句残念不算一次自己琢磨（真机「又是」�
   check('一句真话不算残句', !isStubThought('还是老毛病——笼统搜没用，得死盯 orexin 这几个词，直接去翻英文原文。'))
   check('短但读完的话也放过（12 字）', !isStubThought('这回摸到门道了，明天再翻原文'))
   check('index 用 isStubThought 挡在写小本子之前', /if \(isStubThought\(text\)\) \{ noteFail\('think', FAIL\.EMPTY, `想完了只吐出半句/.test(src) && /return \{ ok: false, skipped: 'stub-thought' \}/.test(src))
+  // 0.37.74：0.37.71 只清了三处，长期记忆（两条）和成长经历数（一条）还留着残念
+  check('长期记忆里的 `（阿栖自己琢磨）又是` 认得出来', isStubMusingChunk({ s: 'whale:musings', x: '（阿栖自己琢磨）又是' }) && isStubMusingChunk({ s: 'whale:musings', x: '（阿栖自己琢磨）上次' }))
+  check('长期记忆里的正常琢磨不误伤', !isStubMusingChunk({ s: 'whale:musings', x: '（阿栖自己琢磨）这回总算搜对了——食欲素激活确实在 NPY 升高和暴食之前。' }) && !isStubMusingChunk({ s: 'qq-1', x: '（阿栖自己琢磨）又是' }) && !isStubMusingChunk(null))
+  const g0 = { experienceCount: 147, events: [{ kind: 'mind', detail: '又是' }, { kind: 'mind', detail: '这回总算搜对了——食欲素激活确实在 NPY 升高和暴食之前。' }, { kind: 'speak', detail: '好' }, { kind: 'mind', detail: '上次' }] }
+  const cut = pruneStubGrowth(g0)
+  check('成长里两条半句经历被清掉', cut === 2 && g0.events.length === 2, `${cut}/${g0.events.length}`)
+  check('经历数还回去（147→145）', g0.experienceCount === 145, String(g0.experienceCount))
+  check('正常琢磨和「说」的事件不碰（「好」是 speak 的 detail）', g0.events.some((e) => e.kind === 'mind' && e.detail.includes('食欲素')) && g0.events.some((e) => e.kind === 'speak'))
+  check('空/没有 events 不炸', pruneStubGrowth(null) === 0 && pruneStubGrowth({ experienceCount: 3 }) === 0)
+  check('index 启动时清长期记忆残念与成长残念', /memory\.prune\(isStubMusingChunk\)/.test(src) && /pruneStubGrowth\(stateStore\.value\.growth\)/.test(src) && /from '\.\/src\/inner\.js'/.test(src) || /loadSrc\('inner\.js'\)/.test(src))
   // 残句必须在写进 notebook / mindTree / growth / stepAgenda 之前 return
   const stubAt = src.indexOf("skipped: 'stub-thought'")
   check('残句在 appendNotebook 之前 return（不进小本子）', stubAt > 0 && stubAt < src.indexOf('appendNotebook(stateStore.value.notebook, thoughtEntry(intent, text))'))

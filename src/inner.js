@@ -68,6 +68,26 @@ export function isStubThought(text, minChars = 6) {
   return bare.length < minChars
 }
 
+/** 长期记忆里混进的半句残念（旧 bug：`（阿栖自己琢磨）又是` 也进了 whale:musings）。 */
+export function isStubMusingChunk(chunk) {
+  const prefix = '（阿栖自己琢磨）'
+  const x = String(chunk?.x ?? '')
+  return chunk?.s === 'whale:musings' && x.startsWith(prefix) && isStubThought(x.slice(prefix.length))
+}
+
+/**
+ * 成长事件里那次「自己琢磨了一件想不通的事」其实只写了两个字，清掉并把经历数还回去。
+ * 只动 kind=mind 且 detail 是残句的；别的事件不碰。返回删了几条。
+ */
+export function pruneStubGrowth(growth) {
+  if (!growth || !Array.isArray(growth.events)) return 0
+  const before = growth.events.length
+  growth.events = growth.events.filter((e) => !(e && e.kind === 'mind' && String(e.detail ?? '').trim() && isStubThought(e.detail)))
+  const cut = before - growth.events.length
+  if (cut > 0) growth.experienceCount = Math.max(0, (Number(growth.experienceCount) || 0) - cut)
+  return cut
+}
+
 /**
  * 「自己去查」的系统提示词。
  * @param {{persona?:string,growth?:string,mood?:string,life?:string,human?:string}} parts

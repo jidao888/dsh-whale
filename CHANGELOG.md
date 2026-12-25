@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.74] — 2026-12-25
+
+- 0.37.71 清半句残念只清了小本子、思维树、线索，漏了两处：长期记忆里还躺着两条 `（阿栖自己琢磨）又是` / `（阿栖自己琢磨）上次`（whale:musings），成长事件里还有一次「自己琢磨了一件想不通的事」的 detail 是「又是」、经历数照算了一次。
+  - `src/inner.js` 新增 `isStubMusingChunk(chunk)` 与 `pruneStubGrowth(growth)`：前者认 whale:musings 里「（阿栖自己琢磨）+ 残句」，后者删 kind=mind 且 detail 是残句的成长事件，并把 experienceCount 相应还回去（别的事件不碰）。
+  - `index.js` 启动清理时顺带调用：`memory.prune(isStubMusingChunk)`、`pruneStubGrowth(stateStore.value.growth)`，各记一条日志。
+- 自测：inner 59→66（+7：两条残念认得出、正常琢磨/别处同文本不误伤、成长删两条、经历数 147→145、正常 mind 与 speak 不碰、空对象不炸、index 接线）。全套 55 套。
+
 ## [0.37.73] — 2026-12-25
 
 - 线索走满 8 步后再来一步（不管有没有进展），`stepAgenda` 都直接归档：最后这一步不进 steps、也不上屏；closeWhy 一律写「想了很多步还没结果，先放一放」——真机 17:36 那条食欲素线索最后一步明明查到了 NPY/贪食那几篇正题，下一步再跑只会显示「想了很多步还没结果」。
