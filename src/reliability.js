@@ -167,6 +167,10 @@ export function explainQuiet(ledger, now = Date.now()) {
   const l = ledger && typeof ledger === 'object' ? ledger : { events: [] }
   const last = (l.events ?? []).slice(-1)[0]
   if (!last) return ''
+  // 那一次失败后来已经成功了（clearFail 记的 cleared 在它之后）就别再说「这次没成」：
+  // 真机 12:58 已经正常说话，卡片里还挂着 11:48 那句「模型额度用完了」当现在的事。
+  const since = Number(l.cleared?.[last.reason]) || 0
+  if (since && last.at <= since) return ''
   const policy = FAIL_POLICY[last.reason] ?? FAIL_POLICY.unknown
   return `这次没成的是「${last.where || '某一步'}」：${policy.label}。${policy.next}`
 }

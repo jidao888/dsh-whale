@@ -136,6 +136,18 @@ console.log('=== 6. 说清「为什么安静」 ===')
   const q = explainQuiet(l, T0)
   check('说得出是哪一步/为什么/怎么办', q.includes('think') && q.includes('读不到当前模型') && q.includes('模型'))
   check('没失败就不说', explainQuiet({ events: [] }, T0) === '')
+  // 真机 13:25：12:58 已经正常说话，卡片里还拿 11:48 那句「模型额度用完了」当现在的事。
+  {
+    let l2 = recordFail({ events: [], counts: {} }, { where: 'speak', reason: 'model-quota', detail: '模型额度用完了' }, T0)
+    check('失败着的时候照旧说', explainQuiet(l2, T0 + 1000).includes('模型额度用完了'))
+    clearFail(l2, 'model-quota', T0 + 5000)
+    check('那一次后来成功了 → 不再说「这次没成」', explainQuiet(l2, T0 + 6000) === '', explainQuiet(l2, T0 + 6000))
+    l2 = recordFail(l2, { where: 'think', reason: 'timeout', detail: '模型 60 秒没返回' }, T0 + 7000)
+    check('成功后又真失败了：照实说新的那次', explainQuiet(l2, T0 + 8000).includes('模型超时'), explainQuiet(l2, T0 + 8000))
+    const other = recordFail({ events: [], counts: {} }, { where: 'speak', reason: 'model-busy', detail: '太忙' }, T0)
+    other.cleared = { 'model-quota': T0 + 9999 }
+    check('只清过别的原因、这类没成功过 → 照样说', explainQuiet(other, T0 + 1000).includes('模型太忙'))
+  }
 }
 
 console.log('')
