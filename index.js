@@ -67,7 +67,7 @@ const { detectBrowsePromise, classifyPastClaim, claimBackedBy, scrubFalseClaims,
 const { detectWorkPromise, buildWorkPrompt, createWorkTask, reduceWorkEvent, renderWorkReport } = await loadSrc('workPromise.js')
 const {
   INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, buildMindSystem, buildMindPrompt,
-  buildVoiceSystem, buildVoicePrompt, cleanVoice, intentsLastHour,
+  buildVoiceSystem, buildVoicePrompt, cleanVoice, intentsLastHour, isStubThought,
 } = await loadSrc('inner.js')
 const {
   appendNotebook, thoughtEntry, saidEntry, growByEvent, growthEvents, careTick, feedFromOwner,
@@ -427,6 +427,38 @@ export function apply(ctx, pluginConfig) {
     if (d && Array.isArray(d.fragments) && d.fragments.some((f) => String(f).includes('阿栖auto:intent'))) {
       stateStore.value.dreamLast = null
       stateStore.schedule()
+    }
+  } catch {}
+
+  // 清残留：以前模型偶尔只返回半句（12-21「上次」、12-25 15:37「又是」），被原样记进小本子、
+  // 思维树、线索步骤——设置页的「上次琢磨」就挂着两个字。不是她想的，是没写全，删掉。
+  try {
+    let cleaned = 0
+    const nb = stateStore.value.notebook
+    if (Array.isArray(nb)) {
+      const keep = nb.filter((n) => !(n && n.kind === 'thought' && String(n.text ?? '').trim() && isStubThought(n.text)))
+      cleaned += nb.length - keep.length
+      if (keep.length !== nb.length) stateStore.value.notebook = keep
+    }
+    const nodes = stateStore.value.mindTree?.nodes
+    if (Array.isArray(nodes)) {
+      const keep = nodes.filter((n) => {
+        if (!n || n.source !== 'self' || n.kind !== 'thought') return true
+        const body = String(n.text ?? '').replace(/^\[自己琢磨·[^\]]+\]\s*/, '').trim()
+        return !(body && isStubThought(body))
+      })
+      cleaned += nodes.length - keep.length
+      if (keep.length !== nodes.length) stateStore.value.mindTree.nodes = keep
+    }
+    for (const it of stateStore.value.agenda?.items ?? []) {
+      if (!it || !Array.isArray(it.steps)) continue
+      const keep = it.steps.filter((s) => !(s && String(s.text ?? '').trim() && isStubThought(s.text)))
+      cleaned += it.steps.length - keep.length
+      if (keep.length !== it.steps.length) it.steps = keep
+    }
+    if (cleaned > 0) {
+      stateStore.schedule()
+      log(`whale: 清掉半句残念 ${cleaned} 条（「又是」「上次」这种没写完的）`)
     }
   } catch {}
 
@@ -4000,6 +4032,8 @@ const indexEvent = (session, event) => {
     }
     const text = trimReply(raw, 300)
     if (!text || isTemplateLine(text)) { noteFail('think', FAIL.EMPTY, '想完了但模型吐空'); return { ok: false, skipped: 'empty-thought' } }
+    // 半句残念（「又是」「上次」）不算想完：不进小本子、不进思维树、不推进线索，按空回复记账退避。
+    if (isStubThought(text)) { noteFail('think', FAIL.EMPTY, `想完了只吐出半句：「${text.slice(0, 20)}」`); return { ok: false, skipped: 'stub-thought' } }
     // 她自己琢磨的记录也进思维树，并接上最近一条自己琢磨的（同一枝长下去，而不是一串孤立的点）
     {
       const prior = [...stateStore.value.mindTree.nodes].reverse().find((n) => n.source === 'self' && n.kind === 'thought')

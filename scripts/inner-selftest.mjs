@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs'
 import {
-  INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine,
+  INTENT_TEMPLATES, MIND_DRIVES, SPEAK_DRIVES, driveAction, isTemplateLine, isStubThought,
   buildMindSystem, buildMindPrompt, buildVoiceSystem, buildVoicePrompt, cleanVoice, intentsLastHour,
 } from '../src/inner.js'
 
@@ -34,6 +34,22 @@ console.log('=== 2. 「自己去查」的提示词 ===')
   check('题目含念头', buildMindPrompt({ text: '有个问题一直没弄明白，想去查一查', label: '好奇' }, ['以前的事']).includes('想去查一查'))
   check('带上了翻到的记忆', buildMindPrompt({ text: 'x' }, ['上次聊到哪了']).includes('上次聊到哪了'))
   check('没记忆也能问', buildMindPrompt({ text: 'x' }, []).includes('想明白了吗'))
+}
+
+console.log('')
+console.log('=== 2b. 半句残念不算一次自己琢磨（真机「又是」「上次」） ===')
+{
+  check('两个字的「又是」是残句', isStubThought('又是'))
+  check('「上次」是残句', isStubThought('上次'))
+  check('带标点也挡得住：「嗯。」', isStubThought('嗯。'))
+  check('一句真话不算残句', !isStubThought('还是老毛病——笼统搜没用，得死盯 orexin 这几个词，直接去翻英文原文。'))
+  check('短但读完的话也放过（12 字）', !isStubThought('这回摸到门道了，明天再翻原文'))
+  check('index 用 isStubThought 挡在写小本子之前', /if \(isStubThought\(text\)\) \{ noteFail\('think', FAIL\.EMPTY, `想完了只吐出半句/.test(src) && /return \{ ok: false, skipped: 'stub-thought' \}/.test(src))
+  // 残句必须在写进 notebook / mindTree / growth / stepAgenda 之前 return
+  const stubAt = src.indexOf("skipped: 'stub-thought'")
+  check('残句在 appendNotebook 之前 return（不进小本子）', stubAt > 0 && stubAt < src.indexOf('appendNotebook(stateStore.value.notebook, thoughtEntry(intent, text))'))
+  check('残句在 addMindNode 之前 return（不进思维树）', stubAt > 0 && stubAt < src.indexOf('addMindNode(`[自己琢磨·${intent.drive}] ${text}`'))
+  check('启动时清残留的半句（notebook/mindTree/agenda）', src.includes('清掉半句残念') && /n\.kind === 'thought' && String\(n\.text \?\? ''\)\.trim\(\) && isStubThought\(n\.text\)/.test(src) && /n\.source === 'self' && n\.kind === 'thought'/.test(src) && /it\.steps\.filter\(\(s\) => !\(s && String\(s\.text \?\? ''\)\.trim\(\) && isStubThought\(s\.text\)\)\)/.test(src))
 }
 
 console.log('')

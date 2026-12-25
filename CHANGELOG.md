@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.71] — 2026-12-25
+
+- 模型偶尔只回半句话，被当成一次「自己琢磨」完整收下：真机 15:37 小本子、思维树、线索步骤都记了两个字「又是」（12-21 14:02 还有一条「上次」）。设置页的「你自己之前琢磨出来的」就挂着这两个字，线索还被记成「没查到」往前走/退一步。
+  - `src/inner.js` 新增 `isStubThought(text, minChars=6)`：去掉空白和标点后不足 6 个字算残句。
+  - `thinkAboutIntent` 在 `trimReply` 之后、写小本子/思维树/线索/成长之前拦：残句按空回复记账（`FAIL.EMPTY`，退避 300 秒），返回 `skipped: 'stub-thought'`，不写任何记录。
+  - 启动时清掉旧残留的半句：小本子的 thought、思维树里 source=self 的 thought、所有线索 steps 里的短条目；空文本不碰。
+- 自测：inner 49→59（+10：两字残句、「上次」、「嗯。」、正常句子不算残句、短但读完的话放过、挡在写小本子之前、在写小本子/思维树之前 return、启动清理）。全套 55 套。
+
 ## [0.37.70] — 2026-12-25
 
 - 「启动 QQ」找不到能跑 NapCat 的 Node 时，会拿 DSH 自己的可执行文件顶上：`startNapCat` 先找 NapCat 目录里的 `node.exe`/`node`，找不到就 `process.execPath`——在宿主里那是 DSH 的 Electron（DeepSeek Harness.exe）。拿它去跑 `node/index.js`，等于再开一个 DSH，起不来 QQ；按钮却报「已处理」。而且卡片上的「启动 QQ」把 `/qq/start` 的报错整个 try/catch 吞了，没 Node、20 秒内刚点过，界面照旧只写「点启动 QQ 让它跑起来」。

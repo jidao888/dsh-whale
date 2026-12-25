@@ -58,6 +58,17 @@ export function isTemplateLine(text) {
 }
 
 /**
+ * 是不是半句 / 残句（不能当成一次「自己琢磨」收下）。
+ * 真机 2026-12-25 15:37：模型只回了两个字的「又是」，被原样写进小本子、思维树、成长事件，
+ * 还当成线索「没查到」的一步推进。12-21 也有一条「上次」。
+ * 一次真琢磨至少是一句能读懂的话：去掉标点空白后不足 6 个字，就算没写完。
+ */
+export function isStubThought(text, minChars = 6) {
+  const bare = String(text ?? '').replace(/[\s，,。！!？?、；;：「」“”"'‘’…—\-~～·.()（）\[\]]/gu, '')
+  return bare.length < minChars
+}
+
+/**
  * 「自己去查」的系统提示词。
  * @param {{persona?:string,growth?:string,mood?:string,life?:string,human?:string}} parts
  */
