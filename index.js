@@ -323,6 +323,14 @@ export function apply(ctx, pluginConfig) {
     memory: { chunks: [], nextId: 1 },
   }, { log })
 
+  // 运行态：记下这一次真正加载进内存的版本、加载时刻。src/ 改了而 index.js 没动时，
+  // DSH 的 HMR 认不出要重载（它看的是入口文件），页面会一直跑旧代码；有这两项，
+  // 看 state 就知道「跑的是不是刚 push 的那版」，不用去猜。顺手清掉上次留下的未完成态。
+  try {
+    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now() }
+    stateStore.schedule()
+  } catch {}
+
   stateStore.value.settings = withDefaults(DEFAULT_SETTINGS, stateStore.value.settings)
   if (pluginConfig && typeof pluginConfig === 'object') {
     stateStore.value.settings = withDefaults(stateStore.value.settings, pluginConfig)
