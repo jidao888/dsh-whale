@@ -102,13 +102,33 @@ export function queryCoverage(query, results) {
 }
 
 /**
- * 查出来的东西跟问题对不对得上：实词命中不到五分之一就算没对上。
- * 真机那条 19 个实词只中「睡眠」一个（0.053）；正常的问答（「为什么困…想吃东西」）是 0.36。
+ * 单条结果里最高的一份覆盖率。
+ * 以前 researchMatches 把 4~8 条结果拼成一大段算覆盖率：每篇各蹭一个词，拼起来就过线了。
+ * 真机 0.37.74 拿「激活到底是持续放电还是短暂脉冲」这步去查，回来的是电鱼放电、肺炎脉搏血氧、
+ * 地塞米松三篇互不相干的东西（电鱼那篇中了 activation/discharge/pulse 三个词），合并后 5/13=0.38 被判对题。
+ * 对题得是「某一条结果本身」跟问题接得上，不是几张纸拼起来接得上。
+ */
+export function bestResultCoverage(query, results) {
+  const list = Array.isArray(results) ? results : []
+  let best = { ratio: 0, hit: 0, total: queryTerms(query).size }
+  for (const r of list) {
+    const c = queryCoverage(query, [r])
+    if (c.ratio > best.ratio) best = c
+  }
+  return best
+}
+
+/** 最低门槛：单条结果要命中 1/4 的实词才算对上题。 */
+export const RESEARCH_MATCH_MIN = 0.25
+
+/**
+ * 查出来的东西跟问题对不对得上：看覆盖率最高的那一条，命中不到 1/4 就算没对上。
+ * 真机那条 19 个实词只中「睡眠」一个（0.053）；正常的问答（「为什么困…想吃东西」）是 0.40。
  */
 export function researchMatches(query, results) {
   if (!Array.isArray(results) || results.length === 0) return false
-  const c = queryCoverage(query, results)
-  return c.total === 0 ? true : c.ratio >= 0.2
+  const c = bestResultCoverage(query, results)
+  return c.total === 0 ? true : c.ratio >= RESEARCH_MATCH_MIN
 }
 
 /**
