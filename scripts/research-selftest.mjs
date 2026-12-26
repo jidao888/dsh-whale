@@ -477,5 +477,21 @@ console.log('=== 7. 线索下一步：别每次拿标题原样重搜 ===')
 }
 
 console.log('')
+console.log('=== 8. 论文判对题只看标题（摘要里的方法学套话不算数）===')
+{
+  // 真机 12:37 搜「食欲素神经元激活是睡眠限制还是连续剥夺引起、两种设计动物和时长差在哪」：
+  // OpenAlex 第 4 条「闭环睡眠剥夺机器人平台」摘要里凑中 sleep/continuous/deprivation/animals/used/experimental 6/14=0.43，
+  // 判对题；她看完说「没查到，这几篇一条都不沾边」。标题里只有 sleep、deprivation 两个词。
+  const ROBOT_Q = 'Is the activation of orexin neurons caused by sleep restriction or by continuous deprivation? What are the differences in the animals and durations used in the two experimental designs?'
+  const ROBOT_TITLE = 'A vision-based automated robotic platform for closed-loop sleep deprivation in mice'
+  const ROBOT_SNIPPET = 'Experimental sleep deprivation (SD) is widely used to investigate the health consequences of disrupted sleep. Continuous sleep deprivation ... animals ... used ... experimental ...'
+  check('回归：睡眠剥夺机器人平台（摘要凑 6 个词、标题没 orexin）不算对题', researchMatches(ROBOT_Q, [{ source: 'openalex', title: ROBOT_TITLE, snippet: ROBOT_SNIPPET }]) === false && bestResultCoverage(ROBOT_Q, [{ source: 'openalex', title: ROBOT_TITLE, snippet: ROBOT_SNIPPET }]).hit === 2)
+  check('同一段文字当网页结果仍按标题+摘要算（只对论文收紧）', bestResultCoverage(ROBOT_Q, [{ title: ROBOT_TITLE, snippet: ROBOT_SNIPPET }]).hit === 6)
+  check('标题只讲 orexin 受体的药物论文（orexin+sleep 2/14）不过线', researchMatches(ROBOT_Q, [{ source: 'openalex', title: 'Orexin receptor antagonists for sleep disturbance in attention-deficit/hyperactivity disorder', snippet: 'orexin activation neurons caused sleep restriction continuous deprivation animals durations experimental designs' }]) === false)
+  check('Europe PMC 同规则：摘要凑词、标题没 orexin 不算对题', researchMatches(ROBOT_Q, [{ source: 'europepmc', title: 'Gut microbiota and sleep deprivation in mice', snippet: 'orexin activation neurons caused sleep restriction continuous deprivation animals durations experimental designs' }]) === false)
+  check('标题真讲 orexin 神经元 + 急性睡眠剥夺的 2023 论文仍对题', researchMatches('Differences in orexin neuron activation between sleep restriction and continuous sleep deprivation. What is the mechanism? A comparative study of acute vs. chronic conditions.', [{ source: 'openalex', title: 'Astrocytic Plasticity and Inhibitory Transmission in Orexin Neurons Following Acute Sleep Deprivation', snippet: 'sleep deprivation' }]) === true)
+}
+
+console.log('')
 if (fail > 0) { console.log(`失败 ${fail} 项：`); for (const f of failures) console.log('  - ' + f); process.exit(1) }
 console.log(`通过 ${pass}，失败 0`)

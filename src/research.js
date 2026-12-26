@@ -162,7 +162,11 @@ export function bestResultCoverage(query, results) {
   const list = Array.isArray(results) ? results : []
   let best = { ratio: 0, hit: 0, total: queryTerms(query).size }
   for (const r of list) {
-    const c = queryCoverage(query, [r])
+    // 论文只看标题。摘要是一整段方法学套话（animals / experimental / used / continuous / sleep / deprivation），
+    // 一篇「自动睡眠剥夺机器人平台」论文的摘要能靠这些词凑到 6/14=0.43，标题里却连 orexin 都没有；
+    // 她 12:37 看完自己说「一条都不沾边」。网页结果标题往往比摘要短，仍按标题+摘要算。
+    const paper = r && (r.source === 'openalex' || r.source === 'europepmc')
+    const c = queryCoverage(query, paper ? [{ title: r.title }] : [r])
     if (c.ratio > best.ratio) best = c
   }
   return best
