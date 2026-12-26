@@ -141,6 +141,13 @@ function queryTerms(q) {
   // 不是内容词：真机 Europe PMC 的猪饲料论文只凭 mechanism + behind + orexin 三个词就过了 0.25（发酵饲料喂猪，跟睡眠限制八竿子打不着）。
   const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an mechanism behind differences difference between'.split(' '))
   for (const w of s.match(/[a-z][a-z0-9-]{2,}/g) ?? []) if (!STOP.has(w)) out.add(w)
+  // 两字母的缩写（AI / IQ / MS）被上面「至少 3 个字母」的门槛整个丢掉，terms 就空了；
+  // queryCoverage 对空词表返回 total=0、ratio=1，researchMatches 于是把随便一篇论文都判成对题。
+  // 只收原样大写的缩写（AI、IQ），不收 do / go / my 这种两字母小词，免得更糟。
+  for (const w of String(q ?? '').match(/\b[A-Z]{2,4}\b/g) ?? []) {
+    const t = w.toLowerCase()
+    if (!STOP.has(t)) out.add(t)
+  }
   return out
 }
 
@@ -152,7 +159,8 @@ function queryTerms(q) {
 export function queryCoverage(query, results) {
   const terms = queryTerms(query)
   const list = Array.isArray(results) ? results : []
-  if (terms.size === 0) return { ratio: list.length > 0 ? 1 : 0, hit: 0, total: 0 }
+  // 一个实词都拆不出来时不是「全覆盖」（ratio:1）——那会让任何结果都过线。给 0。
+  if (terms.size === 0) return { ratio: 0, hit: 0, total: 0 }
   const hay = plainText(list.map((r) => `${r.title ?? ''} ${r.snippet ?? ''}`).join(' '))
   let hit = 0
   for (const t of terms) if (hay.includes(t)) hit++
@@ -190,7 +198,8 @@ export const RESEARCH_MATCH_MIN = 0.3
 export function researchMatches(query, results) {
   if (!Array.isArray(results) || results.length === 0) return false
   const c = bestResultCoverage(query, results)
-  return c.total === 0 ? true : c.ratio >= RESEARCH_MATCH_MIN
+  // 一个实词都没拆出来（空串、全是「为什么」这种虚词、两字母缩写被丢光）时不是「全对题」——是没法判，按不对题算。
+  return c.total > 0 && c.ratio >= RESEARCH_MATCH_MIN
 }
 
 /**
@@ -199,7 +208,8 @@ export function researchMatches(query, results) {
  */
 export function resultsRelevant(query, results) {
   const terms = queryTerms(query)
-  if (terms.size === 0) return Array.isArray(results) && results.length > 0
+  // 拆不出实词就没法说「沾边」，跟 researchMatches 一样按不对题算（旧值返回 true 会被当成对题）。
+  if (terms.size === 0) return false
   for (const r of results ?? []) {
     const hay = plainText(`${r.title ?? ''} ${r.snippet ?? ''}`)
     for (const t of terms) if (hay.includes(t)) return true

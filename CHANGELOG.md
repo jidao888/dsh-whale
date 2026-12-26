@@ -11,6 +11,12 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.87] — 2026-12-27
+
+- 一个实词都拆不出来的查询（空串、只有「为什么」、两字母缩写被丢光）以前被当成「全对题」：`queryCoverage` 对空词表返回 total=0、ratio=1，`researchMatches` 见 total=0 直接判 true，于是随便一篇论文都算沾题。现在空词表一律 ratio 0、`researchMatches` 判 false，`resultsRelevant` 也返回 false。
+- 两字母的大写缩写（AI、IQ）以前整个被「至少 3 个字母」的门槛丢掉：问「AI 是什么？」「What is IQ?」时空词表又触发上面的「默认对题」。现在大写缩写会进实词表（小写的 do / go / my 不收）。
+- 自测：research 193→198（+5）；全套 55 套。
+
 ## [0.37.86] — 2026-12-27
 
 - 英文问句里的常见动词（happens / affect / improve / reduce）也被当成了检索词，同样会把关键词查询搜空。`literatureKeywords` 把它们归入泛词；如果整句只剩这类泛词（比如「What causes déjà vu?」），就不再拿它们去做 AND 查询，返回空，交给整句那趟去查。
