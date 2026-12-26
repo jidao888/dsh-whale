@@ -12,8 +12,12 @@ state.json
 state.json.tmp-*
 state.json.corrupt-*
 memory.json
+memory.json.tmp-*
 mindtree.json
+mindtree.json.tmp-*
 backfill.json
+# JsonStore 落盘时的临时文件：.tmp-<pid> 结尾，不是 .json 结尾，/*.json 挡不住
+*.json.tmp-*
 
 # 包根目录下其它一切 JSON 运行时数据；清单文件必须保留
 /*.json
