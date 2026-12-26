@@ -202,6 +202,8 @@ console.log('=== 6. index.js 接线 ===')
   const deRe = de ? (() => { try { return eval(de[1]) } catch { return null } })() : null
   check('deadEnd 认得出「没直接回答 / 都是周边 / 没讲到 / 边角料」', !!deRe && deRe.test('搜到的这几篇其实没直接回答我——发酵饲料、发作性睡病、激素影响，都是周边，核心那个差异没讲到。') && deRe.test('查到的都是肠道菌群、代谢那些，没一篇正面讲食欲素神经元的差异。') && deRe.test('光靠这些边角料凑不出来'))
   check('deadEnd 不误伤正常说进展的话（这回总算搜对了/找到原文了）', !!deRe && !deRe.test('这回总算搜对了——食欲素激活确实在NPY升高和暴食之前。') && !deRe.test('第一篇标题直接写着Orexin activation precedes hyperphagia，顺序都对上了。'))
+  // 0.37.83：真机 13:37 她写「这次的搜索算是白搜了——四篇里一个关键实词都没对上」被记成 research 还清了 stuck
+  check('deadEnd 认得出「白搜了 / 都没对上 / 不沾边」', !!deRe && deRe.test('这次的搜索算是白搜了——四篇里一个关键实词都没对上，食欲素神经元到底是被睡眠限制激活还是被连续剥夺激活，还是没答案。') && deRe.test('没查到，这几篇一条都不沾边'))
   check('刚放下的 6 小时内不再挑回来', /parkedRecently\(stateStore\.value\.agenda, `弄明白：\$\{query\}`\)/.test(src) && /刚放下的（6 小时内别再挑回来）/.test(src))
 }
 

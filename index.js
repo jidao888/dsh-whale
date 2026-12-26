@@ -4090,7 +4090,7 @@ const indexEvent = (session, event) => {
         // 她说「没直接回答 / 都是周边 / 没讲到正题 / 边角料」也是没查到：真机 06:36 Europe PMC 只回了一篇
         // 发酵饲料喂猪（orexin 是猪的食欲），她自己在小本子里说「没直接回答我、都是周边」，但文案里没一个旧词，
         // deadEnd 判 false，照样被当成「有进展」记了一 research 步，stuck 还清零了。
-        const deadEnd = /又扑空|扑空了|没沾着|没沾到|没查到|查不到|不对题|全是睡眠科普|这条道.*堵死|这条路.*走不通|网上.*走不通|白查了|没直接回答|没正面回答|没回答到|都是周边|全是周边|边角料|没讲到|没正面讲|没直接讲|没讲清楚|没(?:有)?一篇(?:正面|直接)?讲/.test(text)
+        const deadEnd = /又扑空|扑空了|没沾着|没沾到|没查到|查不到|不对题|全是睡眠科普|这条道.*堵死|这条路.*走不通|网上.*走不通|白查了|白搜了|都没对上|都不沾边|没直接回答|没正面回答|没回答到|都是周边|全是周边|边角料|没讲到|没正面讲|没直接讲|没讲清楚|没(?:有)?一篇(?:正面|直接)?讲/.test(text)
         if (research && !stale && !deadEnd) stepAgenda(stateStore.value.agenda, agenda.id, { kind: 'research', text: `${research.query}：${text}` }, Date.now())
         else if (stale || deadEnd) {
           const why = stale ? `搜「${research.query}」回来的东西不对题（没沾着正题）` : '这一步没查到东西'
