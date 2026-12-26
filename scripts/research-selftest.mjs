@@ -9,6 +9,7 @@ import {
   translateToEnglish, parseMyMemory, researchDeep, literatureKeywords,
   europePmcQuery, parseEuropePmc, searchEuropePmc, EUROPEPMC_URL, bestResultCoverage, RESEARCH_MATCH_MIN, nextStepHint,
   queryCandidates, parseCrossref, searchCrossref, CROSSREF_URL, CROSSREF_TITLE_URL,
+  LITERATURE_URL, LITERATURE_FILTER_URL,
 } from '../src/research.js'
 
 let pass = 0, fail = 0
@@ -234,6 +235,24 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   check('OpenAlex：没摘要没 DOI 也不炸', oa[1].snippet.includes('2022 年') && oa[1].url === '')
   check('OpenAlex：垃圾输入返回空数组', parseOpenAlex(null).length === 0 && parseOpenAlex({ results: [{}] }).length === 0)
   check('空/无摘要不编', abstractFromInverted(null) === '' && abstractFromInverted({ a: 'x' }) === '')
+
+  // 0.37.95：OpenAlex 的 peer-review / paratext 是挂在论文旁边的杂项（「Review for "No loss of orexin…"」、作者回复、决定信），
+  // 真机 04:49 问慢性睡眠限制下食欲素神经元怎样，前三条里两条就是 "Review for …"——读者要的论文被挤到后面。
+  {
+    const mixedTypes = { results: [
+      { title: 'Review for "No loss of orexin/hypocretin neurons"', type: 'peer-review', publication_year: 2021 },
+      { title: 'Author response for "No loss of orexin/hypocretin neurons"', type: 'paratext', publication_year: 2021 },
+      { title: 'Corrigendum to "No loss of orexin/hypocretin neurons"', type: 'erratum', publication_year: 2021 },
+      { title: 'No loss of orexin/hypocretin neurons in a rat model of chronic sleep restriction', type: 'article', publication_year: 2021, cited_by_count: 30 },
+      { title: 'Metabolic Effects of Chronic Sleep Restriction in Rats', type: 'article', publication_year: 2012, cited_by_count: 55 },
+      { title: 'Orexin reviews without a type field still count', publication_year: 2019 },
+    ] }
+    const kept = parseOpenAlex(mixedTypes, 10)
+    check('OpenAlex：peer-review / paratext / erratum 丢掉，真实论文留下', kept.length === 3 && kept[0].title.startsWith('No loss of orexin') && kept[1].title.startsWith('Metabolic Effects') && kept[2].title.includes('without a type'), JSON.stringify(kept.map((x) => x.title.slice(0, 40))))
+    check('OpenAlex：没 type 字段的旧数据照收（不误杀）', parseOpenAlex({ results: [{ title: 'A paper', type: null }, { title: 'B paper' }] }, 4).length === 2)
+    check('OpenAlex：limit 按滤过的算（3 条真论文 + limit 2 → 2 条）', parseOpenAlex(mixedTypes, 2).length === 2 && parseOpenAlex(mixedTypes, 2).every((x) => !/^Review for|^Author response|^Corrigendum/.test(x.title)))
+    check('OpenAlex 查询多要几条（per-page=10，滤掉审稿意见后还剩够）且带 type 字段', LITERATURE_URL('orexin sleep').includes('per-page=10') && LITERATURE_URL('orexin sleep').includes('type') && LITERATURE_FILTER_URL('orexin sleep').includes('per-page=10') && LITERATURE_FILTER_URL('orexin sleep').includes(',type'))
+  }
 
   // 英文问句按词算覆盖：不收英文词的话 total=0 会被 researchMatches 当成「全对题」
   check('英文问句：实词进覆盖（不再是 total=0）', queryCoverage(EN, [OA.results[0]]).total >= 5, JSON.stringify(queryCoverage(EN, [OA.results[0]])))

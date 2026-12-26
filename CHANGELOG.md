@@ -11,6 +11,12 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.95] — 2026-12-27
+
+- OpenAlex 也会把挂在论文旁边的杂项当结果：审稿意见（`peer-review`，标题是 "Review for \"No loss of orexin/hypocretin…\""）、作者回复/决定信（`paratext`）、勘误（`erratum`）。真机 04:49 问「慢性睡眠限制下食欲素神经元会怎样」，前三条里两条是审稿意见，真正的论文排在后面、拿到 4 条就截断了——只剩 1 篇。
+- 现在 `parseOpenAlex` 按 `type` 丢掉这些杂项，没 `type` 字段的旧数据照收；查询从 `per-page=6` 提到 10，滤掉以后还剩够。真机同一问再跑：拿到 3 篇真论文（2021 No loss of orexin/hypocretin…、2009 Amyloid-β…、2012 Metabolic Effects of Chronic Sleep Restriction in Rats），不再有 Review for。
+- 自测：research 233→237（+4）；全套 55 套。
+
 ## [0.37.94] — 2026-12-27
 
 - Crossref 上一版只按整句查（`query.bibliographic`），常被问句里的“healthy humans”“does … increase”带偏：问「睡眠剥夺会增加健康人的食欲吗」，前几条是 NK 细胞活性、医疗差错，真正讲食欲的两篇排在后面。

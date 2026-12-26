@@ -254,10 +254,17 @@ export const SEARCH_ENGINES = [
  * OpenAlex 直接回论文：标题 + 年份 + DOI + 被引次数，摘要有时没有。
  * 这些是「已发表的研究」，不是「对题答案」——给模型看的时候要说明。
  */
-export const LITERATURE_URL = (q) => `https://api.openalex.org/works?search=${encodeURIComponent(q)}&per-page=6&select=id,title,publication_year,doi,cited_by_count,abstract_inverted_index,primary_location`
+export const LITERATURE_URL = (q) => `https://api.openalex.org/works?search=${encodeURIComponent(q)}&per-page=10&select=id,title,publication_year,doi,cited_by_count,abstract_inverted_index,primary_location,type`
 
 /** 只搜标题+摘要的过滤式查询：整句问句在 OpenAlex 的 search= 里会被拆得很散，关键词过滤更准。 */
-export const LITERATURE_FILTER_URL = (kw) => `https://api.openalex.org/works?filter=title_and_abstract.search:${encodeURIComponent(kw)}&per-page=6&select=id,title,publication_year,doi,cited_by_count,abstract_inverted_index,primary_location`
+export const LITERATURE_FILTER_URL = (kw) => `https://api.openalex.org/works?filter=title_and_abstract.search:${encodeURIComponent(kw)}&per-page=10&select=id,title,publication_year,doi,cited_by_count,abstract_inverted_index,primary_location,type`
+
+/**
+ * OpenAlex 的这些 type 不是论文，是挂在论文旁边的杂项：peer-review 是审稿意见（"Review for \"No loss of
+ * orexin…\""），paratext 是「作者回复 / 决定信」这类。真机 04:49 问「慢性睡眠限制下食欲素神经元会怎样」，
+ * 前三条里两条是 "Review for …"、`Review for …`——对读者就是噪音，和 Crossref 那边要滤掉的是同一类。
+ */
+const OPENALEX_SKIP_TYPES = new Set(['peer-review', 'paratext', 'erratum', 'supplementary-materials', 'supplement', 'libguides', 'reference-entry'])
 
 /**
  * 从英文问句里挑真正能当检索词的内容词：去掉疑问词/虚词和「激活、增加、作用、影响」这种
@@ -299,6 +306,7 @@ export function abstractFromInverted(index, max = 240) {
 export function parseOpenAlex(json, limit = 4) {
   const out = []
   for (const w of (json && json.results) || []) {
+    if (OPENALEX_SKIP_TYPES.has(String(w?.type || '').toLowerCase())) continue
     const title = unescapeHtml(w?.title || '')
     if (!title) continue
     const year = Number(w?.publication_year) || 0
