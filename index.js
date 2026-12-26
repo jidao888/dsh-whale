@@ -4001,8 +4001,16 @@ const indexEvent = (session, event) => {
       // 线索开着时别每次拿标题原样重搜（真机连搜三次同一句、回来同一批周边论文）。
       // 她上一步在小本子里已经写了下一步想查什么（「下一步得去找急性 vs 慢性的对照实验」），把那句接上。
       if (agenda) {
+        // 两处都看：上一条线索步骤里的「下一步」，以及小本子里最新那条琢磨里的「下一步」。
+        // 真机 07:36 她写了「直接找"睡眠剥夺 食欲素 代偿"这类中文关键词」，但这一步被记成 stuck，
+        // 话只留在小本子里没进 steps——只翻 steps 会错过她最新想到的查法。
+        const cands = []
         const prev = [...(agenda.steps ?? [])].reverse().find((s) => (s.kind === 'research' || s.kind === 'thought') && String(s.text ?? '').trim())
-        const hint = prev ? nextStepHint(String(prev.text)) : ''
+        if (prev) { const h = nextStepHint(String(prev.text)); if (h) cands.push({ at: Number(prev.at) || 0, hint: h }) }
+        const lastThought = [...(stateStore.value.notebook ?? [])].reverse().find((n) => n && n.kind === 'thought' && String(n.text ?? '').trim())
+        if (lastThought) { const h = nextStepHint(String(lastThought.text)); if (h) cands.push({ at: Number(lastThought.at) || 0, hint: h }) }
+        cands.sort((a, b) => b.at - a.at)
+        const hint = cands.length ? cands[0].hint : ''
         if (hint) query = `${query} ${hint}`.slice(0, 100)
       }
       if (!query) {

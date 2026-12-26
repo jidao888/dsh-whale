@@ -455,8 +455,13 @@ console.log('=== 7. 线索下一步：别每次拿标题原样重搜 ===')
   check('「下回直接翻原文」只指代 → 空', nextStepHint('下回直接翻原文，那两篇睡眠剥夺加进食量对照、测下丘脑食欲素的动物实验，我记着呢。') === '')
   check('没有下一步的话 → 空', nextStepHint('这回总算搜对了——食欲素激活确实在NPY升高和暴食之前。') === '' && nextStepHint('') === '' && nextStepHint(null) === '')
   check('真机那一句拼在标题后：标题 + 急性 vs 慢性的对照实验', ('睡眠限制和连续睡眠剥夺对食欲素神经元激活的差异 是什么原理' + ' ' + nextStepHint(REAL_0636)).length <= 100)
-  check('index 接线：线索上一步的下一步接在标题后', src.includes("const hint = prev ? nextStepHint(String(prev.text)) : ''") && src.includes('if (hint) query = `${query} ${hint}`.slice(0, 100)') && /nextStepHint/.test(src))
+  check('index 接线：线索上一步的下一步接在标题后（≤100）', src.includes('nextStepHint(String(prev.text))') && src.includes('if (hint) query = `${query} ${hint}`.slice(0, 100)') && /nextStepHint/.test(src))
   check('index 接线：只从 research/thought 步里摘（不把 stuck 里的原因当检索词）', /s\.kind === 'research' \|\| s\.kind === 'thought'/.test(src))
+  // 0.37.79：07:36 她自己写了「直接找"睡眠剥夺 食欲素 代偿"这类中文关键词」，但那一步被记成 stuck，话只在小本子里
+  check('index 接线：也从小本子最新那条 thought 里摘「下一步」，按时间取最新', src.includes("const lastThought = [...(stateStore.value.notebook ?? [])].reverse().find((n) => n && n.kind === 'thought'") && src.includes('nextStepHint(String(lastThought.text))') && src.includes('cands.sort((a, b) => b.at - a.at)') && src.includes('cands[0].hint'))
+  check('小本子 07:36 那条 → 「睡眠剥夺 食欲素 代偿」', nextStepHint('那个食欲素的问题还是没头绪——记忆里翻到的只是日程标题，真正去搜又都不对题，说明我之前可能连关键词都找偏了。我猜差别大概在于"长期少睡"和"整夜不睡"对下丘脑的压力回馈不一样，但这只是我的猜想，没证据。下一步想换个查法：直接找"睡眠剥夺 食欲素 代偿"这类中文关键词，或者干脆先问问主人这题是从哪冒出来的。') === '睡眠剥夺 食欲素 代偿')
+  check('小本子 06:36 那条 → 「急性 vs 慢性的对照实验」', nextStepHint(REAL_0636) === '急性 vs 慢性的对照实验')
+  check('拼出来的检索词：标题 + 睡眠剥夺 食欲素 代偿（≤100）', ('睡眠限制和连续睡眠剥夺对食欲素神经元激活的差异 是什么原理' + ' ' + nextStepHint('下一步想换个查法：直接找"睡眠剥夺 食欲素 代偿"这类中文关键词')).length <= 100 && ('睡眠限制和连续睡眠剥夺对食欲素神经元激活的差异 是什么原理 ' + '睡眠剥夺 食欲素 代偿') === '睡眠限制和连续睡眠剥夺对食欲素神经元激活的差异 是什么原理 睡眠剥夺 食欲素 代偿')
 }
 
 console.log('')
