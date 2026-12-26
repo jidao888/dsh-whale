@@ -464,7 +464,7 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
     { title: 'Early intrathecal dexamethasone (IT-Dexa) associated with faster recovery', snippet: 'a brief course of dexamethasone.' },
   ]
   const fakeBest = bestResultCoverage(FAKE_Q, FAKE_RESULTS)
-  check('回归：三篇各蹭一两个词、单篇最高 3/13 → 不算对题', fakeBest.hit === 3 && researchMatches(FAKE_Q, FAKE_RESULTS) === false, JSON.stringify(fakeBest))
+  check('回归：三篇各蹭一两个词、单篇最高 2/12 → 不算对题', fakeBest.hit === 2 && fakeBest.total === 12 && researchMatches(FAKE_Q, FAKE_RESULTS) === false, JSON.stringify(fakeBest))
   check('回归：其中一篇单独说不通、但确实沾题（拿真机那次搜对的 orexin 论文）', researchMatches(EN, [{ title: 'Orexin activation precedes increased NPY expression, hyperphagia, and metabolic changes in response to sleep deprivation', snippet: 'Orexin neurons and food intake after sleep deprivation in hypothalamic tissue.' }]) === true)
   check('回归：真机的正确结果（5/10 起）仍然对题', researchMatches(EN, [{ title: 'Sleep deprivation engages the orexin/hypocretin system to regulate food reward seeking', snippet: 'orexin neurons food intake sleep deprivation' }]) === true)
   check('回归：鲸鱼唱歌那类短问句（1/2）仍算对题', researchMatches('Why do whales sing?', [{ title: 'Humpback whale song complexity', snippet: 'whale song sing' }]) === true)
@@ -481,6 +481,18 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   check('提问框不是实词（mechanism/behind/differences/between 不进实词表）', queryCoverage('What is the mechanism behind the differences in orexin?', [{ title: 'orexin' }]).total === 1 && queryCoverage('What is the mechanism behind the differences in orexin?', [{ title: 'orexin' }]).ratio === 1)
   check('同一问句真讲食欲素神经元的论文仍然对题', researchMatches(ASK_Q, [{ title: 'Orexin neuron activation during sleep restriction and continuous sleep deprivation', snippet: 'orexin neuron activation sleep deprivation' }]) === true)
   check('提问框词不算实词：整句只剩 mechanism/orexin 两个内容词', queryCoverage('What is the mechanism behind the differences between sleep and orexin?', [{ title: 'x' }]).total === 2)
+  // 0.37.92：研究套话（activation/increased/role/caused/differences/durations/design…）不当实词、不进分母。
+  // 真机 03:14 翻出来的英文问句 14 个词里 5 个是套话，三篇真讲 orexin 睡眠剥夺的论文只中 3~4 个（0.21~0.29）被判不对题。
+  {
+    const TR_EN = 'Is the activation of orexin neurons caused by sleep restriction or by continuous deprivation? What are the differences in the animals and durations used in the two experimental designs?'
+    check('研究套话不进分母：译出来的问句从 14 个词缩到 8 个', queryCoverage(TR_EN, [{ title: 'x' }]).total === 8, JSON.stringify(queryCoverage(TR_EN, [{ title: 'x' }])))
+    check('真讲 orexin 睡眠剥夺的三篇论文现在过线（0.375）', researchMatches(TR_EN, [{ source: 'europepmc', title: 'Acute Sleep Deprivation in Adolescence Produces Transcriptional Changes in the Orexin System' }]) === true && researchMatches(TR_EN, [{ source: 'europepmc', title: 'Sleep deprivation engages the orexin/hypocretin system to regulate food reward seeking' }]) === true && researchMatches(TR_EN, [{ source: 'europepmc', title: 'Orexin activation precedes increased NPY expression, hyperphagia, and metabolic changes in response to sleep deprivation' }]) === true, JSON.stringify(bestResultCoverage(TR_EN, [{ source: 'europepmc', title: 'Sleep deprivation engages the orexin/hypocretin system to regulate food reward seeking' }])))
+    check('杂论文仍不过（0.25）：热量限制/月经、百里醌、机器人平台', researchMatches(TR_EN, [{ source: 'europepmc', title: 'Caloric Restriction, the Menstrual Cycle, and Sleep in Women Without Obesity.' }]) === false && researchMatches(TR_EN, [{ source: 'europepmc', title: 'Role of Thymoquinone on sleep restriction and its mitigating effect on leptin-mediated signaling pathway in rat' }]) === false && researchMatches(TR_EN, [{ source: 'europepmc', title: 'A vision-based automated robotic platform for closed-loop sleep deprivation in mice' }]) === false)
+    // 但分母缩了，只中 orexin+sleep 两个词的药物论文会到 0.333——词表 ≥6 个时还必须至少中 3 个
+    check('词表 ≥6 个时至少中 3 个：orexin 受体药（只中 orexin+sleep）不过', bestResultCoverage(ASK_Q, [{ source: 'europepmc', title: 'Orexin receptor antagonists for sleep disturbance in attention-deficit/hyperactivity disorder' }]).hit === 2 && researchMatches(ASK_Q, [{ source: 'europepmc', title: 'Orexin receptor antagonists for sleep disturbance in attention-deficit/hyperactivity disorder' }]) === false, JSON.stringify(bestResultCoverage(ASK_Q, [{ source: 'europepmc', title: 'Orexin receptor antagonists for sleep disturbance in attention-deficit/hyperactivity disorder' }])))
+    check('词表 ≥6 个时至少中 3 个：真讲 orexin 神经元的仍过', researchMatches(ASK_Q, [{ source: 'europepmc', title: 'Orexin neuron activation during sleep restriction and continuous sleep deprivation' }]) === true && researchMatches(ASK_Q, [{ title: 'Orexin neuron activation during sleep restriction and continuous sleep deprivation', snippet: 'orexin neuron activation sleep deprivation' }]) === true)
+    check('词表 <6 个的短问句不受最少 3 命中影响', researchMatches('Why do people experience déjà vu?', [{ source: 'openalex', title: 'The neuroscience of deja vu' }]) === true && researchMatches('What causes inflation?', [{ source: 'openalex', title: 'Causes of inflation in the euro area' }]) === true && researchMatches('Why do whales sing?', [{ title: 'Humpback whale song complexity', snippet: 'whale song sing' }]) === true)
+  }
 }
 
 console.log('')
@@ -549,7 +561,7 @@ console.log('=== 8. 论文判对题只看标题（摘要里的方法学套话不
   const ROBOT_TITLE = 'A vision-based automated robotic platform for closed-loop sleep deprivation in mice'
   const ROBOT_SNIPPET = 'Experimental sleep deprivation (SD) is widely used to investigate the health consequences of disrupted sleep. Continuous sleep deprivation ... animals ... used ... experimental ...'
   check('回归：睡眠剥夺机器人平台（摘要凑 6 个词、标题没 orexin）不算对题', researchMatches(ROBOT_Q, [{ source: 'openalex', title: ROBOT_TITLE, snippet: ROBOT_SNIPPET }]) === false && bestResultCoverage(ROBOT_Q, [{ source: 'openalex', title: ROBOT_TITLE, snippet: ROBOT_SNIPPET }]).hit === 2)
-  check('同一段文字当网页结果仍按标题+摘要算（只对论文收紧）', bestResultCoverage(ROBOT_Q, [{ title: ROBOT_TITLE, snippet: ROBOT_SNIPPET }]).hit === 6)
+  check('同一段文字当网页结果仍按标题+摘要算（只对论文收紧）', bestResultCoverage(ROBOT_Q, [{ title: ROBOT_TITLE, snippet: ROBOT_SNIPPET }]).hit === 4)
   check('标题只讲 orexin 受体的药物论文（orexin+sleep 2/14）不过线', researchMatches(ROBOT_Q, [{ source: 'openalex', title: 'Orexin receptor antagonists for sleep disturbance in attention-deficit/hyperactivity disorder', snippet: 'orexin activation neurons caused sleep restriction continuous deprivation animals durations experimental designs' }]) === false)
   check('Europe PMC 同规则：摘要凑词、标题没 orexin 不算对题', researchMatches(ROBOT_Q, [{ source: 'europepmc', title: 'Gut microbiota and sleep deprivation in mice', snippet: 'orexin activation neurons caused sleep restriction continuous deprivation animals durations experimental designs' }]) === false)
   check('标题真讲 orexin 神经元 + 急性睡眠剥夺的 2023 论文仍对题', researchMatches('Differences in orexin neuron activation between sleep restriction and continuous sleep deprivation. What is the mechanism? A comparative study of acute vs. chronic conditions.', [{ source: 'openalex', title: 'Astrocytic Plasticity and Inhibitory Transmission in Orexin Neurons Following Acute Sleep Deprivation', snippet: 'sleep deprivation' }]) === true)

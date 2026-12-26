@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.92] — 2026-12-27
+
+- 论文题不对题的另一种走法：翻译出来的英文问句里，activation、increased、role、caused、differences、durations、design 这类研究套话每篇论文标题里都有，却被算成命中、还把分母撑到 14 个词。真讲 orexin 睡眠剥夺的标题只中 3~4 个（0.21~0.29），没过 0.3 的线，三篇正论文全被扔掉。
+- 现在这些套话既不算命中也不进分母（14 个词变 8 个）：真讲 orexin 的急性/慢性剥夺论文 3/8=0.375 过线；热量限制、百里醌、机器人平台仍停在 0.25，双酚 A 类药物论文（只中 orexin+sleep）也不放行——词表 ≥6 个时还要求至少中 3 个。
+- 单词表变短后没有放松对小问句的判断：déjà vu、鲸鱼唱歌、inflation 这些 ≤5 个词的问句照旧按 0.3 算。
+- 实机复验（03:51，OpenAlex 已恢复）：她那条食欲素好奇心问题 `researchDeep` 返回 ok，选中的是 2008 年那篇 *Neuropeptide-Y and prepro-orexin gene expression increases after continuous sleep deprivation but not sleep restriction*（`searchedAs: "orexin sleep restriction continuous deprivation"`）。
+- 自测：research 208→214（+6，另更新 2 处旧断言的分母）；全套 55 套。
+
 ## [0.37.91] — 2026-12-27
 
 - 上一版收进词表的 AI / IQ 又带来了反效果：覆盖率拿「包含」去比，`ai` 在 br**ai**n、adv**ai**nces 里都算中，`iq` 在 un**iq**ue 里也算中——「AI 是什么？」对一篇脑研究论文、对「Main trends in medicine」都判了对题。现在 2~3 个字母的英文词必须整词出现（前后不能再贴字母或数字），中文和 orexin 这种长词照旧包含匹配。

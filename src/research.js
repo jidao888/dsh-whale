@@ -140,7 +140,11 @@ function queryTerms(q) {
   // mechanism/behind/differences/between 是英文问句里的提问框（What is the mechanism behind the differences between A and B），
   // 不是内容词：真机 Europe PMC 的猪饲料论文只凭 mechanism + behind + orexin 三个词就过了 0.25（发酵饲料喂猪，跟睡眠限制八竿子打不着）。
   const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an mechanism behind differences difference between'.split(' '))
-  for (const w of s.match(/[a-z][a-z0-9-]{2,}/g) ?? []) if (!STOP.has(w)) out.add(w)
+  // 英文问句里总带着「激活/增减/作用/引起/差异/时长/实验设计」这类研究套话。它们放哪篇论文标题里都常见，
+  // 却把分母撑大：真机翻译出来的问句 14 个词里 5 个是套话，真讲 orexin 睡眠剥夺的标题只中 3~4 个（0.21~0.29）被判不对题。
+  // 套话不当命中也不进分母；单靠「orexin + sleep」两个词的药物论文仍会被 researchMatches 的最少 3 个命中拦下。
+  const FRAMING = new Set('activation activated activate activates increased increase increases increasing decreased decrease decreases effect effects affect affects affected affecting role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce caused cause causes result results study studies research review using used via following lead leads leading differences difference durations duration designs design experimental experiments comparative'.split(' '))
+  for (const w of s.match(/[a-z][a-z0-9-]{2,}/g) ?? []) if (!STOP.has(w) && !FRAMING.has(w)) out.add(w)
   // 两字母的缩写（AI / IQ / MS）被上面「至少 3 个字母」的门槛整个丢掉，terms 就空了；
   // queryCoverage 对空词表返回 total=0、ratio=1，researchMatches 于是把随便一篇论文都判成对题。
   // 只收原样大写的缩写（AI、IQ），不收 do / go / my 这种两字母小词，免得更糟。
@@ -210,7 +214,9 @@ export function researchMatches(query, results) {
   if (!Array.isArray(results) || results.length === 0) return false
   const c = bestResultCoverage(query, results)
   // 一个实词都没拆出来（空串、全是「为什么」这种虚词、两字母缩写被丢光）时不是「全对题」——是没法判，按不对题算。
-  return c.total > 0 && c.ratio >= RESEARCH_MATCH_MIN
+  // 0.37.92：分母去掉研究套话后，词表长的问句光靠 2 个词也容易过 0.3——「orexin 受体药治多动症」对
+  // 「orexin 神经元激活…睡眠限制和连续剥夺」只中 orexin+sleep 就过了。词表 ≥6 个时还要求至少中 3 个。
+  return c.total > 0 && c.ratio >= RESEARCH_MATCH_MIN && (c.total < 6 || c.hit >= 3)
 }
 
 /**
