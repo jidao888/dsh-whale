@@ -124,9 +124,14 @@ export function parseSoResults(html, limit = 4) {
   return out
 }
 
+/** 去掉重音符号再小写：déjà → deja、soñamos → sonamos。论文标题里常带 é/ü/ñ，不归一化就永远对不上。 */
+function plainText(s) {
+  return String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+}
+
 /** 查询里的实词（去掉「为什么/怎么/的」这类虚词后剩下的二字组）。 */
 function queryTerms(q) {
-  const s = String(q ?? '').replace(/[为什么什怎么样的呢吗呀啊是有和就都也还又很太你我他她它们这那哪]+/g, ' ').toLowerCase()
+  const s = plainText(q).replace(/[为什么什怎么样的呢吗呀啊是有和就都也还又很太你我他她它们这那哪]+/g, ' ')
   const out = new Set()
   for (const run of s.match(/[\u4e00-\u9fff]+/g) ?? []) {
     for (let i = 0; i < run.length - 1; i++) out.add(run.slice(i, i + 2))
@@ -148,7 +153,7 @@ export function queryCoverage(query, results) {
   const terms = queryTerms(query)
   const list = Array.isArray(results) ? results : []
   if (terms.size === 0) return { ratio: list.length > 0 ? 1 : 0, hit: 0, total: 0 }
-  const hay = list.map((r) => `${r.title ?? ''} ${r.snippet ?? ''}`).join(' ').toLowerCase()
+  const hay = plainText(list.map((r) => `${r.title ?? ''} ${r.snippet ?? ''}`).join(' '))
   let hit = 0
   for (const t of terms) if (hay.includes(t)) hit++
   return { ratio: hit / terms.size, hit, total: terms.size }
@@ -196,7 +201,7 @@ export function resultsRelevant(query, results) {
   const terms = queryTerms(query)
   if (terms.size === 0) return Array.isArray(results) && results.length > 0
   for (const r of results ?? []) {
-    const hay = `${r.title ?? ''} ${r.snippet ?? ''}`.toLowerCase()
+    const hay = plainText(`${r.title ?? ''} ${r.snippet ?? ''}`)
     for (const t of terms) if (hay.includes(t)) return true
   }
   return false
@@ -235,12 +240,14 @@ export const LITERATURE_FILTER_URL = (kw) => `https://api.openalex.org/works?fil
  */
 export function literatureKeywords(query, max = 8) {
   const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an two between versus vs during compared compare comparison across among whether within without including'.split(' '))
-  const GENERIC = new Set('activation activated increase increased increases increasing decrease decreased effect effects role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce lead leads leading cause causes caused result results study studies research review using used via following whether differences difference durations experimental designs design people'.split(' '))
+  const GENERIC = new Set('activation activated increase increased increases increasing decrease decreased effect effects affect affects affected affecting improve improves improved improving reduce reduces reduced reducing role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce lead leads leading cause causes caused result results study studies research review using used via following whether differences difference durations experimental designs design people happens happen happened happening get gets getting some'.split(' '))
   // 这几类词放哪篇论文里都有（神经元/细胞/小鼠/下丘脑…），拿来当 AND 检索词只会把真正管用的词挤掉：
   // 实测 7 个词全上时 OpenAlex 只回 7 篇杂的；去掉它们剩 "orexin sleep deprivation food intake" 回 25 篇正题。
   const LOW_SIGNAL = new Set('neuron neurons neuronal cell cells brain hypothalamic cortex protein proteins gene genes receptor receptors pathway pathways mice mouse rat rats human humans patients animals animal'.split(' '))
   const toks = String(query ?? '').toLowerCase().replace(/[^a-z\s-]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !STOP.has(w))
   const core = toks.filter((w) => !GENERIC.has(w))
+  // 全是泛词（「What causes déjà vu?」只剩 causes）就别拿泛词去 AND 搜了——返回空，整句那趟自己会查。
+  if (core.length === 0) return ''
   const sharp = core.filter((w) => !LOW_SIGNAL.has(w))
   const picked = sharp.length >= 2 ? sharp : core.length >= 2 ? core : toks
   return [...new Set(picked)].slice(0, max).join(' ')

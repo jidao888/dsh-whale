@@ -338,6 +338,13 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   const picked = await searchLiterature('orexin neurons caused sleep restriction deprivation differences', { fetchImpl: unionFetch, limit: 4 })
   check('论文库两趟查：并集覆盖率高的整句那趟不再压过「有一篇真对题」的关键词那趟', picked.ok === true && picked.searchedAs === 'orexin sleep restriction deprivation' && picked.results[0].title === 'Orexin sleep restriction', JSON.stringify({ searchedAs: picked.searchedAs, titles: picked.results.map((r) => r.title) }))
 
+  // 0.37.86：重音符号要归一化。以前 déjà 的 é 被切成非字母，What causes déjà vu? 只剩 déjà 一词；
+  // 标题里写成 deja vu 就永远对不上（覆盖率 Hit 0）。现在两边都 NFD 去音标再比。
+  check('重音归一化：déjà vu 能对上 deja vu（标题/摘要不带重音）', researchMatches('Why do people experience déjà vu?', [{ source: 'openalex', title: 'The neuroscience of deja vu' }]) === true && bestResultCoverage('Why do people experience déjà vu?', [{ source: 'openalex', title: 'The neuroscience of deja vu' }]).hit === 1, JSON.stringify(bestResultCoverage('Why do people experience déjà vu?', [{ source: 'openalex', title: 'The neuroscience of deja vu' }])))
+  check('重音归一化：不相关论文仍不过', researchMatches('Why do people experience déjà vu?', [{ source: 'openalex', title: 'A history of the Roman Empire' }]) === false)
+  check('重音归一化：resultsRelevant 也认 deja vu', resultsRelevant('Why do people experience déjà vu?', [{ title: 'The neuroscience of deja vu' }]) === true)
+  check('重音归一化：中文词不受影响', researchMatches('食欲素 睡眠剥夺', [{ title: '食欲素与睡眠剥夺' }]) === true)
+
   // 比较类问句：between / versus / during / compared / compared with / across / whether … 都是提问框架，
   // 放进「关键词 AND 查询」只会把结果搜成 0（实测 Europe PMC：带 between / during / versus / compare / compared
   // 分别 0 或 2 篇，去掉后 sleep restriction deprivation orexin 回 6 篇）。
@@ -345,6 +352,10 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   check('关键词：people 也算泛词（Why do people eat more … → eat sleep deprived）', literatureKeywords('Why do people eat more when they are sleep deprived?') === 'eat sleep deprived', literatureKeywords('Why do people eat more when they are sleep deprived?'))
   check('Europe PMC 查询：between / compared / versus / caused 不再当 AND 词', europePmcQuery('between sleep caused restriction compared versus deprivation') === 'TITLE_ABS:"sleep" AND TITLE_ABS:"restriction" AND TITLE_ABS:"deprivation"', europePmcQuery('between sleep caused restriction compared versus deprivation'))
   check('Europe PMC 查询：across / whether 这类框架词也不进', europePmcQuery('orexin across sleep whether deprivation') === 'TITLE_ABS:"orexin" AND TITLE_ABS:"sleep" AND TITLE_ABS:"deprivation"', europePmcQuery('orexin across sleep whether deprivation'))
+  // 0.37.86：常见动词也算泛词；全是泛词的问句不拿泛词去 AND 搜（关键词返回空，整句那趟自己查）。
+  check('关键词：happens / affect 这些动词不进检索词', literatureKeywords('What happens to orexin neurons during chronic sleep restriction?') === 'orexin chronic sleep restriction' && literatureKeywords('How does blue light at night affect melatonin levels in teenagers?') === 'blue light night melatonin levels teenagers', literatureKeywords('What happens to orexin neurons during chronic sleep restriction?'))
+  check('关键词：全是泛词（What causes déjà vu? 的 déjà 归一去音后只剩 causes）→ 空串，不拼垃圾查询', literatureKeywords('What causes déjà vu?') === '' && literatureKeywords('What causes inflation?') === 'causes inflation', literatureKeywords('What causes déjà vu?'))
+  check('关键词：真词还在（creatine → creatine memory older adults）', literatureKeywords('Does creatine improve memory in older adults?') === 'creatine memory older adults', literatureKeywords('Does creatine improve memory in older adults?'))
 
   // researchDeep 带着关键词搜索的说明给模型看
   const deepTwoFetch = async (url, init) => {

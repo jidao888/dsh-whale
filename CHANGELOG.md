@@ -11,6 +11,12 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.86] — 2026-12-27
+
+- 英文问句里的常见动词（happens / affect / improve / reduce）也被当成了检索词，同样会把关键词查询搜空。`literatureKeywords` 把它们归入泛词；如果整句只剩这类泛词（比如「What causes déjà vu?」），就不再拿它们去做 AND 查询，返回空，交给整句那趟去查。
+- 带重音符号的词对不上：问「déjà vu」，`queryTerms` 里只有 `déjà` 一个词（é 被当成字母边界），而论文标题多写成 `deja vu`，覆盖率永远 0。查询词和结果文本现在都先做 NFD 去音标再比，`déjà` 对得上 `deja`；中文不受影响。
+- 自测：research 186→193（+7）；全套 55 套。
+
 ## [0.37.85] — 2026-12-26
 
 - 接着上一版查：她爱问的「A 和 B 有什么区别」翻成英文后常带 between / versus / during / compared with / across / whether。这些词被当成检索词拼进 AND 查询，Europe PMC 直接被搜成 0 篇（实测：带 between 2 篇、带 during 或 versus 0 篇；去掉后 `sleep restriction deprivation orexin` 回 6 篇）。`literatureKeywords` 和 `europePmcQuery` 都把这类比较框词、以及 people 这种泛词挡在检索词外。
