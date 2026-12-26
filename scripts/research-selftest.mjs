@@ -322,6 +322,22 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   check('论文库两趟查：整句那趟成功、关键词那趟挂了 → 还能用整句的结果', (await searchLiterature(EN, { fetchImpl: async (url) => String(url).includes('filter=') ? new Response('bad', { status: 500 }) : new Response(JSON.stringify(SEARCH_HIT), { status: 200 }) })).ok === true)
   check('论文库两趟查：整句那趟挂了、关键词那趟成功 → 用关键词的', (await searchLiterature(EN, { fetchImpl: async (url) => String(url).includes('filter=') ? new Response(JSON.stringify(FILTER_HIT), { status: 200 }) : new Response('bad', { status: 500 }) })).results[0].title.startsWith('Orexin activation precedes'))
 
+  // 真机 22:19：英文问句里有 caused / differences / durations / animals 这些「提问框和泛词」，
+  // 挤进关键词就变成 orexin caused sleep restriction continuous deprivation differences animals，OpenAlex 一篇正题都搜不到。
+  const EN_ORE = 'Is the activation of orexin neurons caused by sleep restriction or by continuous deprivation? What are the differences in the animals and durations used in the two experimental designs?'
+  check('关键词：真机 22:19 的英文问句 → orexin sleep restriction continuous deprivation（caused/differences/durations/animals 不进检索词）', literatureKeywords(EN_ORE) === 'orexin sleep restriction continuous deprivation', literatureKeywords(EN_ORE))
+
+  // 真机同一轮：整句那趟 6 篇各蹭一个词、拼起来覆盖率 0.57；关键词那趟 2 篇，其中一篇 5/14 真对题。
+  // 按「单篇最高覆盖率」比，关键词那趟赢；按以前「几篇并集」比，整句那趟会赢、把正题扔掉。
+  const UNION_SEARCH = { results: [
+    { title: 'Orexin sleep', publication_year: 2023 },
+    { title: 'Restriction deprivation', publication_year: 2023 },
+  ] }
+  const ONE_GOOD = { results: [{ title: 'Orexin sleep restriction', publication_year: 2008 }] }
+  const unionFetch = async (url) => String(url).includes('filter=') ? new Response(JSON.stringify(ONE_GOOD), { status: 200 }) : new Response(JSON.stringify(UNION_SEARCH), { status: 200 })
+  const picked = await searchLiterature('orexin neurons caused sleep restriction deprivation differences', { fetchImpl: unionFetch, limit: 4 })
+  check('论文库两趟查：并集覆盖率高的整句那趟不再压过「有一篇真对题」的关键词那趟', picked.ok === true && picked.searchedAs === 'orexin sleep restriction deprivation' && picked.results[0].title === 'Orexin sleep restriction', JSON.stringify({ searchedAs: picked.searchedAs, titles: picked.results.map((r) => r.title) }))
+
   // researchDeep 带着关键词搜索的说明给模型看
   const deepTwoFetch = async (url, init) => {
     const u = String(url)

@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.84] — 2026-12-26
+
+- 22:19 她醒了以后接着查食欲素那道题，OpenAlex 回来的 4 条还是不对题。这次查清了原因：英文问句里的 caused、differences、durations、designs 被当成检索词拼进「标题+摘要」的 AND 查询，真正管用的 orexin、sleep、restriction、deprivation 反而被挤掉。`literatureKeywords` 把 caused、durations、designs 这类提问框词和泛词归入不进检索词的集合。
+- 同一轮，OpenAlex 整句搜索 6 篇，每篇各蹭一两个词，拼起来的覆盖率 0.57；关键词查询只回 2 篇，其中一篇（2008，连续睡眠剥夺后 prepro-orexin 基因表达升高、睡眠限制后不升高）单篇就能中 5/14。可原来的选趟规则按「几篇并集」比，选了整句那趟，把对题的那篇扔了。现在两趟都用「单篇最高覆盖率」来比，跟「算不算对题」用同一把尺。
+- 改完用真接口重跑同一句：关键词变成 `orexin sleep restriction continuous deprivation`，OpenAlex 选中的第一作者就是那篇 2008 年的研究，`researchMatches` 也终于判对题。
+- 自测：research 180→182（+2）；全套 55 套。
+
 ## [0.37.83] — 2026-12-26
 
 - 真机 13:37 那次搜索：OpenAlex 回来的 4 篇标题里只有 sleep、deprivation 对得上（每篇 2/14），她看完自己写「这次的搜索算是白搜了——四篇里一个关键实词都没对上」，可这两个说法旧的 `deadEnd` 一个都不认，这一轮又被记成 research 并清了 stuck。`index.js` 的 `deadEnd` 补上「白搜了」「都没对上」「都不沾边」，她这么说明就按没进展记。

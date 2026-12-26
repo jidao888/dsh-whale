@@ -234,11 +234,11 @@ export const LITERATURE_FILTER_URL = (kw) => `https://api.openalex.org/works?fil
  * 后留下的是 "hypothalamic orexin neurons sleep deprivation food intake"。
  */
 export function literatureKeywords(query, max = 8) {
-  const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an'.split(' '))
-  const GENERIC = new Set('activation activated increase increased increases increasing decrease decreased effect effects role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce lead leads leading cause causes result results study studies research review using used via following whether'.split(' '))
+  const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an two'.split(' '))
+  const GENERIC = new Set('activation activated increase increased increases increasing decrease decreased effect effects role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce lead leads leading cause causes caused result results study studies research review using used via following whether differences difference durations experimental designs design'.split(' '))
   // 这几类词放哪篇论文里都有（神经元/细胞/小鼠/下丘脑…），拿来当 AND 检索词只会把真正管用的词挤掉：
   // 实测 7 个词全上时 OpenAlex 只回 7 篇杂的；去掉它们剩 "orexin sleep deprivation food intake" 回 25 篇正题。
-  const LOW_SIGNAL = new Set('neuron neurons neuronal cell cells brain hypothalamic cortex protein proteins gene genes receptor receptors pathway pathways mice mouse rat rats human humans patients'.split(' '))
+  const LOW_SIGNAL = new Set('neuron neurons neuronal cell cells brain hypothalamic cortex protein proteins gene genes receptor receptors pathway pathways mice mouse rat rats human humans patients animals animal'.split(' '))
   const toks = String(query ?? '').toLowerCase().replace(/[^a-z\s-]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !STOP.has(w))
   const core = toks.filter((w) => !GENERIC.has(w))
   const sharp = core.filter((w) => !LOW_SIGNAL.has(w))
@@ -320,7 +320,10 @@ export async function searchLiterature(query, opts = {}) {
     : { engine: 'openalex', ok: false, error: a.error, via: a.via })
   const good = attempts.filter((a) => a.ok)
   if (good.length === 0) return { ok: false, error: attempts[0].error || 'OpenAlex 没搜到论文', query: q, results: [], tried }
-  const score = (a) => queryCoverage(q, a.results).ratio + 0.001 * a.results.filter((r) => r.hasAbstract).length
+  // 两趟比谁好得跟「对题」用同一把尺：单篇最高覆盖率（bestResultCoverage），不是几篇拼起来的并集。
+  // 真机 22:19：整句那趟 6 篇各蹭一点拼出 8/14；关键词那趟 2 篇里有一篇（Neuropeptide-Y / prepro-orexin
+  // 在连续剥夺后升高、睡眠限制后不升高）5/14 真对题——按并集比会把正题那趟扔掉、留下 4 篇杂的。
+  const score = (a) => bestResultCoverage(q, a.results).ratio + 0.001 * a.results.filter((r) => r.hasAbstract).length
   const best = good.slice().sort((a, b) => score(b) - score(a))[0]
   return {
     ok: true, query: q, results: best.results, engine: 'openalex', engineLabel: 'OpenAlex 论文库', tried,
