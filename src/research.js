@@ -146,7 +146,7 @@ function queryTerms(q) {
   // 2026-12-27 05:33：口语里的 feel like / make you / really / help / need 也不是研究词。带着它们判覆盖，
   // 「Why does coffee make you feel more alert?」的咖啡+警觉被判成靠 make+feel 命中（4 词里中 2 个），
   // Crossref 回的《Why does music make us feel things?》就过了线；去掉后只剩 coffee alert，杂的 0 命中。
-  const FRAMING = new Set('activation activated activate activates increased increase increases increasing decreased decrease decreases effect effects affect affects affected affecting role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce caused cause causes result results study studies research review using used via following lead leads leading differences difference durations duration designs design experimental experiments comparative feel feels feeling felt like likes liked liking love loves loved loving make makes made making help helps helped helping need needs needed needing really quite very extremely'.split(' '))
+  const FRAMING = new Set('activation activated activate activates increased increase increases increasing decreased decrease decreases effect effects affect affects affected affecting role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce caused cause causes result results study studies research review using used via following lead leads leading differences difference durations duration designs design experimental experiments comparative feel feels feeling felt like likes liked liking love loves loved loving make makes made making help helps helped helping need needs needed needing really quite very extremely people experience experiences experienced'.split(' '))
   for (const w of s.match(/[a-z][a-z0-9-]{2,}/g) ?? []) if (!STOP.has(w) && !FRAMING.has(w)) out.add(w)
   // 两字母的缩写（AI / IQ / MS）被上面「至少 3 个字母」的门槛整个丢掉，terms 就空了；
   // queryCoverage 对空词表返回 total=0、ratio=1，researchMatches 于是把随便一篇论文都判成对题。
@@ -400,6 +400,30 @@ export function europePmcQuery(keywords) {
 
 export const EUROPEPMC_URL = (epmcQuery) => `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(epmcQuery)}&format=json&pageSize=6&resultType=core`
 
+/**
+ * 只查标题的 Europe PMC 查询，每个关键词带前缀通配（TITLE:coffee* AND TITLE:alert*）。
+ * 0.37.98：OpenAlex 429 时退到 Europe PMC，原来的 TITLE_ABS AND 会在摘要里凑词——
+ * 「Why does coffee make you feel more alert?」回的是《Academic performance Among Medical Students》《coffee white stem borer》，
+ * 只因摘要里出现了 alert；「Why do cats love to sleep?」回的是《Who's Been Sleeping in My Bedroom?》。
+ * 改成先只比标题：咖啡 → 《Coffee consumption and alertness: a study among office workers in Jakarta.》、
+ * 咖啡因 → 三篇讲 reaction time 的、食欲素 → 《No loss of orexin/hypocretin…》。标题找不到再退到 TITLE_ABS。
+ */
+export function europePmcTitleQuery(keywords) {
+  const terms = String(keywords ?? '').split(/\s+/).map((w) => w.replace(/[^a-zA-Z0-9-]/g, '')).filter((w) => w.length >= 3).slice(0, 6)
+  if (terms.length === 0) return ''
+  // 标题里常见的是 drink / drinker 而不是 drinking：去掉 -ing / -ed 再带 *（drink* 能同时中 drink、drinking、drinks）。
+  // 实测 TITLE:drinking* AND TITLE:milk* AND TITLE:sleep* 是 0 篇，TITLE:drink* 回的是
+  // 《Effect of a hot milk drink on movements during sleep》《An evening milk drink…》。
+  // 短词（tired、aged）不动，免得截成 tir、ag 反倒乱中。
+  const stem = (w) => {
+    const l = w.toLowerCase()
+    if (l.length > 5 && l.endsWith('ing')) return l.slice(0, -3)
+    if (l.length > 5 && l.endsWith('ed')) return l.slice(0, -2)
+    return w
+  }
+  return terms.map((w) => `TITLE:${stem(w)}*`).join(' AND ')
+}
+
 /** Europe PMC 返回体 → [{title, snippet, url, year, citedBy, doi, hasAbstract, source:'europepmc'}]。 */
 export function parseEuropePmc(json, limit = 4) {
   const out = []
@@ -452,6 +476,9 @@ export async function searchEuropePmc(query, opts = {}) {
   const kw = literatureKeywords(q) || q.split(/\s+/).slice(0, 5).join(' ')
   const rows = kw.split(/\s+/).filter(Boolean)
   const candidates = []
+  // 先只比标题（0.37.98）：摘要是整段话，alert / sleep / coffee 这种词在摘要里遍地都是，
+  // 短口语问题（咖啡提神、猫爱睡觉）会被《学术成绩》《谁睡在我床上》这类凑词论文占满。
+  if (rows.length > 0) candidates.push(europePmcTitleQuery(kw))
   if (rows.length > 0) candidates.push(europePmcQuery(kw))
   if (rows.length >= 4) candidates.push(europePmcQuery(rows.slice(0, Math.max(3, Math.ceil(rows.length / 2))).join(' ')))
   const tried = []

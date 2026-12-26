@@ -7,7 +7,7 @@ import {
   buildQuestionPrompt, cleanQuestion, parseSoResults, resultsRelevant, SEARCH_ENGINES,
   queryCoverage, researchMatches, parseOpenAlex, abstractFromInverted, searchLiterature,
   translateToEnglish, parseMyMemory, researchDeep, literatureKeywords,
-  europePmcQuery, parseEuropePmc, searchEuropePmc, EUROPEPMC_URL, bestResultCoverage, RESEARCH_MATCH_MIN, nextStepHint,
+  europePmcQuery, europePmcTitleQuery, parseEuropePmc, searchEuropePmc, EUROPEPMC_URL, bestResultCoverage, RESEARCH_MATCH_MIN, nextStepHint,
   queryCandidates, parseCrossref, searchCrossref, CROSSREF_URL, CROSSREF_TITLE_URL,
   LITERATURE_URL, LITERATURE_FILTER_URL,
 } from '../src/research.js'
@@ -436,6 +436,10 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
     ] },
   }
   check('Europe PMC 查询：每个词都要求出现在标题或摘要里（TITLE_ABS AND）', europePmcQuery('orexin sleep deprivation food intake') === 'TITLE_ABS:"orexin" AND TITLE_ABS:"sleep" AND TITLE_ABS:"deprivation" AND TITLE_ABS:"food" AND TITLE_ABS:"intake"', europePmcQuery('orexin sleep deprivation food intake'))
+  // 0.37.98：只比标题的查询（先跑这趟，摘要凑词不再混进来）。-ing / -ed 去尾再带通配。
+  check('Europe PMC 标题查询：每个词 TITLE:<词>*，-ing / -ed 去尾', europePmcTitleQuery('drinking milk sleep') === 'TITLE:drink* AND TITLE:milk* AND TITLE:sleep*' && europePmcTitleQuery('coffee alert') === 'TITLE:coffee* AND TITLE:alert*' && europePmcTitleQuery('sleep deprivation appetite healthy') === 'TITLE:sleep* AND TITLE:deprivation* AND TITLE:appetite* AND TITLE:healthy*', europePmcTitleQuery('drinking milk sleep'))
+  check('Europe PMC 标题查询：短词不动（tired / aged 不截成 tir / ag）、空串返回空', europePmcTitleQuery('tired aged sleep') === 'TITLE:tired* AND TITLE:aged* AND TITLE:sleep*' && europePmcTitleQuery('') === '' && europePmcTitleQuery('a of') === '')
+  check('Europe PMC 标题查询：最多 6 个词、去掉标点', europePmcTitleQuery('one two three four five six seven eight').split(' AND ').length === 6 && !europePmcTitleQuery('sleep, deprivation!').includes(','))
   check('Europe PMC 查询：空串/没内容词不拼查询', europePmcQuery('') === '' && europePmcQuery('a of') === '')
   const epParsed = parseEuropePmc(EPMC, 4)
   check('Europe PMC：解析出 2 篇', epParsed.length === 2, String(epParsed.length))
@@ -447,10 +451,22 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   check('Europe PMC URL 指向 ebi.ac.uk 的 REST 接口', epUrl.startsWith('https://www.ebi.ac.uk/europepmc/webservices/rest/search?query='))
   const ep1 = await searchEuropePmc(EN, { fetchImpl: async () => new Response(JSON.stringify(EPMC), { status: 200 }) })
   check('searchEuropePmc：拿到 2 篇、engine=europepmc、searchedAs 记关键词', ep1.ok === true && ep1.results.length === 2 && ep1.engine === 'europepmc' && ep1.engineLabel === 'Europe PMC 论文库' && ep1.searchedAs === 'orexin sleep deprivation food intake', JSON.stringify({ ok: ep1.ok, err: ep1.error, engine: ep1.engine }).slice(0, 160))
-  // 第一次 TITLE_ABS 5 词没结果 → 减半再试
+  // 0.37.98：第一趟只比标题。真实序（咖啡提神，OpenAlex 429 时）：只比标题回《Coffee consumption and alertness: a study among office workers in Jakarta.》，
+  // 摘要兜底回的是《Academic performance…》《coffee white stem borer》这类靠摘要里 alert 凑出来的。旧断言不换语料就该换（旧测试只用同一份 EPMC 假数据，看不出来）。
+  {
+    const TITLE_HIT = { resultList: { result: [{ title: 'Coffee consumption and alertness: a study among office workers in Jakarta.', pubYear: '2024', id: '1', source: 'MED', abstractText: 'Coffee and alertness in office workers.' }] } }
+    const EP_SLOW = { resultList: { result: [{ title: 'Coffee white stem borer management', pubYear: '2023', id: '2', source: 'MED', abstractText: 'alert coffee sleep' }] } }
+    const q = 'Why does coffee make you feel more alert?'
+    let n = 0
+    const epTitle = await searchEuropePmc(q, { fetchImpl: async (url) => { n++; return new Response(JSON.stringify(n === 1 ? TITLE_HIT : EP_SLOW), { status: 200 }) } })
+    check('searchEuropePmc：标题那趟就命中，不再往下查（只查了 1 次）', epTitle.ok === true && n === 1 && epTitle.results[0].title.startsWith('Coffee consumption and alertness'), String(n))
+    const epTitleMiss = await searchEuropePmc(q, { fetchImpl: async (url) => new Response(JSON.stringify(String(url).includes('TITLE%3A') || decodeURIComponent(String(url)).includes('TITLE:') ? { hitCount: 0, resultList: { result: [] } } : EP_SLOW), { status: 200 }) })
+    check('searchEuropePmc：标题没中 → 退回 TITLE_ABS 兜底', epTitleMiss.ok === true && epTitleMiss.results[0].title.includes('white stem borer'), epTitleMiss.error || '')
+  }
+  // 0.37.98：先只比标题（TITLE:orexin* AND TITLE:sleep* …）→ 没中再 TITLE_ABS 全词 → 还没中再减半
   const epUrls = []
-  const ep2 = await searchEuropePmc(EN, { fetchImpl: async (url) => { epUrls.push(String(url)); return epUrls.length === 1 ? new Response(JSON.stringify({ hitCount: 0, resultList: { result: [] } }), { status: 200 }) : new Response(JSON.stringify(EPMC), { status: 200 }) } })
-  check('searchEuropePmc：第一趟没结果 → 去掉一半词再试', ep2.ok === true && epUrls.length === 2 && decodeURIComponent(epUrls[1]).split('TITLE_ABS').length < decodeURIComponent(epUrls[0]).split('TITLE_ABS').length, String(epUrls.length))
+  const ep2 = await searchEuropePmc(EN, { fetchImpl: async (url) => { epUrls.push(String(url)); return epUrls.length <= 2 ? new Response(JSON.stringify({ hitCount: 0, resultList: { result: [] } }), { status: 200 }) : new Response(JSON.stringify(EPMC), { status: 200 }) } })
+  check('searchEuropePmc：先比标题、再 TITLE_ABS；都没结果就减半', ep2.ok === true && epUrls.length === 3 && decodeURIComponent(epUrls[0]).includes('TITLE:') && !decodeURIComponent(epUrls[0]).includes('TITLE_ABS') && decodeURIComponent(epUrls[1]).includes('TITLE_ABS') && decodeURIComponent(epUrls[2]).split('TITLE_ABS').length < decodeURIComponent(epUrls[1]).split('TITLE_ABS').length, String(epUrls.length))
   check('searchEuropePmc：HTTP 500 → ok=false 带 500', (await searchEuropePmc(EN, { fetchImpl: async () => new Response('bad', { status: 500 }) })).error.includes('500'))
   // researchDeep：OpenAlex 429 → Europe PMC 救场，对题的留下
   const oaDownEpUp = async (url) => {

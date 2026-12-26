@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.98] — 2026-12-27
+
+- OpenAlex 限流（429）时改走 Europe PMC，这一路原来只按「标题+摘要」查每个词——摘要里 alert、sleep、coffee 遍地都是，短口语问题就被凑词的论文占满：问咖啡提神，头两条是《学术成绩》《咖啡白茎蛀虫》；问猫为什么爱睡，回《谁睡在我床上》；问熬夜后为什么更精神，回青蛙后腿肌肉。
+- Europe PMC 现在先只比标题（`TITLE:coffee* AND TITLE:alert*`，-ing/-ed 去尾再带通配，比如 drink* 才能中 drink 而不是只有 drinking）；标题没中再退回原来的 TITLE_ABS，再没中才减半词。同一时刻的 OpenAlex 仍是 429，同五题：咖啡 → 《Coffee consumption and alertness: a study among office workers in Jakarta.》（2024，第一篇就 2/2）；喝牛奶助眠 → 《Effect of a hot milk drink on movements during sleep.》《An evening milk drink…》；食欲素慢性睡眠限制 → 《No loss of orexin/hypocretin…》；咖啡因反应时 → 标题真带 reaction time 的。
+- 判定对题的分母里去掉 people / experience 这类口语主语（「为什么人老了睡得少」原来靠 people 也能算一个命中）。
+- 自测：research 243→248（+5）；全套 55 套。README 同步。
+
 ## [0.37.97] — 2026-12-27
 
 - 上一版只清了拿来检索的词，判定「对不对题」那一步还留着口语词。问「为什么咖啡能提神」（Why does coffee make you feel more alert?），分母算成 4 个（coffee/alert/**make**/**feel**），「Why does music make us feel things?」靠 make+feel 中 2 个就过了线；「后座看书为什么晕车」同理。
