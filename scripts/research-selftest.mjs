@@ -368,7 +368,10 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   check('Europe PMC 查询：across / whether 这类框架词也不进', europePmcQuery('orexin across sleep whether deprivation') === 'TITLE_ABS:"orexin" AND TITLE_ABS:"sleep" AND TITLE_ABS:"deprivation"', europePmcQuery('orexin across sleep whether deprivation'))
   // 0.37.86：常见动词也算泛词；全是泛词的问句不拿泛词去 AND 搜（关键词返回空，整句那趟自己查）。
   check('关键词：happens / affect 这些动词不进检索词', literatureKeywords('What happens to orexin neurons during chronic sleep restriction?') === 'orexin chronic sleep restriction' && literatureKeywords('How does blue light at night affect melatonin levels in teenagers?') === 'blue light night melatonin levels teenagers', literatureKeywords('What happens to orexin neurons during chronic sleep restriction?'))
-  check('关键词：全是泛词（What causes déjà vu? 的 déjà 归一去音后只剩 causes）→ 空串，不拼垃圾查询', literatureKeywords('What causes déjà vu?') === '' && literatureKeywords('What causes inflation?') === 'causes inflation', literatureKeywords('What causes déjà vu?'))
+  check('关键词：归一去音后 déjà → deja 成了真词，What causes déjà vu? 拿出来的是 deja（不再被 é 切碎）', literatureKeywords('What causes déjà vu?') === 'deja' && literatureKeywords('What causes inflation?') === 'inflation', literatureKeywords('What causes déjà vu?'))
+  // 0.37.89：core 非空但一个「锐词」都不够时，以前退到 toks，把刚滤掉的泛词又捡回来了（causes / improve / affect）。
+  check('关键词： sharp 不够时不退回带泛词的 toks', literatureKeywords('Does sleep deprivation cause cognitive impairment in humans?') === 'sleep deprivation cognitive impairment' && literatureKeywords('Can adjusting your diet improve sleep quality?') === 'adjusting diet sleep quality' && literatureKeywords('Does caffeine affect reaction time?') === 'caffeine reaction time', literatureKeywords('Does sleep deprivation cause cognitive impairment in humans?'))
+  check('关键词： sharp 只有 1 个时保留 core 里的全部真词（不只留 toks）', literatureKeywords('How does heat exposure influence cardiovascular strain?') === 'heat exposure cardiovascular strain', literatureKeywords('How does heat exposure influence cardiovascular strain?'))
   check('关键词：真词还在（creatine → creatine memory older adults）', literatureKeywords('Does creatine improve memory in older adults?') === 'creatine memory older adults', literatureKeywords('Does creatine improve memory in older adults?'))
 
   // researchDeep 带着关键词搜索的说明给模型看

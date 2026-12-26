@@ -254,12 +254,14 @@ export function literatureKeywords(query, max = 8) {
   // 这几类词放哪篇论文里都有（神经元/细胞/小鼠/下丘脑…），拿来当 AND 检索词只会把真正管用的词挤掉：
   // 实测 7 个词全上时 OpenAlex 只回 7 篇杂的；去掉它们剩 "orexin sleep deprivation food intake" 回 25 篇正题。
   const LOW_SIGNAL = new Set('neuron neurons neuronal cell cells brain hypothalamic cortex protein proteins gene genes receptor receptors pathway pathways mice mouse rat rats human humans patients animals animal'.split(' '))
-  const toks = String(query ?? '').toLowerCase().replace(/[^a-z\s-]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !STOP.has(w))
+  const toks = plainText(query).replace(/[^a-z\s-]/g, ' ').split(/\s+/).filter((w) => w.length >= 3 && !STOP.has(w))
   const core = toks.filter((w) => !GENERIC.has(w))
   // 全是泛词（「What causes déjà vu?」只剩 causes）就别拿泛词去 AND 搜了——返回空，整句那趟自己会查。
   if (core.length === 0) return ''
   const sharp = core.filter((w) => !LOW_SIGNAL.has(w))
-  const picked = sharp.length >= 2 ? sharp : core.length >= 2 ? core : toks
+  // core 已经非空（上面挡了全泛词）：sharp 不够两个就退到 core，别再退到 toks——
+  // toks 里混着刚才滤掉的泛词（「What causes déjà vu?」退到 toks 会把 causes 又捡回来）。
+  const picked = sharp.length >= 2 ? sharp : core
   return [...new Set(picked)].slice(0, max).join(' ')
 }
 
