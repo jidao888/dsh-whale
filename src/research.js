@@ -152,6 +152,17 @@ function queryTerms(q) {
 }
 
 /**
+ * 一个实词在文本里有没有出现。短英文（AI、IQ、DNA 这种 2~3 个字母）必须整词出现：
+ * 0.37.87 把它们收进词表后，「AI」会在 br**ai**n / adv**ai**nces / 中文里乱中，
+ * 「IQ」在 un**iq**ue 里也中——又被判成对题。中文和长词照旧用包含。
+ */
+function termHits(hay, term) {
+  const t = String(term ?? '')
+  if (/^[a-z0-9]{1,3}$/.test(t)) return new RegExp(`(^|[^a-z0-9])${t}([^a-z0-9]|$)`).test(hay)
+  return hay.includes(t)
+}
+
+/**
  * 查询实词在结果里命中了多少（0~1）。resultsRelevant 只看「有没有沾上一个实词」——
  * 真机那句「睡眠剥夺后食欲素神经元激活和进食量增加的动物实验」只中了「睡眠」也算对题，
  * 搜出来全是睡眠科普，线索却照常往下走。这里量覆盖率，给「这一步有没有进展」用。
@@ -163,7 +174,7 @@ export function queryCoverage(query, results) {
   if (terms.size === 0) return { ratio: 0, hit: 0, total: 0 }
   const hay = plainText(list.map((r) => `${r.title ?? ''} ${r.snippet ?? ''}`).join(' '))
   let hit = 0
-  for (const t of terms) if (hay.includes(t)) hit++
+  for (const t of terms) if (termHits(hay, t)) hit++
   return { ratio: hit / terms.size, hit, total: terms.size }
 }
 
@@ -212,7 +223,7 @@ export function resultsRelevant(query, results) {
   if (terms.size === 0) return false
   for (const r of results ?? []) {
     const hay = plainText(`${r.title ?? ''} ${r.snippet ?? ''}`)
-    for (const t of terms) if (hay.includes(t)) return true
+    for (const t of terms) if (termHits(hay, t)) return true
   }
   return false
 }

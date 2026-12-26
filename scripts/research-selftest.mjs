@@ -172,6 +172,13 @@ console.log('=== 3b. 相关性判断 / 360 解析 ===')
   check('两字母缩写 AI / IQ 进实词表：AI 问句不沾边的论文不算对题', researchMatches('AI 是什么？', [{ source: 'openalex', title: '进化和遗传学' }]) === false && queryCoverage('What is IQ?', [{ title: 'Active galactic nuclei' }]).total === 1, JSON.stringify(queryCoverage('What is IQ?', [{ title: 'Active galactic nuclei' }])))
   check('两字母缩写：标题里真有 AI / IQ 就对题', researchMatches('What is IQ?', [{ source: 'openalex', title: 'IQ and academic achievement' }]) === true && researchMatches('Why is AI dangerous?', [{ source: 'openalex', title: 'The risks of artificial intelligence' }]) === false)
   check('两字母缩写：小写的 do / it / my 不算实词', queryCoverage('do it my', [{ title: 'x' }]).total === 0)
+  // 0.37.91：两字母缩写收进词表后，hay.includes('ai') 会中 brain / advances，'iq' 会中 unique——又判对题。
+  // 2~3 个字母的英文词必须整词出现。
+  check('两字母缩写要整词算：AI 不中 brain / advances，IQ 不中 unique', researchMatches('AI 是什么？', [{ source: 'openalex', title: 'Brain research advances' }]) === false && researchMatches('AI 是什么？', [{ source: 'openalex', title: 'Main trends in medicine' }]) === false && researchMatches('What is IQ?', [{ source: 'openalex', title: 'Unique features of sleep' }]) === false, JSON.stringify(bestResultCoverage('AI 是什么？', [{ source: 'openalex', title: 'Brain research advances' }])))
+  check('两字母缩写要整词算：整词的 AI / IQ 照旧算对题', researchMatches('What is AI?', [{ source: 'openalex', title: 'AI in medicine' }]) === true && researchMatches('AI 是什么', [{ source: 'openalex', title: '使用AI的诊断系统' }]) === true && researchMatches('What is IQ?', [{ source: 'openalex', title: 'IQ and academic achievement' }]) === true)
+  check('两字母缩写要整词算：resultsRelevant 同步（AI 不中 brain）', resultsRelevant('AI 是什么？', [{ title: 'Brain research advances' }]) === false && resultsRelevant('What is AI?', [{ title: 'AI in medicine' }]) === true)
+  check('两字母缩写要整词算：DNA / RNA 这类三字母缩写也整词', researchMatches('What is DNA?', [{ source: 'openalex', title: 'GDNA repeats in yeast' }]) === false && researchMatches('What is DNA?', [{ source: 'openalex', title: 'DNA repair mechanisms' }]) === true)
+  check('英文长词照旧按包含：orexin 在 prepro-orexin 里也中', researchMatches('Does sleep deprivation affect orexin?', [{ source: 'openalex', title: 'Sleep deprivation and prepro-orexin gene expression' }]) === true)
 
   // 0.37.88：长问句搜不到时 queryCandidates 会派几个短说法重搜；精简完只剩「差别 / 原因 / 关系 / 原理」
   // 这种问法词的候选，单拿它去搜只能回来一堆更宽的垃圾（真机 22:19 那条就派出了「差别」）。
