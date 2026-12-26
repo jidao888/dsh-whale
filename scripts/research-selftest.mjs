@@ -449,6 +449,14 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   check('Europe PMC：垃圾输入返回空数组', parseEuropePmc(null).length === 0 && parseEuropePmc({ resultList: { result: [{}] } }).length === 0)
   const epUrl = EUROPEPMC_URL('TITLE_ABS:"orexin"')
   check('Europe PMC URL 指向 ebi.ac.uk 的 REST 接口', epUrl.startsWith('https://www.ebi.ac.uk/europepmc/webservices/rest/search?query='))
+  check('Europe PMC URL 可带排序（标题那趟按被引倒序），默认不变', EUROPEPMC_URL('TITLE:orexin*', 'CITED desc').includes('&sort=CITED%20desc') && !EUROPEPMC_URL('TITLE:orexin*').includes('sort='))
+  // 0.37.99：三个词的短问句只中 1 个（1/3）不算对题——「熬夜后为什么更精神」原来只凭 energetic 就收了青蛙后腿肌肉论文。
+  {
+    const ENERGY_Q = 'Why do I feel more energetic after staying up late?'
+    check('三个词的短问句：只中 1 个不算对题', researchMatches(ENERGY_Q, [{ source: 'europepmc', title: 'Development of contractile and energetic capacity in anuran hindlimb muscle during metamorphosis' }]) === false, JSON.stringify(bestResultCoverage(ENERGY_Q, [{ source: 'europepmc', title: 'Development of contractile and energetic capacity in anuran hindlimb muscle during metamorphosis' }])))
+    check('三个词的短问句：中 2 个（staying + late）仍算对题', researchMatches(ENERGY_Q, [{ source: 'europepmc', title: 'Losing sleep by staying up late leads adolescents to consume more carbohydrates' }]) === true)
+    check('两个词的短问句不受影响（猫爱睡觉：cats sleep 全中）', researchMatches('Why do cats love to sleep?', [{ source: 'europepmc', title: 'Sleep in domestic cats' }]) === true)
+  }
   const ep1 = await searchEuropePmc(EN, { fetchImpl: async () => new Response(JSON.stringify(EPMC), { status: 200 }) })
   check('searchEuropePmc：拿到 2 篇、engine=europepmc、searchedAs 记关键词', ep1.ok === true && ep1.results.length === 2 && ep1.engine === 'europepmc' && ep1.engineLabel === 'Europe PMC 论文库' && ep1.searchedAs === 'orexin sleep deprivation food intake', JSON.stringify({ ok: ep1.ok, err: ep1.error, engine: ep1.engine }).slice(0, 160))
   // 0.37.98：第一趟只比标题。真实序（咖啡提神，OpenAlex 429 时）：只比标题回《Coffee consumption and alertness: a study among office workers in Jakarta.》，
@@ -460,6 +468,7 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
     let n = 0
     const epTitle = await searchEuropePmc(q, { fetchImpl: async (url) => { n++; return new Response(JSON.stringify(n === 1 ? TITLE_HIT : EP_SLOW), { status: 200 }) } })
     check('searchEuropePmc：标题那趟就命中，不再往下查（只查了 1 次）', epTitle.ok === true && n === 1 && epTitle.results[0].title.startsWith('Coffee consumption and alertness'), String(n))
+  check('searchEuropePmc：标题那趟按被引倒序（tried 记着 sort），兜底那趟不带 sort', epTitle.tried[0].sort === 'CITED desc' && ep1.tried[0].sort === 'CITED desc', JSON.stringify(epTitle.tried.map((t) => t.sort || '-')))
     const epTitleMiss = await searchEuropePmc(q, { fetchImpl: async (url) => new Response(JSON.stringify(String(url).includes('TITLE%3A') || decodeURIComponent(String(url)).includes('TITLE:') ? { hitCount: 0, resultList: { result: [] } } : EP_SLOW), { status: 200 }) })
     check('searchEuropePmc：标题没中 → 退回 TITLE_ABS 兜底', epTitleMiss.ok === true && epTitleMiss.results[0].title.includes('white stem borer'), epTitleMiss.error || '')
   }

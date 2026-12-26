@@ -219,7 +219,10 @@ export function researchMatches(query, results) {
   // 一个实词都没拆出来（空串、全是「为什么」这种虚词、两字母缩写被丢光）时不是「全对题」——是没法判，按不对题算。
   // 0.37.92：分母去掉研究套话后，词表长的问句光靠 2 个词也容易过 0.3——「orexin 受体药治多动症」对
   // 「orexin 神经元激活…睡眠限制和连续剥夺」只中 orexin+sleep 就过了。词表 ≥6 个时还要求至少中 3 个。
-  return c.total > 0 && c.ratio >= RESEARCH_MATCH_MIN && (c.total < 6 || c.hit >= 3)
+  // 0.37.99：三个词的短问句只中 1 个（1/3 = 0.33）也过线——「熬夜之后为什么更精神」的 3 个词
+  // （energetic / staying / late）只中了 energetic，Europe PMC 回的青蛙后腿肌肉论文就被当成对题。
+  // 三个词以上至少得中两个；六个词以上仍要中三个。
+  return c.total > 0 && c.ratio >= RESEARCH_MATCH_MIN && (c.total < 3 || c.hit >= 2) && (c.total < 6 || c.hit >= 3)
 }
 
 /**
@@ -398,7 +401,15 @@ export function europePmcQuery(keywords) {
   return terms.map((w) => `TITLE_ABS:"${w}"`).join(' AND ')
 }
 
-export const EUROPEPMC_URL = (epmcQuery) => `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(epmcQuery)}&format=json&pageSize=6&resultType=core`
+export const EUROPEPMC_URL = (epmcQuery, sort = '') => `https://www.ebi.ac.uk/europepmc/webservices/rest/search?query=${encodeURIComponent(epmcQuery)}&format=json&pageSize=6&resultType=core${sort ? `&sort=${encodeURIComponent(sort)}` : ''}`
+
+/**
+ * 标题那趟按被引排序：Europe PMC 默认的「最新优先」让「orexin 在睡眠里是什么角色」前排全是 2026 年
+ * 刚发的受体拮抗剂综述（连一条 2027 年的勘误、Panax ginseng 提取物都在内）；按被引倒序是
+ * 《Narcolepsy in orexin knockout mice》(1999, 2207 次)、《The sleep disorder canine narcolepsy is caused by a mutation
+ * in the hypocretin (orexin) receptor 2 gene》——那才是这道题要的经典。TITLE_ABS 兜底那趟仍按默认相关度。
+ */
+export const EUROPEPMC_CITED_SORT = 'CITED desc'
 
 /**
  * 只查标题的 Europe PMC 查询，每个关键词带前缀通配（TITLE:coffee* AND TITLE:alert*）。
@@ -478,15 +489,16 @@ export async function searchEuropePmc(query, opts = {}) {
   const candidates = []
   // 先只比标题（0.37.98）：摘要是整段话，alert / sleep / coffee 这种词在摘要里遍地都是，
   // 短口语问题（咖啡提神、猫爱睡觉）会被《学术成绩》《谁睡在我床上》这类凑词论文占满。
-  if (rows.length > 0) candidates.push(europePmcTitleQuery(kw))
-  if (rows.length > 0) candidates.push(europePmcQuery(kw))
-  if (rows.length >= 4) candidates.push(europePmcQuery(rows.slice(0, Math.max(3, Math.ceil(rows.length / 2))).join(' ')))
+  // 标题那趟按被引倒序（0.37.99）：默认的最新优先会先排 2026 年的新文章（连勘误都排进来）。
+  if (rows.length > 0) candidates.push({ as: europePmcTitleQuery(kw), sort: EUROPEPMC_CITED_SORT })
+  if (rows.length > 0) candidates.push({ as: europePmcQuery(kw), sort: '' })
+  if (rows.length >= 4) candidates.push({ as: europePmcQuery(rows.slice(0, Math.max(3, Math.ceil(rows.length / 2))).join(' ')), sort: '' })
   const tried = []
   let last = null
-  for (const as of candidates) {
+  for (const { as, sort } of candidates) {
     if (!as) continue
-    const got = await fetchEuropePmc(EUROPEPMC_URL(as), q, limit, opts)
-    tried.push({ engine: 'europepmc', ok: got.ok, ...(got.ok ? { count: got.results.length } : { error: got.error }), keyword: kw })
+    const got = await fetchEuropePmc(EUROPEPMC_URL(as, sort), q, limit, opts)
+    tried.push({ engine: 'europepmc', ok: got.ok, ...(got.ok ? { count: got.results.length } : { error: got.error }), keyword: kw, ...(sort ? { sort } : {}) })
     if (got.ok) {
       return { ok: true, query: q, results: got.results, engine: 'europepmc', engineLabel: 'Europe PMC 论文库', searchedAs: kw, keywordSearch: true, tried }
     }

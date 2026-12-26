@@ -11,6 +11,12 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.99] — 2026-12-27
+
+- 三个词的短问句只中 1 个（1/3 = 0.33）也算对题：问「熬夜之后为什么更精神」，`energetic` 一个词就把青蛙后腿肌肉的论文放行了。现在三个词以上至少中两个（六个词以上仍要三个）；「猫爱睡觉」两个词全中不受影响。
+- Europe PMC 标题那趟原来按默认最新排序：问「orexin 在睡眠里是什么角色」，前排是 2027 年的勘误和 2026 年的胖大海提取物，经典论文一个没有。改成 `sort=CITED desc` 后是《Narcolepsy in orexin knockout mice》(1999, 2207 次)、《The sleep disorder canine narcolepsy is caused by a mutation in the hypocretin (orexin) receptor 2 gene》(1999, 1761 次)、《Amyloid-beta dynamics are regulated by orexin and the sleep-wake cycle》(2009)。猫为什么爱睡 → 《Dorsal raphe neurons: depression of firing during sleep in cats》(1976, 575 次)；鲸鱼为什么唱歌 → 《Only male fin whales sing loud songs》(2002, 102 次)。TITLE_ABS 兜底那趟仍按相关度。
+- 自测：research 248→253（+5）；全套 55 套。
+
 ## [0.37.98] — 2026-12-27
 
 - OpenAlex 限流（429）时改走 Europe PMC，这一路原来只按「标题+摘要」查每个词——摘要里 alert、sleep、coffee 遍地都是，短口语问题就被凑词的论文占满：问咖啡提神，头两条是《学术成绩》《咖啡白茎蛀虫》；问猫为什么爱睡，回《谁睡在我床上》；问熬夜后为什么更精神，回青蛙后腿肌肉。
