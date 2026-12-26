@@ -66,6 +66,23 @@ console.log('=== 2. 成长只由真实事件推动（可以追溯「因为什么
     growByEvent(g4, 'mind', '刚开始')
     check('没满不溢出', g4.traits.control === 0.5 && g4.traits.curiosity > 0.2, JSON.stringify(g4.traits))
   }
+  // 0.37.90：真机好奇/表达/掌控/新鲜/喜 都到 1 了，SPILL 的两个候选也满了——连续 10 条 mind 又是 1→1。
+  // 每条链再往后接一个说得通的去向，都满了才停。
+  {
+    const full = { curiosity: 1, novelty: 1, expression: 1, control: 1, joy: 1, connection: 0.496, desire: 0.16, rest: 0.08, sorrow: 0.08 }
+    const g5 = { traits: { ...full }, events: [] }
+    const r5 = growByEvent(g5, 'mind', '真机现在的情形', at(12))
+    check('真机好奇/掌控/新鲜全满 → mind 溢出到欲', r5.spill && r5.spill.key === 'desire' && g5.traits.desire > 0.16, JSON.stringify(r5.spill))
+    const g6 = { traits: { ...full }, events: [] }
+    const r6 = growByEvent(g6, 'speak', '真机现在的情形', at(13))
+    check('真机表达/新鲜/掌控全满 → speak 溢出到亲近', r6.spill && r6.spill.key === 'connection' && g6.traits.connection > 0.496, JSON.stringify(r6.spill))
+    const g7 = { traits: { ...full, desire: 1 }, events: [] }
+    const r7 = growByEvent(g7, 'mind', '全满了', at(14))
+    check('整条链都满了才停（不编假变化）', !r7.spill && r7.after === 1, JSON.stringify(r7))
+    const g8 = { traits: { ...full }, events: [] }
+    const r8 = growByEvent(g8, 'reply', '回了主人', at(15))
+    check('reply 主项亲近没满 → 先涨亲近，不溢出', !r8.spill && r8.key === 'connection' && r8.after > r8.before, JSON.stringify(r8))
+  }
 }
 
 console.log('')

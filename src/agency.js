@@ -70,8 +70,11 @@ export function growByEvent(growth, kind, detail = '', now = Date.now()) {
   growth.traits[spec.key] = Math.round(after * 1000) / 1000
   // 2026-12-21：好奇已经 100%，之后 22 条事件全是 1→1 —— 成长成了摆设。
   // 这一项满了就把这次经历「溢出」到同类能力的下一项，并记进事件（spill）。
-  const SPILL = { mind: ['control', 'novelty'], speak: ['novelty', 'control'], reply: ['expression', 'control'] }
-  const SPILL_LABELS = { curiosity: '好奇', novelty: '新鲜', expression: '表达', connection: '亲近', rest: '休息', control: '掌控' }
+  // 2026-12-27：只溢出到两个候选都满了以后又全线 1→1（好奇/掌控/新鲜都到顶）。
+  // 每条链再往后接一个说得通的去向：琢磨多了会生出更想要弄明白的念头（欲），
+  // 说出心里话/回了主人会让亲近再挪一点。到顶是有限的，真的都满了才停。
+  const SPILL = { mind: ['control', 'novelty', 'desire'], speak: ['novelty', 'control', 'connection'], reply: ['expression', 'control', 'joy'] }
+  const SPILL_LABELS = { curiosity: '好奇', novelty: '新鲜', expression: '表达', connection: '亲近', rest: '休息', control: '掌控', desire: '欲', joy: '喜' }
   let spill = null
   if (after - before < 0.002) {
     for (const key of SPILL[kind] ?? []) {
