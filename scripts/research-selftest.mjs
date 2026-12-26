@@ -336,6 +336,17 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   // 译成 "Why do you feel more like eating when you're extremely tired?"，带着 feel/like/extremely 去查，
   // Europe PMC 回的进食障碍筛查访谈凑出 3/5 被判对题；去掉后剩 eating tired，OpenAlex 回真讲累和吃的。
   check('关键词：feel / like / extremely / really 不进检索词', literatureKeywords('Why do you feel more like eating when you\'re extremely tired?') === 'eating tired' && literatureKeywords('Why do people really feel like sleeping in winter?') === 'sleeping winter' && literatureKeywords('I felt like crying after a long sleep') === 'crying long sleep', literatureKeywords('Why do you feel more like eating when you\'re extremely tired?'))
+  // 0.37.97：love / make / help / need 这些口语动词也会把检索带偏（Why do cats love to sleep? → cats love sleep 回来 Cats or dogs、Why Does Love Tear Us Apart?）。
+  check('关键词：love / make / help / need 不进检索词', literatureKeywords('Why do cats love to sleep?') === 'cats sleep' && literatureKeywords('Why does coffee make you feel more alert?') === 'coffee alert' && literatureKeywords('Does drinking milk really help you sleep?') === 'drinking milk sleep' && literatureKeywords('Why do we need to sleep?') === 'sleep' && literatureKeywords('What makes us yawn?') === 'yawn' && literatureKeywords('Does music help plants grow?') === 'music plants grow', JSON.stringify([literatureKeywords('Why do cats love to sleep?'), literatureKeywords('Why does coffee make you feel more alert?'), literatureKeywords('Does drinking milk really help you sleep?'), literatureKeywords('Why do we need to sleep?'), literatureKeywords('What makes us yawn?'), literatureKeywords('Does music help plants grow?')]))
+  // 0.37.97：判定对题时也一样。咖啡+警觉若带着 make/feel/really，分母 4、命中 2（make+feel）就会放
+  // 「Why does music make us feel things?」这类过线；去掉后只认 coffee+alert，真讲咖啡与警觉的才过。
+  {
+    const CQ = 'Why does coffee make you feel more alert?'
+    check('判定对题：口语词不进分母（coffee alert 两个词）', queryCoverage(CQ, [{ title: 'x' }]).total === 2)
+    check('判定对题：咖啡+警觉的论文过线', researchMatches(CQ, [{ source: 'crossref', title: 'Coffee consumption and alertness: a study among office workers in Jakarta' }]) === true && researchMatches(CQ, [{ source: 'crossref', title: 'Investigation of the Effects of Coffee on Alertness and Performance during the Day and Night' }]) === true)
+    check('回归：靠 make/feel 凑的「音乐让人有感觉」「后座看书让人恶心」不再过线', researchMatches(CQ, [{ source: 'crossref', title: 'Why does music make us feel things?' }]) === false && researchMatches(CQ, [{ source: 'crossref', title: 'Curious Kids: why does reading in the back seat make you feel sick?' }]) === false, JSON.stringify(bestResultCoverage(CQ, [{ source: 'crossref', title: 'Why does music make us feel things?' }])))
+    check('回归：真讲咖啡反应时的论文不被误杀（没对着 alert，但咖啡+警觉确实挨着）', researchMatches(CQ, [{ source: 'openalex', title: 'The effects of caffeine on alertness and performance' }]) === true)
+  }
 
   // 两趟查：整句 search= 回的（4 条、两条没摘要、覆盖率 0.4）不如关键词过滤（filter=）回的（覆盖率 0.8）好——取好的那趟
   const FILTER_HIT = {

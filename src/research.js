@@ -143,7 +143,10 @@ function queryTerms(q) {
   // 英文问句里总带着「激活/增减/作用/引起/差异/时长/实验设计」这类研究套话。它们放哪篇论文标题里都常见，
   // 却把分母撑大：真机翻译出来的问句 14 个词里 5 个是套话，真讲 orexin 睡眠剥夺的标题只中 3~4 个（0.21~0.29）被判不对题。
   // 套话不当命中也不进分母；单靠「orexin + sleep」两个词的药物论文仍会被 researchMatches 的最少 3 个命中拦下。
-  const FRAMING = new Set('activation activated activate activates increased increase increases increasing decreased decrease decreases effect effects affect affects affected affecting role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce caused cause causes result results study studies research review using used via following lead leads leading differences difference durations duration designs design experimental experiments comparative'.split(' '))
+  // 2026-12-27 05:33：口语里的 feel like / make you / really / help / need 也不是研究词。带着它们判覆盖，
+  // 「Why does coffee make you feel more alert?」的咖啡+警觉被判成靠 make+feel 命中（4 词里中 2 个），
+  // Crossref 回的《Why does music make us feel things?》就过了线；去掉后只剩 coffee alert，杂的 0 命中。
+  const FRAMING = new Set('activation activated activate activates increased increase increases increasing decreased decrease decreases effect effects affect affects affected affecting role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce caused cause causes result results study studies research review using used via following lead leads leading differences difference durations duration designs design experimental experiments comparative feel feels feeling felt like likes liked liking love loves loved loving make makes made making help helps helped helping need needs needed needing really quite very extremely'.split(' '))
   for (const w of s.match(/[a-z][a-z0-9-]{2,}/g) ?? []) if (!STOP.has(w) && !FRAMING.has(w)) out.add(w)
   // 两字母的缩写（AI / IQ / MS）被上面「至少 3 个字母」的门槛整个丢掉，terms 就空了；
   // queryCoverage 对空词表返回 total=0、ratio=1，researchMatches 于是把随便一篇论文都判成对题。
@@ -278,7 +281,10 @@ export function literatureKeywords(query, max = 8) {
   // 译成 "Why do you feel more like eating when you're extremely tired?"，留下的 feel/like/extremely 跟 eating/disordered
   // 凑出三四个命中，Europe PMC 回的进食障碍筛查访谈全被判对题。去掉后只剩 eating tired，OpenAlex 回的是
   // "Tired? Watch What You Eat" / "When hungry eat, when tired sleep!" 这类真讲累和吃的。
-  const GENERIC = new Set('activation activated increase increased increases increasing decrease decreased effect effects affect affects affected affecting improve improves improved improving reduce reduces reduced reducing role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce lead leads leading cause causes caused result results study studies research review using used via following whether differences difference durations experimental designs design people happens happen happened happening get gets getting some feel feels feeling felt like likes liked liking extremely really quite very'.split(' '))
+  // 2026-12-27 05:24：「Why do cats love to sleep?」带 love 去查，前几条是 "Cats or dogs"、"Why Does Love Tear Us Apart?"；
+  // 去掉后 cats sleep 回的是 "Cat sleep: A unique first night effect" 这类真讲猫睡觉的。make / help / need 同理
+  // （"What makes us yawn?" 带 makes 回的是杂的，去掉剩 yawn 就是 Yawning 的综述）。
+  const GENERIC = new Set('activation activated increase increased increases increasing decrease decreased effect effects affect affects affected affecting improve improves improved improving reduce reduces reduced reducing role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce lead leads leading cause causes caused result results study studies research review using used via following whether differences difference durations experimental designs design people happens happen happened happening get gets getting some feel feels feeling felt like likes liked liking extremely really quite very love loves loved loving help helps helped helping make makes made making need needs needed needing'.split(' '))
   // 这几类词放哪篇论文里都有（神经元/细胞/小鼠/下丘脑…），拿来当 AND 检索词只会把真正管用的词挤掉：
   // 实测 7 个词全上时 OpenAlex 只回 7 篇杂的；去掉它们剩 "orexin sleep deprivation food intake" 回 25 篇正题。
   const LOW_SIGNAL = new Set('neuron neurons neuronal cell cells brain hypothalamic cortex protein proteins gene genes receptor receptors pathway pathways mice mouse rat rats human humans patients animals animal'.split(' '))

@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.97] — 2026-12-27
+
+- 上一版只清了拿来检索的词，判定「对不对题」那一步还留着口语词。问「为什么咖啡能提神」（Why does coffee make you feel more alert?），分母算成 4 个（coffee/alert/**make**/**feel**），「Why does music make us feel things?」靠 make+feel 中 2 个就过了线；「后座看书为什么晕车」同理。
+- `queryTerms` 的 `FRAMING` 也加上 feel / like / love / make / help / need / really / extremely 这些——不当命中、不进分母。现在只认 coffee+alert，咖啡与警觉的论文照过，「音乐让人有感觉」这类靠着介词动词凑数的 0 命中被拦。
+- 另外把 `literatureKeywords` 的 `GENERIC` 补上 love / make / help / need 各变形：真机「Why do cats love to sleep?」原来拿 cats love sleep 搜回 "Cats or dogs"、"Why Does Love Tear Us Apart?"；现在剩 cats sleep，OpenAlex 回《Cat sleep: A unique first night effect》。「喝牛奶助眠」也回到《Effect of a Hot Milk Drink on Movements During Sleep》《The Effects of Milk and Dairy Products on Sleep》。
+- 自测：research 238→243（+5）；全套 55 套。
+
 ## [0.37.96] — 2026-12-27
 
 - 口语里的「feel like …」「really / extremely …」不是检索词。实机问「为什么困到不行的时候反而更想吃东西」，译成 *Why do you feel more like eating when you're extremely tired?* 后，`literatureKeywords` 留下 `feel like eating extremely tired`；欧洲 PMC 拿这组词去掉半句后回的进食障碍筛查访谈（"It didn't feel like they cared…"）靠 feel / like / eating 凑出 3/5，反被判成对题，OpenAlex 那趟真对题的却因覆盖不够被扔掉。
