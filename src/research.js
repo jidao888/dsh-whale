@@ -456,6 +456,13 @@ export async function searchEuropePmc(query, opts = {}) {
  */
 export const CROSSREF_URL = (q) => `https://api.crossref.org/works?query.bibliographic=${encodeURIComponent(q)}&rows=8&select=title,DOI,issued,is-referenced-by-count,abstract,type,container-title,author`
 
+/**
+ * Crossref 的按标题查：拿 literatureKeywords 挑出来的实词（sleep deprivation appetite healthy）只比标题。
+ * 整句 bibliographic 常被 "healthy humans"、"does ... increase" 带偏（实测食欲那道回的是 NK 细胞、医疗差错）；
+ * 按标题查前三就是 Sleep Deprivation and Central Appetite Regulation / Slimming Slumber? How Sleep Deprivation Manipulates Appetite。
+ */
+export const CROSSREF_TITLE_URL = (kw) => `https://api.crossref.org/works?query.title=${encodeURIComponent(kw)}&rows=8&select=title,DOI,issued,is-referenced-by-count,abstract,type,container-title,author`
+
 /** 只要论文这一类的条目：Crossref 还会回 peer-review（某某稿的审稿意见）、dataset、component（图注）。 */
 const CROSSREF_TYPES = new Set(['journal-article', 'book-chapter', 'proceedings-article', 'posted-content', 'report'])
 
@@ -479,8 +486,26 @@ export function parseCrossref(json, limit = 4) {
   return out
 }
 
+async function fetchCrossref(url, q, limit, opts) {
+  const fetchImpl = typeof opts.fetchImpl === 'function' ? opts.fetchImpl : globalThis.fetch
+  try {
+    const res = await fetchImpl(url, {
+      headers: { 'user-agent': 'dsh-whale/0.37.94 (https://github.com/jidao888/dsh-whale)', accept: 'application/json' },
+      signal: AbortSignal.timeout(Number(opts.timeoutMs) || 15000),
+    })
+    if (!res.ok) return { ok: false, error: `Crossref HTTP ${res.status}` }
+    const json = await res.json()
+    const results = parseCrossref(json, limit)
+    if (results.length === 0) return { ok: false, error: 'Crossref 没搜到论文', results: [] }
+    return { ok: true, results }
+  } catch (error) {
+    return { ok: false, error: String(error?.message ?? error) }
+  }
+}
+
 /**
- * 去 Crossref 翻一遍。失败不抛，返回 { ok:false, error, results:[], tried:[] }。
+ * 去 Crossref 翻一遍：整句（query.bibliographic）一趟，去掉虚词/套话/泛词的关键词按标题（query.title）再一趟。
+ * 两趟都按原问句的单篇最高覆盖率挑好的（和 OpenAlex 选趟同一把尺）。失败不抛，返回 { ok:false, error, results:[], tried:[] }。
  */
 export async function searchCrossref(query, opts = {}) {
   const q = String(query ?? '').trim()
@@ -488,22 +513,24 @@ export async function searchCrossref(query, opts = {}) {
   const fetchImpl = 'fetchImpl' in opts ? opts.fetchImpl : globalThis.fetch
   if (typeof fetchImpl !== 'function') return { ok: false, error: '没有 fetch', query: q, results: [], tried: [] }
   const limit = Number(opts.limit) || 4
-  const tried = [{ engine: 'crossref', ok: false }]
-  try {
-    const res = await fetchImpl(CROSSREF_URL(q), {
-      headers: { 'user-agent': 'dsh-whale/0.37.93 (https://github.com/jidao888/dsh-whale)', accept: 'application/json' },
-      signal: AbortSignal.timeout(Number(opts.timeoutMs) || 15000),
-    })
-    if (!res.ok) { tried[0].error = `HTTP ${res.status}`; return { ok: false, error: `Crossref HTTP ${res.status}`, query: q, results: [], tried } }
-    const json = await res.json()
-    const results = parseCrossref(json, limit)
-    if (results.length === 0) { tried[0].error = '没搜到论文'; return { ok: false, error: 'Crossref 没搜到论文', query: q, results: [], tried } }
-    tried[0] = { engine: 'crossref', ok: true, count: results.length }
-    return { ok: true, query: q, results, engine: 'crossref', engineLabel: 'Crossref 论文库', tried }
-  } catch (error) {
-    const msg = String(error?.message ?? error)
-    tried[0].error = msg
-    return { ok: false, error: msg, query: q, results: [], tried }
+  const attempts = []
+  const first = await fetchCrossref(CROSSREF_URL(q), q, limit, opts)
+  attempts.push({ as: q, via: 'bibliographic', ...first })
+  const kw = literatureKeywords(q)
+  if (kw && kw !== q.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim()) {
+    const second = await fetchCrossref(CROSSREF_TITLE_URL(kw), q, limit, opts)
+    attempts.push({ as: kw, via: 'title', ...second })
+  }
+  const tried = attempts.map((a) => a.ok
+    ? { engine: 'crossref', ok: true, count: a.results.length, via: a.via, ...(a.via === 'title' ? { keyword: a.as } : {}) }
+    : { engine: 'crossref', ok: false, error: a.error, via: a.via })
+  const good = attempts.filter((a) => a.ok)
+  if (good.length === 0) return { ok: false, error: attempts[attempts.length - 1].error || 'Crossref 没搜到论文', query: q, results: [], tried }
+  const score = (a) => bestResultCoverage(q, a.results).ratio + 0.001 * a.results.filter((r) => r.hasAbstract).length
+  const best = good.slice().sort((a, b) => score(b) - score(a))[0]
+  return {
+    ok: true, query: q, results: best.results, engine: 'crossref', engineLabel: 'Crossref 论文库', tried,
+    ...(best.via === 'title' && best.as !== q ? { searchedAs: best.as, keywordSearch: true } : {}),
   }
 }
 

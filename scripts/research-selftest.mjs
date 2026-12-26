@@ -8,7 +8,7 @@ import {
   queryCoverage, researchMatches, parseOpenAlex, abstractFromInverted, searchLiterature,
   translateToEnglish, parseMyMemory, researchDeep, literatureKeywords,
   europePmcQuery, parseEuropePmc, searchEuropePmc, EUROPEPMC_URL, bestResultCoverage, RESEARCH_MATCH_MIN, nextStepHint,
-  queryCandidates, parseCrossref, searchCrossref, CROSSREF_URL,
+  queryCandidates, parseCrossref, searchCrossref, CROSSREF_URL, CROSSREF_TITLE_URL,
 } from '../src/research.js'
 
 let pass = 0, fail = 0
@@ -474,6 +474,32 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   const cr1 = await searchCrossref(EN, { fetchImpl: async () => new Response(JSON.stringify(CROSSREF_OK), { status: 200 }) })
   check('searchCrossref：ok、engine=crossref、标签=Crossref 论文库', cr1.ok === true && cr1.engine === 'crossref' && cr1.engineLabel === 'Crossref 论文库' && cr1.results.length === 2 && cr1.tried[0].count === 2, JSON.stringify(cr1).slice(0, 200))
   check('searchCrossref：没条目 → ok=false；HTTP 500 带 500；抛错不炸', (await searchCrossref(EN, { fetchImpl: async () => new Response('{"message":{"items":[]}}', { status: 200 }) })).ok === false && (await searchCrossref(EN, { fetchImpl: async () => new Response('bad', { status: 500 }) })).error.includes('500') && (await searchCrossref(EN, { fetchImpl: async () => { throw new Error('fetch failed') } })).ok === false)
+
+  // 0.37.94：整句 bibliographic 会被 healthy humans / does ... increase 带偏（实测食欲那道回 NK 细胞、医疗差错），
+  // 再加一趟按 literatureKeywords 挑的实词查标题；两趟按同一把尺（单篇最高覆盖率）选胜者。
+  {
+    const APPETITE_Q = 'Does sleep deprivation increase appetite in healthy humans?'
+    const crJunk = { message: { items: [
+      { title: ['Total Sleep Deprivation Induces an Acute and Transient Increase in NK Cell Activity'], DOI: '10.1/nk', issued: { 'date-parts': [[2001]] }, 'is-referenced-by-count': 5, type: 'journal-article' },
+      { title: ['Does Sleep Deprivation Increase Medical Errors?'], DOI: '10.1/err', issued: { 'date-parts': [[2003]] }, 'is-referenced-by-count': 9, type: 'journal-article' },
+    ] } }
+    const crTitle = { message: { items: [
+      { title: ['Sleep Deprivation and Central Appetite Regulation'], DOI: '10.1/app', issued: { 'date-parts': [[2022]] }, 'is-referenced-by-count': 12, type: 'journal-article' },
+      { title: ['Slimming Slumber? How Sleep Deprivation Manipulates Appetite and Weight'], DOI: '10.1/slim', issued: { 'date-parts': [[2010]] }, 'is-referenced-by-count': 40, type: 'journal-article' },
+    ] } }
+    const crUrls = []
+    const twoCr = await searchCrossref(APPETITE_Q, { fetchImpl: async (url) => { crUrls.push(String(url)); return new Response(JSON.stringify(String(url).includes('query.title=') ? crTitle : crJunk), { status: 200 }) } })
+    check('Crossref 两趟：整句那趟回 NK 细胞/医疗差错，按标题那趟回真对题的两篇 → 选标题那趟', twoCr.ok === true && crUrls.length === 2 && crUrls[1].includes('query.title=sleep%20deprivation%20appetite%20healthy') && twoCr.results[0].title === 'Sleep Deprivation and Central Appetite Regulation' && twoCr.searchedAs === 'sleep deprivation appetite healthy' && twoCr.keywordSearch === true, JSON.stringify({ urls: crUrls.map((u) => u.slice(0, 110)), titles: twoCr.results.map((r) => r.title.slice(0, 40)), searchedAs: twoCr.searchedAs }))
+    check('Crossref 两趟：tried 记着两趟各回了多少', twoCr.tried.length === 2 && twoCr.tried[0].via === 'bibliographic' && twoCr.tried[0].ok === true && twoCr.tried[1].via === 'title' && twoCr.tried[1].ok === true && twoCr.tried[1].keyword === 'sleep deprivation appetite healthy', JSON.stringify(twoCr.tried))
+    // 整句那趟已经对题、比标题那趟好 → 选整句，不记 searchedAs
+    const betterWhole = await searchCrossref(APPETITE_Q, { fetchImpl: async (url) => new Response(JSON.stringify(String(url).includes('query.title=') ? crTitle : { message: { items: [{ title: ['Sleep deprivation increases appetite in healthy humans'], DOI: '10.1/whole', issued: { 'date-parts': [[2019]] }, 'is-referenced-by-count': 3, type: 'journal-article' }] } }), { status: 200 }) })
+    check('Crossref 两趟：整句那趟更好就用整句，不记 searchedAs', betterWhole.results[0].title === 'Sleep deprivation increases appetite in healthy humans' && !betterWhole.searchedAs && !betterWhole.keywordSearch, JSON.stringify({ titles: betterWhole.results.map((r) => r.title), searchedAs: betterWhole.searchedAs }))
+    // 整句那趟 500、标题那趟成功 → 仍能拿到对题结果
+    const oneDown = await searchCrossref(APPETITE_Q, { fetchImpl: async (url) => String(url).includes('query.title=') ? new Response(JSON.stringify(crTitle), { status: 200 }) : new Response('bad', { status: 503 }) })
+    check('Crossref 两趟：整句那趟挂了、标题那趟成功 → 照样 ok，tried 里整句那条带 503', oneDown.ok === true && oneDown.results[0].title === 'Sleep Deprivation and Central Appetite Regulation' && oneDown.tried[0].ok === false && /503/.test(oneDown.tried[0].error || ''), JSON.stringify(oneDown.tried))
+    check('Crossref：问句里没有可当关键词的实词（全是泛词）→ 只跑整句那趟', (await searchCrossref('What affects what?', { fetchImpl: async () => new Response(JSON.stringify(crJunk), { status: 200 }) })).tried.length === 1)
+    check('Crossref 标题查询 URL 用 query.title 且编码关键词', CROSSREF_TITLE_URL('sleep deprivation appetite').startsWith('https://api.crossref.org/works?query.title=sleep%20deprivation%20appetite'))
+  }
 
   // 三张网：OpenAlex 429 → Europe PMC 回的是不对题的 → Crossref 那篇真对题的接住
   const TR_EN2 = 'Is the activation of orexin neurons caused by sleep restriction or by continuous deprivation? What are the differences in the animals and durations used in the two experimental designs?'

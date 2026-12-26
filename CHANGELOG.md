@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.94] — 2026-12-27
+
+- Crossref 上一版只按整句查（`query.bibliographic`），常被问句里的“healthy humans”“does … increase”带偏：问「睡眠剥夺会增加健康人的食欲吗」，前几条是 NK 细胞活性、医疗差错，真正讲食欲的两篇排在后面。
+- 现在 Crossref 也查两趟：整句一趟，再拿 `literatureKeywords` 挑出的关键词按标题（`query.title`）查一趟；两趟按同一把尺（单篇最高覆盖率）挑胜者，按标题那趟赢了就记 `searchedAs`。和 OpenAlex 一个套路。
+- 真接口六题（04:39）：食欲 → 《Sleep Deprivation and Central Appetite Regulation》《Slimming Slumber? How Sleep Deprivation Manipulates Appetite and Weight》；咖啡因反应时 → 1936/2024 三篇标题带 reaction time 的；鲸鱼唱歌 → 《Why Do Whales Sing?》；食欲素长问句整句那趟已赢（2008 prepro-orexin 排第一），不受影响。
+- 自测：research 227→233（+6）；全套 55 套。README 同步。
+
 ## [0.37.93] — 2026-12-27
 
 - 论文这条路的第三张网：OpenAlex 按 IP 限流（429）、Europe PMC 的 TITLE_ABS 全词 AND 又会把长问句削成「orexin + sleep」两个泛词，回来全是热量限制、百里醌、机器人平台——两个都靠不住的时候，同一道题就一直没有对题的结果。
