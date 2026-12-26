@@ -332,6 +332,10 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   check('关键词：insomnia in older adults 只留 insomnia older adults', literatureKeywords('What causes insomnia in older adults?') === 'insomnia older adults', literatureKeywords('What causes insomnia in older adults?'))
   check('关键词：英文散文问句 "Does sleep deprivation increase appetite in healthy humans?"', literatureKeywords('Does sleep deprivation increase appetite in healthy humans?') === 'sleep deprivation appetite healthy', literatureKeywords('Does sleep deprivation increase appetite in healthy humans?'))
   check('关键词：空串/没有内容词不炸', literatureKeywords('') === '' && literatureKeywords('how do why') === '')
+  // 0.37.96：口语里的 feel/like/really/extremely 不是检索词。真机「为什么困到不行的时候反而更想吃东西」
+  // 译成 "Why do you feel more like eating when you're extremely tired?"，带着 feel/like/extremely 去查，
+  // Europe PMC 回的进食障碍筛查访谈凑出 3/5 被判对题；去掉后剩 eating tired，OpenAlex 回真讲累和吃的。
+  check('关键词：feel / like / extremely / really 不进检索词', literatureKeywords('Why do you feel more like eating when you\'re extremely tired?') === 'eating tired' && literatureKeywords('Why do people really feel like sleeping in winter?') === 'sleeping winter' && literatureKeywords('I felt like crying after a long sleep') === 'crying long sleep', literatureKeywords('Why do you feel more like eating when you\'re extremely tired?'))
 
   // 两趟查：整句 search= 回的（4 条、两条没摘要、覆盖率 0.4）不如关键词过滤（filter=）回的（覆盖率 0.8）好——取好的那趟
   const FILTER_HIT = {

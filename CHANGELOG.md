@@ -11,6 +11,12 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.96] — 2026-12-27
+
+- 口语里的「feel like …」「really / extremely …」不是检索词。实机问「为什么困到不行的时候反而更想吃东西」，译成 *Why do you feel more like eating when you're extremely tired?* 后，`literatureKeywords` 留下 `feel like eating extremely tired`；欧洲 PMC 拿这组词去掉半句后回的进食障碍筛查访谈（"It didn't feel like they cared…"）靠 feel / like / eating 凑出 3/5，反被判成对题，OpenAlex 那趟真对题的却因覆盖不够被扔掉。
+- `GENERIC` 加上 feel / feels / feeling / felt / like / likes / liked / liking 和 extremely / really / quite / very。同问现在剩 `eating tired`，OpenAlex 选中的是《Tired? Watch What You Eat》《When hungry eat, when tired sleep!》。
+- 自测：research 237→238；全套 55 套。
+
 ## [0.37.95] — 2026-12-27
 
 - OpenAlex 也会把挂在论文旁边的杂项当结果：审稿意见（`peer-review`，标题是 "Review for \"No loss of orexin/hypocretin…\""）、作者回复/决定信（`paratext`）、勘误（`erratum`）。真机 04:49 问「慢性睡眠限制下食欲素神经元会怎样」，前三条里两条是审稿意见，真正的论文排在后面、拿到 4 条就截断了——只剩 1 篇。

@@ -274,7 +274,11 @@ const OPENALEX_SKIP_TYPES = new Set(['peer-review', 'paratext', 'erratum', 'supp
  */
 export function literatureKeywords(query, max = 8) {
   const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an two between versus vs during compared compare comparison across among whether within without including'.split(' '))
-  const GENERIC = new Set('activation activated increase increased increases increasing decrease decreased effect effects affect affects affected affecting improve improves improved improving reduce reduces reduced reducing role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce lead leads leading cause causes caused result results study studies research review using used via following whether differences difference durations experimental designs design people happens happen happened happening get gets getting some'.split(' '))
+  // 口语里的「feel like …」「really / extremely …」不是检索词：真机把「为什么困到不行的时候反而更想吃东西」
+  // 译成 "Why do you feel more like eating when you're extremely tired?"，留下的 feel/like/extremely 跟 eating/disordered
+  // 凑出三四个命中，Europe PMC 回的进食障碍筛查访谈全被判对题。去掉后只剩 eating tired，OpenAlex 回的是
+  // "Tired? Watch What You Eat" / "When hungry eat, when tired sleep!" 这类真讲累和吃的。
+  const GENERIC = new Set('activation activated increase increased increases increasing decrease decreased effect effects affect affects affected affecting improve improves improved improving reduce reduces reduced reducing role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce lead leads leading cause causes caused result results study studies research review using used via following whether differences difference durations experimental designs design people happens happen happened happening get gets getting some feel feels feeling felt like likes liked liking extremely really quite very'.split(' '))
   // 这几类词放哪篇论文里都有（神经元/细胞/小鼠/下丘脑…），拿来当 AND 检索词只会把真正管用的词挤掉：
   // 实测 7 个词全上时 OpenAlex 只回 7 篇杂的；去掉它们剩 "orexin sleep deprivation food intake" 回 25 篇正题。
   const LOW_SIGNAL = new Set('neuron neurons neuronal cell cells brain hypothalamic cortex protein proteins gene genes receptor receptors pathway pathways mice mouse rat rats human humans patients animals animal'.split(' '))
