@@ -4009,6 +4009,7 @@ const indexEvent = (session, event) => {
         if (prev) { const h = nextStepHint(String(prev.text)); if (h) cands.push({ at: Number(prev.at) || 0, hint: h }) }
         const lastThought = [...(stateStore.value.notebook ?? [])].reverse().find((n) => n && n.kind === 'thought' && String(n.text ?? '').trim())
         if (lastThought) { const h = nextStepHint(String(lastThought.text)); if (h) cands.push({ at: Number(lastThought.at) || 0, hint: h }) }
+        // 摘不出干净的检索词（只是「想弄明白…到底是A还是B」这种问句）就返回空，不硬拿引号里的候选答案当搜索词。
         cands.sort((a, b) => b.at - a.at)
         const hint = cands.length ? cands[0].hint : ''
         if (hint) query = `${query} ${hint}`.slice(0, 100)

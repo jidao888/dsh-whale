@@ -31,6 +31,9 @@ export function nextStepHint(text) {
   const segs = s.match(/(?:下一步|下回|下次|接下来)[^。！？\n]*/g) ?? []
   for (const seg of segs) {
     for (const clause of seg.split(/[，,；;、]/)) {
+      // 「下一步想弄明白的是，食欲素神经元到底是『更激活』还是『激活不动了』」——这是要弄懂的问题，
+      // 不是检索词；里面的引号是候选答案，不能当搜索词（0.37.79 真机 08:37 那条就被摘成了「更激活」）。
+      if (/想(?:弄明白|弄清楚|搞懂|知道)|要(?:弄明白|弄清楚)|到底是|还是/.test(clause) && !/(?:搜|查|翻|找)/.test(clause)) continue
       // 「别在网页里绕了，直接翻...」：前半句是别做什么，后半句才是要做什么
       if (/^(?:别|不要|不用|再也别|真别|先别|别再)/.test(clause.trim()) && /直接|专门|就/.test(clause)) {
         const tail = clause.split(/(?:直接|专门)/).slice(1).join('')
