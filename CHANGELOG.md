@@ -11,6 +11,12 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.85] — 2026-12-26
+
+- 接着上一版查：她爱问的「A 和 B 有什么区别」翻成英文后常带 between / versus / during / compared with / across / whether。这些词被当成检索词拼进 AND 查询，Europe PMC 直接被搜成 0 篇（实测：带 between 2 篇、带 during 或 versus 0 篇；去掉后 `sleep restriction deprivation orexin` 回 6 篇）。`literatureKeywords` 和 `europePmcQuery` 都把这类比较框词、以及 people 这种泛词挡在检索词外。
+- Europe PMC 的关键词过滤表也补上同一批词（caused / differences / durations / animals / between / compare 等），两张表不再各用各的。
+- 自测：research 182→186（+4）；全套 55 套。
+
 ## [0.37.84] — 2026-12-26
 
 - 22:19 她醒了以后接着查食欲素那道题，OpenAlex 回来的 4 条还是不对题。这次查清了原因：英文问句里的 caused、differences、durations、designs 被当成检索词拼进「标题+摘要」的 AND 查询，真正管用的 orexin、sleep、restriction、deprivation 反而被挤掉。`literatureKeywords` 把 caused、durations、designs 这类提问框词和泛词归入不进检索词的集合。

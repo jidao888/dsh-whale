@@ -234,8 +234,8 @@ export const LITERATURE_FILTER_URL = (kw) => `https://api.openalex.org/works?fil
  * 后留下的是 "hypothalamic orexin neurons sleep deprivation food intake"。
  */
 export function literatureKeywords(query, max = 8) {
-  const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an two'.split(' '))
-  const GENERIC = new Set('activation activated increase increased increases increasing decrease decreased effect effects role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce lead leads leading cause causes caused result results study studies research review using used via following whether differences difference durations experimental designs design'.split(' '))
+  const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an two between versus vs during compared compare comparison across among whether within without including'.split(' '))
+  const GENERIC = new Set('activation activated increase increased increases increasing decrease decreased effect effects role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce lead leads leading cause causes caused result results study studies research review using used via following whether differences difference durations experimental designs design people'.split(' '))
   // 这几类词放哪篇论文里都有（神经元/细胞/小鼠/下丘脑…），拿来当 AND 检索词只会把真正管用的词挤掉：
   // 实测 7 个词全上时 OpenAlex 只回 7 篇杂的；去掉它们剩 "orexin sleep deprivation food intake" 回 25 篇正题。
   const LOW_SIGNAL = new Set('neuron neurons neuronal cell cells brain hypothalamic cortex protein proteins gene genes receptor receptors pathway pathways mice mouse rat rats human humans patients animals animal'.split(' '))
@@ -338,7 +338,7 @@ export async function searchLiterature(query, opts = {}) {
  * 全词 AND 只有 9 篇，前三条就是 2010 NPY/贪食、2025 食物奖赏、2023 Anandamide 那几篇正题）。
  */
 export function europePmcQuery(keywords) {
-  const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an'.split(' '))
+  const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an two between versus vs during compared compare comparison across among whether within without including caused differences difference durations designs design animals animal people mechanism behind'.split(' '))
   const terms = String(keywords ?? '').split(/\s+/).map((w) => w.replace(/[^a-zA-Z0-9-]/g, '')).filter((w) => w.length >= 3 && !STOP.has(w.toLowerCase())).slice(0, 6)
   if (terms.length === 0) return ''
   return terms.map((w) => `TITLE_ABS:"${w}"`).join(' AND ')

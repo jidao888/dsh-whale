@@ -338,6 +338,14 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   const picked = await searchLiterature('orexin neurons caused sleep restriction deprivation differences', { fetchImpl: unionFetch, limit: 4 })
   check('论文库两趟查：并集覆盖率高的整句那趟不再压过「有一篇真对题」的关键词那趟', picked.ok === true && picked.searchedAs === 'orexin sleep restriction deprivation' && picked.results[0].title === 'Orexin sleep restriction', JSON.stringify({ searchedAs: picked.searchedAs, titles: picked.results.map((r) => r.title) }))
 
+  // 比较类问句：between / versus / during / compared / compared with / across / whether … 都是提问框架，
+  // 放进「关键词 AND 查询」只会把结果搜成 0（实测 Europe PMC：带 between / during / versus / compare / compared
+  // 分别 0 或 2 篇，去掉后 sleep restriction deprivation orexin 回 6 篇）。
+  check('关键词：比较类是提问框，不进检索词', literatureKeywords('What is the difference between sleep restriction and sleep deprivation on orexin neurons?') === 'sleep restriction deprivation orexin' && literatureKeywords('How do orexin levels change during sleep deprivation versus sleep restriction in mice?') === 'orexin levels sleep deprivation restriction' && literatureKeywords('What are the effects of sleep restriction compared with total sleep deprivation on orexin?') === 'sleep restriction total deprivation orexin', literatureKeywords('What is the difference between sleep restriction and sleep deprivation on orexin neurons?'))
+  check('关键词：people 也算泛词（Why do people eat more … → eat sleep deprived）', literatureKeywords('Why do people eat more when they are sleep deprived?') === 'eat sleep deprived', literatureKeywords('Why do people eat more when they are sleep deprived?'))
+  check('Europe PMC 查询：between / compared / versus / caused 不再当 AND 词', europePmcQuery('between sleep caused restriction compared versus deprivation') === 'TITLE_ABS:"sleep" AND TITLE_ABS:"restriction" AND TITLE_ABS:"deprivation"', europePmcQuery('between sleep caused restriction compared versus deprivation'))
+  check('Europe PMC 查询：across / whether 这类框架词也不进', europePmcQuery('orexin across sleep whether deprivation') === 'TITLE_ABS:"orexin" AND TITLE_ABS:"sleep" AND TITLE_ABS:"deprivation"', europePmcQuery('orexin across sleep whether deprivation'))
+
   // researchDeep 带着关键词搜索的说明给模型看
   const deepTwoFetch = async (url, init) => {
     const u = String(url)
