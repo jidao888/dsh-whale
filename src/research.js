@@ -481,18 +481,27 @@ export function simplifyQuery(query) {
   return q.length > 48 ? q.split(' ').filter(Boolean).slice(0, 6).join(' ') : q
 }
 
+/** 只有问法、没有内容的词：拿它们单独当一回搜索词，只会多打几次接口、回来更宽的垃圾。 */
+const ASK_ONLY = new Set('差别 区别 差异 不同 原理 原因 关系 效果 影响 作用 意思 机制 定义 概念 好处 坏处 优点 缺点 办法 方法 科学解释 是怎么回事 怎么回事 怎么回事啊 什么原因 什么原理 什么问题 是怎么回事呢'.split(' '))
+
+/** 这个短说法里还有没有真内容：去掉问法词之后还剩字。 */
+function hasContent(s) {
+  const toks = String(s ?? '').split(/\s+/).filter(Boolean)
+  return toks.some((t) => !ASK_ONLY.has(t) && t.replace(/[吗呢吧啊呀的了是有和与及或就都也还又很太这那哪我你他她它]/g, '').length > 0)
+}
+
 /** 由长问句派生的几个短搜索词（先试精简句，再试只留短关键词）。 */
 export function queryCandidates(query) {
   const q = String(query ?? '').trim()
   const out = []
   const sim = simplifyQuery(q)
-  if (sim && sim !== q) out.push(sim)
+  if (sim && sim !== q && hasContent(sim)) out.push(sim)
   const toks = (sim || q).split(' ').filter(Boolean)
   const short = toks.slice(0, 4).join(' ')
-  if (short && short !== q && !out.includes(short)) out.push(short)
+  if (short && short !== q && hasContent(short) && !out.includes(short)) out.push(short)
   // 只留像实词的短 token（2~6 字、无虚字）
   const keywords = toks.filter((t) => /^[\u4e00-\u9fffA-Za-z0-9]{2,8}$/.test(t)).slice(0, 4).join(' ')
-  if (keywords && keywords !== q && !out.includes(keywords)) out.push(keywords)
+  if (keywords && keywords !== q && hasContent(keywords) && !out.includes(keywords)) out.push(keywords)
   return out
 }
 

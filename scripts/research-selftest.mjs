@@ -8,6 +8,7 @@ import {
   queryCoverage, researchMatches, parseOpenAlex, abstractFromInverted, searchLiterature,
   translateToEnglish, parseMyMemory, researchDeep, literatureKeywords,
   europePmcQuery, parseEuropePmc, searchEuropePmc, EUROPEPMC_URL, bestResultCoverage, RESEARCH_MATCH_MIN, nextStepHint,
+  queryCandidates,
 } from '../src/research.js'
 
 let pass = 0, fail = 0
@@ -171,6 +172,12 @@ console.log('=== 3b. 相关性判断 / 360 解析 ===')
   check('两字母缩写 AI / IQ 进实词表：AI 问句不沾边的论文不算对题', researchMatches('AI 是什么？', [{ source: 'openalex', title: '进化和遗传学' }]) === false && queryCoverage('What is IQ?', [{ title: 'Active galactic nuclei' }]).total === 1, JSON.stringify(queryCoverage('What is IQ?', [{ title: 'Active galactic nuclei' }])))
   check('两字母缩写：标题里真有 AI / IQ 就对题', researchMatches('What is IQ?', [{ source: 'openalex', title: 'IQ and academic achievement' }]) === true && researchMatches('Why is AI dangerous?', [{ source: 'openalex', title: 'The risks of artificial intelligence' }]) === false)
   check('两字母缩写：小写的 do / it / my 不算实词', queryCoverage('do it my', [{ title: 'x' }]).total === 0)
+
+  // 0.37.88：长问句搜不到时 queryCandidates 会派几个短说法重搜；精简完只剩「差别 / 原因 / 关系 / 原理」
+  // 这种问法词的候选，单拿它去搜只能回来一堆更宽的垃圾（真机 22:19 那条就派出了「差别」）。
+  check('queryCandidates：问法词单独成候选的不派（「…有什么差别」不再派「差别」）', !queryCandidates('睡眠限制和连续睡眠剥夺对食欲素神经元激活的差异是什么原理').includes('原理') && !queryCandidates('维生素D缺乏和抑郁有什么关系').includes('关系') && !queryCandidates('食欲素神经元激活到底是睡眠限制引起的还是连续剥夺引起的——两种实验设计用的动物和时长有什么差别？').includes('差别'), JSON.stringify(queryCandidates('维生素D缺乏和抑郁有什么关系')))
+  check('queryCandidates：有内容的短说法照样派', queryCandidates('为什么困到不行的时候反而更想吃东西').some((x) => x.includes('想吃东西')) && queryCandidates('深度睡眠为什么能修复大脑').some((x) => x.includes('修复大脑')) && queryCandidates('为什么冬天更容易感冒有什么原因').some((x) => x.includes('感冒')), JSON.stringify(queryCandidates('为什么冬天更容易感冒有什么原因')))
+  check('queryCandidates：原句已是短句就不派', queryCandidates('记忆衰退') .length === 0 && queryCandidates('') .length === 0)
   const offNote = renderResearch({ query: LIVE_Q, results: LIVE_JUNK })
   check('给模型看的时候点破「基本不沾边，别当答案」', offNote.includes('基本不沾边') && offNote.includes('别拿它们当答案'))
   const onNote = renderResearch({ query: '食欲素 睡眠剥夺 进食', results: [{ title: '食欲素与睡眠剥夺后进食的研究', snippet: 'orexin 神经元 进食量' }] })
