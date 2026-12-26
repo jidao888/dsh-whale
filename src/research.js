@@ -30,7 +30,10 @@ export function nextStepHint(text) {
   const s = String(text ?? '')
   const segs = s.match(/(?:下一步|下回|下次|接下来)[^。！？\n]*/g) ?? []
   for (const seg of segs) {
-    for (const clause of seg.split(/[，,；;、]/)) {
+    for (let clause of seg.split(/[，,；;]/)) {
+      // 「下一步得找那种同一批动物、急慢性对照的实验，不然都是各说各的」——顿号两边是一个整体，不能当分隔符
+      // 只取到破折号前的解释部分（「——这回我记死」不是检索目标）
+      clause = clause.split(/——|--/)[0]
       // 「下一步想弄明白的是，食欲素神经元到底是『更激活』还是『激活不动了』」——这是要弄懂的问题，
       // 不是检索词；里面的引号是候选答案，不能当搜索词（0.37.79 真机 08:37 那条就被摘成了「更激活」）。
       if (/想(?:弄明白|弄清楚|搞懂|知道)|要(?:弄明白|弄清楚)|到底是|还是/.test(clause) && !/(?:搜|查|翻|找)/.test(clause)) continue
@@ -48,6 +51,8 @@ export function nextStepHint(text) {
       const m = clause.match(/(?:去找|去搜|去查|去翻|直接找|直接搜|直接查|直接翻|专门找|专门搜|专门查|专门翻|盯住|盯着|找|搜|查|翻)\s*(.+)$/)
       if (!m) continue
       let h = m[1].trim()
+      // 「找那种同一批动物、急慢性对照的实验」：「那种」是口头指代，不是内容
+      h = h.replace(/^(?:那种|那种|这种|那类|这类|那种的)/, '').trim()
       // 「就盯着那篇2010的全文找」——把「那篇…找」这种指代去掉，只留「2010 全文」也不够具体；整句跳过
       if (/^那篇|^这篇|^它|^它们|^原文|^全文|^整句/.test(h)) continue
       h = h.replace(/[找翻看查]$/, '')
