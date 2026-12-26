@@ -196,7 +196,7 @@ export function bestResultCoverage(query, results) {
     // 论文只看标题。摘要是一整段方法学套话（animals / experimental / used / continuous / sleep / deprivation），
     // 一篇「自动睡眠剥夺机器人平台」论文的摘要能靠这些词凑到 6/14=0.43，标题里却连 orexin 都没有；
     // 她 12:37 看完自己说「一条都不沾边」。网页结果标题往往比摘要短，仍按标题+摘要算。
-    const paper = r && (r.source === 'openalex' || r.source === 'europepmc')
+    const paper = r && (r.source === 'openalex' || r.source === 'europepmc' || r.source === 'crossref')
     const c = queryCoverage(query, paper ? [{ title: r.title }] : [r])
     if (c.ratio > best.ratio) best = c
   }
@@ -450,6 +450,63 @@ export async function searchEuropePmc(query, opts = {}) {
   return { ok: false, error: (last && last.error) || 'Europe PMC 没查到', query: q, results: [], tried }
 }
 
+/**
+ * Crossref（免费、不用 key）：OpenAlex 429 且 Europe PMC 的 TITLE_ABS 全词 AND 把长问句削成
+ * 「orexin + sleep」这种泛词、回来的全不对题时的第三张网。按整句相关度排序，不要求每个词都出现。
+ */
+export const CROSSREF_URL = (q) => `https://api.crossref.org/works?query.bibliographic=${encodeURIComponent(q)}&rows=8&select=title,DOI,issued,is-referenced-by-count,abstract,type,container-title,author`
+
+/** 只要论文这一类的条目：Crossref 还会回 peer-review（某某稿的审稿意见）、dataset、component（图注）。 */
+const CROSSREF_TYPES = new Set(['journal-article', 'book-chapter', 'proceedings-article', 'posted-content', 'report'])
+
+/** Crossref 返回体 → [{title, snippet, url, year, citedBy, doi, hasAbstract, source:'crossref'}]。 */
+export function parseCrossref(json, limit = 4) {
+  const out = []
+  for (const w of json?.message?.items || []) {
+    if (!w || !CROSSREF_TYPES.has(String(w.type || ''))) continue
+    const title = unescapeHtml((Array.isArray(w.title) ? w.title[0] : w.title) || '')
+    if (!title) continue
+    const year = Number(w.issued?.['date-parts']?.[0]?.[0]) || 0
+    const doi = String(w.DOI || '').replace(/^https?:\/\/doi\.org\//i, '')
+    const abs = unescapeHtml(w.abstract || '').slice(0, 240)
+    const cited = Number(w['is-referenced-by-count']) || 0
+    const meta = [year ? `${year} 年` : '', cited ? `被引用 ${cited} 次` : '', doi ? `DOI ${doi}` : ''].filter(Boolean).join(' · ')
+    const snippet = (abs ? abs + ' ' : '') + (meta ? `（${meta}）` : '')
+    if (out.some((x) => x.title === title)) continue
+    out.push({ title: title.slice(0, 160), snippet: snippet.slice(0, 300), url: doi ? `https://doi.org/${doi}` : '', year, citedBy: cited, doi, hasAbstract: !!abs, source: 'crossref' })
+    if (out.length >= limit) break
+  }
+  return out
+}
+
+/**
+ * 去 Crossref 翻一遍。失败不抛，返回 { ok:false, error, results:[], tried:[] }。
+ */
+export async function searchCrossref(query, opts = {}) {
+  const q = String(query ?? '').trim()
+  if (!q) return { ok: false, error: '空查询', query: q, results: [], tried: [] }
+  const fetchImpl = 'fetchImpl' in opts ? opts.fetchImpl : globalThis.fetch
+  if (typeof fetchImpl !== 'function') return { ok: false, error: '没有 fetch', query: q, results: [], tried: [] }
+  const limit = Number(opts.limit) || 4
+  const tried = [{ engine: 'crossref', ok: false }]
+  try {
+    const res = await fetchImpl(CROSSREF_URL(q), {
+      headers: { 'user-agent': 'dsh-whale/0.37.93 (https://github.com/jidao888/dsh-whale)', accept: 'application/json' },
+      signal: AbortSignal.timeout(Number(opts.timeoutMs) || 15000),
+    })
+    if (!res.ok) { tried[0].error = `HTTP ${res.status}`; return { ok: false, error: `Crossref HTTP ${res.status}`, query: q, results: [], tried } }
+    const json = await res.json()
+    const results = parseCrossref(json, limit)
+    if (results.length === 0) { tried[0].error = '没搜到论文'; return { ok: false, error: 'Crossref 没搜到论文', query: q, results: [], tried } }
+    tried[0] = { engine: 'crossref', ok: true, count: results.length }
+    return { ok: true, query: q, results, engine: 'crossref', engineLabel: 'Crossref 论文库', tried }
+  } catch (error) {
+    const msg = String(error?.message ?? error)
+    tried[0].error = msg
+    return { ok: false, error: msg, query: q, results: [], tried }
+  }
+}
+
 /** 把中文问句译成英文（MyMemory 免费接口，不用 key），只给论文库用；译不出来就空串，不硬凑。 */
 export const TRANSLATE_URL = (text) => `https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=zh-CN|en`
 
@@ -625,8 +682,19 @@ export async function researchDeep(query, opts = {}) {
         litOk = true
       } else {
         if (ep.ok) tried.push({ engine: 'europepmc', ok: false, error: '结果不对题' })
-        if (!lit || lit.ok) lit = { ok: false, error: lit?.ok ? 'OpenAlex 结果不对题' : (lit?.error || '没查到') }
-        try { lit.error = `${lit.error || '没查到'}；Europe PMC：${ep.ok ? '结果不对题' : (ep.error || '没查到')}` } catch {}
+        // 第三张网：OpenAlex 429、Europe PMC 又把长问句削成泛词回一堆杂的（真机 03:51 那条食欲素问句就是这样）。
+        // Crossref 按整句相关度排序，不要求每个词都出现，2008 年那篇 prepro-orexin 能排第一。
+        const cr = await searchCrossref(en, { fetchImpl, limit: opts.litLimit || 4, timeoutMs: opts.litTimeoutMs })
+        tried.push(...(cr.tried || []))
+        const crOk = cr.ok && researchMatches(en, cr.results || [])
+        if (crOk) {
+          lit = cr
+          litOk = true
+        } else {
+          if (cr.ok) tried.push({ engine: 'crossref', ok: false, error: '结果不对题' })
+          if (!lit || lit.ok) lit = { ok: false, error: lit?.ok ? 'OpenAlex 结果不对题' : (lit?.error || '没查到') }
+          try { lit.error = `${lit.error || '没查到'}；Europe PMC：${ep.ok ? '结果不对题' : (ep.error || '没查到')}；Crossref：${cr.ok ? '结果不对题' : (cr.error || '没查到')}` } catch {}
+        }
       }
     }
   }
@@ -654,9 +722,9 @@ export function renderResearch(result, max = 4) {
   if (!result || !Array.isArray(result.results) || result.results.length === 0) {
     return `关于「${result?.query ?? ''}」没查到东西（${result?.error || '无结果'}）。`
   }
-  const isPaper = (r) => r.source === 'openalex' || r.source === 'europepmc'
+  const isPaper = (r) => r.source === 'openalex' || r.source === 'europepmc' || r.source === 'crossref'
   const paperSource = result.results.find((r) => isPaper(r))?.source || 'openalex'
-  const paperDb = paperSource === 'europepmc' ? 'Europe PMC' : 'OpenAlex'
+  const paperDb = paperSource === 'europepmc' ? 'Europe PMC' : paperSource === 'crossref' ? 'Crossref' : 'OpenAlex'
   const papers = result.results.filter(isPaper).length
   const shown = [...(papers ? result.results.filter(isPaper) : []), ...result.results.filter((r) => !isPaper(r))].slice(0, max)
   const lines = shown.map((r, i) => `${i + 1}. ${r.title}${r.snippet ? ' — ' + r.snippet : ''}`)

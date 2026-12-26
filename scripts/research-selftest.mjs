@@ -8,7 +8,7 @@ import {
   queryCoverage, researchMatches, parseOpenAlex, abstractFromInverted, searchLiterature,
   translateToEnglish, parseMyMemory, researchDeep, literatureKeywords,
   europePmcQuery, parseEuropePmc, searchEuropePmc, EUROPEPMC_URL, bestResultCoverage, RESEARCH_MATCH_MIN, nextStepHint,
-  queryCandidates,
+  queryCandidates, parseCrossref, searchCrossref, CROSSREF_URL,
 } from '../src/research.js'
 
 let pass = 0, fail = 0
@@ -452,6 +452,63 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   check('researchDeep：OpenAlex + Europe PMC 都挂 → ok=false，错误里两个原因都在', bothDead.ok === false && bothDead.results.length === 0 && /OpenAlex HTTP 429/.test(bothDead.error) && /Europe PMC HTTP 503/.test(bothDead.error), bothDead.error)
   const clientSrc = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
   check('设置页把 Europe PMC 的结果也算「论文」', clientSrc.includes("x.source === 'openalex' || x.source === 'europepmc'"))
+
+  // —— Crossref：OpenAlex 429 + Europe PMC 全词 AND 回杂的，第三张网 ——
+  // 0.37.93 真机 03:51：那条食欲素问句，OpenAlex 429，Europe PMC 的 TITLE_ABS 查询把「restriction/continuous」削掉后
+  // 只剩 orexin+sleep，回来的是热量限制/百香醌/机器人平台。Crossref 按整句相关度排序，2008 年那篇排第一。
+  const CROSSREF_OK = {
+    message: { items: [
+      { title: ['Neuropeptide‐Y and prepro‐orexin gene expression increases after continuous sleep deprivation but not sleep restriction in rats'], DOI: '10.1096/fasebj.22.1_supplement.1166.13', issued: { 'date-parts': [[2008, 3]] }, 'is-referenced-by-count': 3, type: 'journal-article', abstract: '<jats:p>Orexin neurons and sleep restriction in rats.</jats:p>' },
+      { title: ['Review for "Predictions under sleep restriction"'], DOI: '10.1098/rsos.252345/v1/review2', issued: { 'date-parts': [[2026, 1, 11]] }, 'is-referenced-by-count': 0, type: 'peer-review' },
+      { title: ['Figure 1—figure supplement 1. Sleep deprivation decreases spine density'], DOI: '10.7554/x', issued: { 'date-parts': [[2020]] }, 'is-referenced-by-count': 0, type: 'component' },
+      { title: ['The Functional Impact of Sleep Deprivation, Sleep Restriction, and Sleep Fragmentation'], DOI: '10.1007/978-1-4614-9087-6_2', issued: { 'date-parts': [[2013, 10, 12]] }, 'is-referenced-by-count': 22, type: 'book-chapter' },
+      { title: ['Some dataset about mice'], DOI: '10.5281/zenodo.1', issued: { 'date-parts': [[2024]] }, 'is-referenced-by-count': 0, type: 'dataset' },
+    ] },
+  }
+  const crParsed = parseCrossref(CROSSREF_OK, 4)
+  check('Crossref：只要论文类条目（peer-review / component / dataset 丢掉）', crParsed.length === 2 && crParsed[0].title.startsWith('Neuropeptide') && crParsed[1].title.startsWith('The Functional'), JSON.stringify(crParsed.map((x) => x.title.slice(0, 30))))
+  check('Crossref：标题/年份/DOI/被引 都进来了', crParsed[0].year === 2008 && crParsed[0].doi === '10.1096/fasebj.22.1_supplement.1166.13' && crParsed[0].citedBy === 3 && crParsed[0].url === 'https://doi.org/10.1096/fasebj.22.1_supplement.1166.13' && crParsed[0].hasAbstract === true && crParsed[1].year === 2013, JSON.stringify(crParsed[0]).slice(0, 260))
+  check('Crossref：摘要去掉 jats 标签、括注里带年份和 DOI', crParsed[0].snippet.includes('Orexin neurons and sleep restriction in rats.') && !crParsed[0].snippet.includes('<jats') && crParsed[0].snippet.includes('2008 年') && crParsed[0].snippet.includes('DOI'), crParsed[0].snippet.slice(0, 160))
+  check('Crossref：垃圾输入不炸', parseCrossref(null).length === 0 && parseCrossref({}).length === 0 && parseCrossref({ message: { items: [null, {}] } }).length === 0)
+  check('Crossref URL 指向 api.crossref.org', CROSSREF_URL('orexin sleep').startsWith('https://api.crossref.org/works?query.bibliographic='))
+  const cr1 = await searchCrossref(EN, { fetchImpl: async () => new Response(JSON.stringify(CROSSREF_OK), { status: 200 }) })
+  check('searchCrossref：ok、engine=crossref、标签=Crossref 论文库', cr1.ok === true && cr1.engine === 'crossref' && cr1.engineLabel === 'Crossref 论文库' && cr1.results.length === 2 && cr1.tried[0].count === 2, JSON.stringify(cr1).slice(0, 200))
+  check('searchCrossref：没条目 → ok=false；HTTP 500 带 500；抛错不炸', (await searchCrossref(EN, { fetchImpl: async () => new Response('{"message":{"items":[]}}', { status: 200 }) })).ok === false && (await searchCrossref(EN, { fetchImpl: async () => new Response('bad', { status: 500 }) })).error.includes('500') && (await searchCrossref(EN, { fetchImpl: async () => { throw new Error('fetch failed') } })).ok === false)
+
+  // 三张网：OpenAlex 429 → Europe PMC 回的是不对题的 → Crossref 那篇真对题的接住
+  const TR_EN2 = 'Is the activation of orexin neurons caused by sleep restriction or by continuous deprivation? What are the differences in the animals and durations used in the two experimental designs?'
+  const crFallback = async (url) => {
+    const u = String(url)
+    if (u.includes('bing.com') || u.includes('so.com')) return new Response(SLEEP_JUNK2, { status: 200 })
+    if (u.includes('mymemory')) return new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: TR_EN2 } }), { status: 200 })
+    if (u.includes('openalex.org')) return new Response('rate limited', { status: 429 })
+    if (u.includes('ebi.ac.uk/europepmc')) return new Response(JSON.stringify({ hitCount: 4, resultList: { result: [{ title: 'Caloric Restriction, the Menstrual Cycle, and Sleep in Women Without Obesity.', pubYear: '2025', id: '1', source: 'MED' }] } }), { status: 200 })
+    if (u.includes('api.crossref.org')) return new Response(JSON.stringify(CROSSREF_OK), { status: 200 })
+    return new Response('{}', { status: 200 })
+  }
+  const crDeep = await researchDeep('食欲素神经元激活到底是睡眠限制引起的还是连续剥夺引起的？', { fetchImpl: crFallback })
+  check('researchDeep：OpenAlex 429、Europe PMC 不对题 → Crossref 救场，engine=crossref', crDeep.ok === true && crDeep.engine === 'crossref' && crDeep.results.every((r) => r.source === 'crossref') && crDeep.results[0].title.startsWith('Neuropeptide'), JSON.stringify({ ok: crDeep.ok, engine: crDeep.engine, err: crDeep.error }).slice(0, 200))
+  check('researchDeep：Crossref 也记着英文问句并按它判对题', crDeep.matchQuery === TR_EN2 && researchMatches(TR_EN2, crDeep.results) === true)
+  const crText = renderResearch(crDeep)
+  check('给模型看的文字：写明是 Crossref 论文库（不冒充 OpenAlex / Europe PMC）', crText.includes('论文库（Crossref）') && !crText.includes('论文库（OpenAlex）') && !crText.includes('论文库（Europe PMC）'), crText.slice(0, 200))
+  check('设置页把 Crossref 的内容也算「论文」', clientSrc.includes("x.source === 'openalex' || x.source === 'europepmc' || x.source === 'crossref'"))
+  // 三张网全挂 → 错误里三个原因都在
+  const allDown = async (url) => {
+    const u = String(url)
+    if (u.includes('api.crossref.org')) return new Response('bad', { status: 503 })
+    if (u.includes('ebi.ac.uk/europepmc')) return new Response(JSON.stringify({ hitCount: 4, resultList: { result: [{ title: 'Caloric Restriction, the Menstrual Cycle, and Sleep in Women Without Obesity.', pubYear: '2025', id: '1', source: 'MED' }] } }), { status: 200 })
+    return crFallback(url)
+  }
+  const threeDead = await researchDeep('食欲素神经元激活到底是睡眠限制引起的还是连续剥夺引起的？', { fetchImpl: allDown })
+  check('researchDeep：三张论文网都挂 → 错误里 Crossref 的原因也在，不编论文', threeDead.ok === false && threeDead.results.length === 0 && /Crossref HTTP 503/.test(threeDead.error), threeDead.error)
+  // Crossref 结果不对题 → 也不收
+  const crOff = async (url) => {
+    const u = String(url)
+    if (u.includes('api.crossref.org')) return new Response(JSON.stringify({ message: { items: [{ title: ['A history of the Roman Empire'], DOI: '10.1/x', issued: { 'date-parts': [[1999]] }, 'is-referenced-by-count': 0, type: 'journal-article' }] } }), { status: 200 })
+    return crFallback(url)
+  }
+  const crOffDeep = await researchDeep('食欲素神经元激活到底是睡眠限制引起的还是连续剥夺引起的？', { fetchImpl: crOff })
+  check('researchDeep：Crossref 回来的也不对题 → 照样 ok=false', crOffDeep.ok === false && crOffDeep.results.length === 0 && /Crossref/.test(crOffDeep.error), crOffDeep.error)
 
   // 0.37.75：对题得是「某一条」接得上，不是几篇各蹭一个词拼起来接得上
   check('单条最高覆盖率：取每条自己的，不合并', bestResultCoverage('alpha beta gamma delta', [{ title: 'alpha' }, { title: 'beta' }]).hit === 1 && bestResultCoverage('alpha beta gamma delta', [{ title: 'alpha' }, { title: 'beta' }]).total === 4)

@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.93] — 2026-12-27
+
+- 论文这条路的第三张网：OpenAlex 按 IP 限流（429）、Europe PMC 的 TITLE_ABS 全词 AND 又会把长问句削成「orexin + sleep」两个泛词，回来全是热量限制、百里醌、机器人平台——两个都靠不住的时候，同一道题就一直没有对题的结果。
+- 现在 OpenAlex、Europe PMC 都没给出对题论文时，再问一次 Crossref（免费、不用 key，按整句相关度排，不要求每个词都出现）。只收期刊论文/章节/会议论文/预印本，审稿意见、图注、数据集这些杂项丢掉；摘要带年份、被引、DOI。
+- 真接口复跑（04:22，六道题）：那条食欲素问句 Crossref 第一就把 2008 年 *Neuropeptide-Y and prepro-orexin gene expression increases after continuous sleep deprivation but not sleep restriction in rats* 排在第一；失眠、食欲、déjà vu、DNA、咖啡因也都对题。OpenAlex 恢复时它仍是第一趟，Crossref 不抢。
+- 设置页「自主」里把 Crossref 的条目也算成论文（`source === 'crossref'`）；没结果时三张网的失败原因一并写出来。
+- 自测：research 214→227（+13）；全套 55 套。
+
 ## [0.37.92] — 2026-12-27
 
 - 论文题不对题的另一种走法：翻译出来的英文问句里，activation、increased、role、caused、differences、durations、design 这类研究套话每篇论文标题里都有，却被算成命中、还把分母撑到 14 个词。真讲 orexin 睡眠剥夺的标题只中 3~4 个（0.21~0.29），没过 0.3 的线，三篇正论文全被扔掉。
