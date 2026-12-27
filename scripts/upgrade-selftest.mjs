@@ -66,6 +66,18 @@ console.log('=== 2. 达标了自动划掉（不用人提醒） ===')
   check('没发成功过 → 不达标', m.REQUIREMENTS.find((x) => x.id === 'reach-owner').probe({ failures: { counts: {} }, qqStatus: { ok: false } }).met === false)
   check('自主节拍 200 分钟没动 → 不达标', m.REQUIREMENTS.find((x) => x.id === 'autonomy-runs').probe({ autonomy: { lastRunAt: 1000 } }, 1000 + 200 * 60000).met === false)
   check('睡觉时停掉不算卡死（假警报）', m.REQUIREMENTS.find((x) => x.id === 'autonomy-runs').probe({ autonomy: { lastRunAt: 1000 }, life: { asleep: true, sleepSince: 2000 } }, 1000 + 240 * 60000).met === true)
+  // 0.37.101：真机 2026-12-27 下午额度用完，autonomy 每 30 秒照常打点（cooling/model-quota），
+  // lastRunAt 却停在早上——被误开一张「440 分钟没动了」的升级单。
+  {
+    const probe = m.REQUIREMENTS.find((x) => x.id === 'autonomy-runs').probe
+    const T = 1798352892908
+    const cooling = { autonomy: { lastRunAt: 1000, lastAct: { at: T, kind: 'cooling', ok: false, skipped: 'model-quota' } } }
+    check('额度冷却中还在打点 → 不算卡死', probe(cooling, T + 20000).met === true, JSON.stringify(probe(cooling, T + 20000)))
+    check('冷却打点也是证据：说清在等什么', /model-quota/.test(probe(cooling, T + 20000).evidence))
+    check('冷却打点过期（>5 分钟没新打点）→ 照样判卡死', probe(cooling, T + 6 * 60000).met === false)
+    check('别的 lastAct（model-busy 冷却）同样算活着', probe({ autonomy: { lastRunAt: 1000, lastAct: { at: T, kind: 'cooling', skipped: 'model-busy' } } }, T + 30000).met === true)
+    check('正常念头不算 cooling（照旧用 lastRunAt）', probe({ autonomy: { lastRunAt: 1000, lastAct: { at: T, kind: 'mind', ok: true } } }, T + 4000).met === false)
+  }
 }
 
 console.log('')

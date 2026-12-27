@@ -75,6 +75,16 @@ export const REQUIREMENTS = [
     id: 'autonomy-runs',
     title: '自主节拍真的在跑（会想、会记事、会推进线索）',
     probe: (st, now = Date.now()) => {
+      // 模型额度用完时 autonomy 每 30 秒只记一条 cooling（skipped: model-quota）、不产生新念头——
+      // 这是按规矩等恢复，不是节拍死了。真机 2026-12-27 14:28 就因此被误开了一张「440 分钟没动」的升级单。
+      // 最近一次 cooling 打点还新鲜，就是节拍在跑的证据；冷却结束后仍没新念头才算卡死。
+      const lastAct = st.autonomy?.lastAct
+      if (lastAct && lastAct.kind === 'cooling' && lastAct.skipped) {
+        const coolingAge = now - Number(lastAct.at)
+        if (Number.isFinite(coolingAge) && coolingAge >= 0 && coolingAge <= 5 * 60000) {
+          return { met: true, evidence: `在等模型（${lastAct.skipped}），节拍还活着：${Math.max(0, Math.round(coolingAge / 1000))} 秒前刚打过 cooling 点` }
+        }
+      }
       const last = Number(st.autonomy?.lastRunAt) || 0
       if (!last) return { met: false, evidence: '从没跑过自主节拍' }
       const ageMin = Math.round((now - last) / 60000)
