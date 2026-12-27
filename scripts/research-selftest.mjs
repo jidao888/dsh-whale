@@ -16,6 +16,7 @@ let pass = 0, fail = 0
 const failures = []
 const check = (label, cond, detail) => { if (cond) { pass++; console.log(`  PASS  ${label}`) } else { fail++; failures.push(label); console.log(`  FAIL  ${label}${detail ? '  — ' + detail : ''}`) } }
 const src = readFileSync(new URL('../index.js', import.meta.url), 'utf8')
+const researchSrc = readFileSync(new URL('../src/research.js', import.meta.url), 'utf8')
 
 const FIXTURE = `<html><body><ol id="b_results">
 <li class="b_algo"><h2><a href="https://example.com/a">鲸鱼为什么会唱歌：座头鲸的歌声</a></h2><p>鲸鱼唱歌可能是为了求偶 &amp; 联络同伴。</p></li>
@@ -649,6 +650,23 @@ console.log('=== 6. index.js 接线 ===')
   check('state.research 带 relevant（搜到网页 ≠ 对题；论文按英文问句判）', /relevant: !!res\.ok && researchMatches\(matchQuery, res\.results \?\? \[\]\)/.test(src) && /const matchQuery = res\.matchQuery \|\| query/.test(src))
   check('state.research 记下用了哪个引擎/试过哪些', /engine: res\.engine/.test(src) && /tried: res\.tried/.test(src))
   check('/state 暴露 research', /research: stateStore\.value\.research \?\? null/.test(src))
+}
+
+console.log('')
+console.log('=== 6b. 重载后真的跑的是新代码：构建号 + 旧实例子节拍退场 ===')
+{
+  // 真机 2026-12-27：06:58 重载后 state.runtime.loadedVersion 已是 0.37.99，07:08 那次查询的 Europe PMC
+  // 关键词却是 0.37.83 的旧词表，tried 里也没有 0.37.98 才加的 Crossref。版本号证明不了哪份代码在跑。
+  check('research.js 导出构建号 RESEARCH_BUILD', /export const RESEARCH_BUILD = '[^']+'/.test(researchSrc))
+  check('index.js 从 research.js 取 RESEARCH_BUILD', /nextStepHint, RESEARCH_BUILD,?\s*\} = await loadSrc\('research\.js'\)/.test(src) || /RESEARCH_BUILD\s*\}\s*=\s*await loadSrc\('research\.js'\)/.test(src))
+  check('runtime 里记 researchBuild（不是只记 loadedVersion）', /runtime = \{[^}]*researchBuild: RESEARCH_BUILD/.test(src))
+  check('state.research 也记 researchBuild', /research = \{[^}]*researchBuild: RESEARCH_BUILD/.test(src))
+  // 每个实例一个令牌；旧实例的 autonomy / maintain 节拍醒来发现令牌换了就退场，不再拿旧 stateStore 写文件。
+  check('apply 里每实例一个令牌', /const INSTANCE = randomUUID\(\)/.test(src) && /globalThis\.__dshWhaleActiveInstance = INSTANCE/.test(src))
+  check('isCurrentInstance：比对自己是不是最新实例', /const isCurrentInstance = \(\) => globalThis\.__dshWhaleActiveInstance === INSTANCE/.test(src))
+  check('autonomy 节拍先验令牌、旧的清掉自己', /if \(!isCurrentInstance\(\)\) \{ clearInterval\(autonomyTimer\); return \}/.test(src))
+  check('maintain 节拍先验令牌、旧的清掉自己', /if \(!isCurrentInstance\(\)\) \{ clearInterval\(maintainTimer\); return \}/.test(src))
+  check('兜底：宿主清不掉旧节拍时，最新实例已经在跑', /globalThis\.__dshWhaleActiveInstance = INSTANCE/.test(src) && src.indexOf('globalThis.__dshWhaleActiveInstance = INSTANCE') < src.indexOf('const autonomyTimer = setInterval'))
 }
 
 console.log('')

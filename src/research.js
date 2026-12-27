@@ -8,6 +8,13 @@
  * @module src/research
  */
 
+/**
+ * 这一版研究模块的标记。index.js 加载时把它写进 state.runtime.researchBuild——
+ * 只报 package.json 的版本号不够：0.37.99 重载后 loadedVersion 是新的，07:08 那次查询却仍走 0.37.83 的旧词表。
+ * 重载到底有没有把 src/research.js 换成新的，看这个值才算数。
+ */
+export const RESEARCH_BUILD = 'r100-title-cited'
+
 /** 从搜索词里剥掉「想去查一查」这类空壳，留下真正要查的东西。 */
 export function researchQuery(intentText, extra = '') {
   let q = String(intentText ?? '').replace(/[（(]?(?:你自己起的念头|阿栖auto:intent)[）)]?/g, ' ')

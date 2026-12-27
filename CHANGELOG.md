@@ -11,6 +11,13 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.100] — 2026-12-27
+
+- **修「重载了，跑的却还是旧代码」**。真机 06:58 重载后 `state.runtime.loadedVersion` 已是 `0.37.99`，可 07:08 那次论文查询的 Europe PMC 关键词还是 `0.37.83` 的旧词表（细看 state.research.tried：没有 0.37.98 才加的 Crossref 一趟），0.37.94~99 四版对检索的修补等于没生效。旧节拍没退场，就还会继续拿旧 `state.json` 去写盘。
+  - `apply()` 里每个实例发一个令牌 `INSTANCE`，写进 `globalThis.__dshWhaleActiveInstance`；`autonomy` 和 `maintain` 两个 `setInterval` 醒来先 `isCurrentInstance()`，令牌不是自己就 `clearInterval` 退场。新实例 apply 时同样先占位，旧节拍下一次醒来（≤30 秒）就没了。
+  - 光看 `loadedVersion` 证不了哪份源码在跑：`research.js` 加 `RESEARCH_BUILD`（现在是 `r100-title-cited`），`index.js` 加载它、写进 `state.runtime.researchBuild` 和每次 `state.research.researchBuild`。重载后一眼能核对。
+- 自测：research 253→262（+9：构建号导出/接线、令牌 5 条）；全套 55 套。
+
 ## [0.37.99] — 2026-12-27
 
 - 三个词的短问句只中 1 个（1/3 = 0.33）也算对题：问「熬夜之后为什么更精神」，`energetic` 一个词就把青蛙后腿肌肉的论文放行了。现在三个词以上至少中两个（六个词以上仍要三个）；「猫爱睡觉」两个词全中不受影响。

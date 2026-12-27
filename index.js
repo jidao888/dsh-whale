@@ -76,7 +76,7 @@ const {
 } = await loadSrc('agency.js')
 const {
   researchQuery, searchWeb, researchDeep, renderResearch, buildResearchPrompt, parseBingResults, buildQuestionPrompt, cleanQuestion,
-  researchMatches, queryCoverage, nextStepHint,
+  researchMatches, queryCoverage, nextStepHint, RESEARCH_BUILD,
 } = await loadSrc('research.js')
 const {
   createAgenda, openAgendas, openAgenda, stepAgenda, markStuck, archiveStale, renderAgenda, agendaView,
@@ -277,6 +277,12 @@ function readBody(req) {
 }
 
 export function apply(ctx, pluginConfig) {
+  // 重载时旧实例的定时器如果没有被宿主清掉，它还会拿旧代码去查论文、写状态：
+  // 0.37.99 重载后 loadedVersion 已是 0.37.99，07:08 那次查询却是 0.37.83 的旧词表、没有 Crossref 的 tried。
+  // 每个实例一个令牌，只有最新实例的节拍能跑；旧节拍醒来看到令牌换了就什么都不做。
+  const INSTANCE = randomUUID()
+  globalThis.__dshWhaleActiveInstance = INSTANCE
+  const isCurrentInstance = () => globalThis.__dshWhaleActiveInstance === INSTANCE
   const log = (message) => {
     try { ctx.logger?.info?.(message) } catch {}
   }
@@ -327,7 +333,7 @@ export function apply(ctx, pluginConfig) {
   // DSH 的 HMR 认不出要重载（它看的是入口文件），页面会一直跑旧代码；有这两项，
   // 看 state 就知道「跑的是不是刚 push 的那版」，不用去猜。顺手清掉上次留下的未完成态。
   try {
-    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now() }
+    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b1', researchBuild: RESEARCH_BUILD || '(缺)' }
     stateStore.schedule()
   } catch {}
 
@@ -4045,7 +4051,7 @@ const indexEvent = (session, event) => {
         try { res = await researchDeep(query, { limit: 4 }) } catch (error) { noteFail('research', error); res = { ok: false, error: String(error?.message ?? error), results: [] } }
         // 论文是按英文问句判对题的：matchQuery 存着它，coverage/线索判断都用它，不能用中文问句去量英文标题。
         const matchQuery = res.matchQuery || query
-        research = { at: Date.now(), query, ok: !!res.ok, error: res.error || '', results: res.results ?? [], engine: res.engine || '', engineLabel: res.engineLabel || '', tried: res.tried ?? [], relevant: !!res.ok && researchMatches(matchQuery, res.results ?? []), ...(res.matchQuery ? { matchQuery: res.matchQuery } : {}), ...(res.translatedAs ? { translatedAs: res.translatedAs } : {}), ...(res.litSearchedAs ? { litSearchedAs: res.litSearchedAs } : {}) }
+        research = { at: Date.now(), query, ok: !!res.ok, error: res.error || '', results: res.results ?? [], engine: res.engine || '', engineLabel: res.engineLabel || '', tried: res.tried ?? [], relevant: !!res.ok && researchMatches(matchQuery, res.results ?? []), researchBuild: RESEARCH_BUILD || '(缺)', ...(res.matchQuery ? { matchQuery: res.matchQuery } : {}), ...(res.translatedAs ? { translatedAs: res.translatedAs } : {}), ...(res.litSearchedAs ? { litSearchedAs: res.litSearchedAs } : {}) }
         stateStore.value.research = research
         if (res.ok) okClear('no-net')
         prompt = buildResearchPrompt(intent, { query, results: research.results, error: research.error }, memories)
@@ -4304,6 +4310,8 @@ const indexEvent = (session, event) => {
 
   const autonomyTimer = setInterval(() => {
     try {
+      // 只有最新一次加载的实例能走节拍；旧实例（重载后没被宿主清掉的）自动退场。
+      if (!isCurrentInstance()) { clearInterval(autonomyTimer); return }
       const s = settings()
       // 心跳：每个节拍都打点（哪怕什么都不做），/state 能看出它活着
       stateStore.value.heartbeat = beat(stateStore.value.heartbeat, 'autonomy', Date.now())
@@ -4350,6 +4358,8 @@ const indexEvent = (session, event) => {
   // 每 10 分钟做一次体检；只在真有动作时记日志，避免刷屏。
   const maintainTick = () => {
     try {
+      // 旧实例的维护节拍也退场，别让它拿旧 stateStore 盖掉新实例写的东西。
+      if (!isCurrentInstance()) { clearInterval(maintainTimer); return }
       stateStore.value.heartbeat = beat(stateStore.value.heartbeat, 'maintain', Date.now())
       if (!settings().enabled) return
       // 时间往前走了：困倦/饿跟着涨（睡着时是回血）
