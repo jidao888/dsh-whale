@@ -15,6 +15,19 @@
 
 export const UPGRADE_LIMITS = { maxOpen: 8, maxHistory: 60 }
 
+/**
+ * 模型冷却中（额度用完 / 太忙）？回来的是距今多少毫秒，不是冷却就回 0。
+ * 冷却期间 autonomy 每 30 秒只记一条 cooling 打点、不产生新念头——成长、自主节拍这些
+ * 「看有没有新动作」的自查不能把「在等模型」当成卡死（0.37.101 autonomy-runs、0.37.104 growth-moves）。
+ */
+export function coolingWait(st, now = Date.now(), maxMs = 5 * 60000) {
+  const a = st?.autonomy?.lastAct
+  if (!a || a.kind !== 'cooling' || !a.skipped) return 0
+  const age = now - Number(a.at)
+  if (!Number.isFinite(age) || age < 0 || age > maxMs) return 0
+  return Math.max(0, age)
+}
+
 export function createUpgrades(now = Date.now()) {
   return { checkedAt: 0, version: 0, items: [], history: [], lastCheck: null, upstream: null, updatedAt: now }
 }
@@ -51,7 +64,21 @@ export const REQUIREMENTS = [
   {
     id: 'growth-moves',
     title: '成长真的在动（不是到顶后 1→1 的空转）',
-    probe: (st) => {
+    probe: (st, now = Date.now()) => {
+      // 2026-12-27 18:12 真机：模型额度冷却中（每 30 秒打 cooling 点），整天没有新念头/新回复，
+      // 成长事件自然停在 12-26 22:20——这不是成长卡死，是节拍在等模型。冷却点还新鲜就先不误判；
+      // 冷却点过期（>5 分钟）或冷却后仍没有新事件，照旧算卡死。
+      const wait = coolingWait(st, now)
+      if (wait && (st.autonomy?.lastAct?.kind === 'cooling')) {
+        return { met: true, evidence: `在等模型（${st.autonomy.lastAct.skipped}），${Math.max(0, Math.round(wait / 1000))} 秒前刚打过 cooling 点，成长暂时没新事件是正常的` }
+      }
+      // 睡着了本来就不会有新事件（autonomyTick 睡着时直接 return）——18:42 真机应有睡眠期，
+      // 冷却点会随之过期，别刚修完冷却又把睡着当成「成长卡死」。
+      if (st.life?.asleep === true) {
+        const since = Number(st.life.sleepSince) || 0
+        const sleepMin = since ? Math.max(0, Math.round((now - since) / 60000)) : 0
+        return { met: true, evidence: `正在睡觉（已睡 ${sleepMin} 分钟），成长暂停是正常的` }
+      }
       const ev = (st.growth?.events ?? []).slice(-6)
       if (ev.length === 0) return { met: false, evidence: '没有任何成长事件' }
       const moved = ev.filter((e) => Number(e.after) > Number(e.before) || (e.spill && Number(e.spill.after) > Number(e.spill.before)))
@@ -63,9 +90,17 @@ export const REQUIREMENTS = [
   {
     id: 'research-lands',
     title: '自己查的东西能查到对题的',
-    probe: (st) => {
+    probe: (st, now = Date.now()) => {
       const r = st.research
       if (!r) return { met: false, evidence: '还没查过' }
+      // 0.37.104：模型冷却期间没法再查，别拿「上次没查到」（早上 7 点的旧记录）当此刻的卡点。
+      const wait = coolingWait(st, now)
+      if (!r.ok && wait) {
+        return { met: true, evidence: `在等模型（${st.autonomy.lastAct.skipped}），${Math.max(0, Math.round(wait / 1000))} 秒前刚打过 cooling 点；上次没查到是冷却前的旧账，等恢复后再试` }
+      }
+      if (!r.ok && st.life?.asleep === true) {
+        return { met: true, evidence: '正在睡觉，不会去查东西；上次没查到是睡前的旧账，醒了再试' }
+      }
       if (!r.ok) return { met: false, evidence: `上次查「${String(r.query ?? '').slice(0, 30)}」没查到：${String(r.error ?? '').slice(0, 80)}` }
       return { met: true, evidence: `查到 ${(r.results ?? []).length} 条（${r.engineLabel || r.engine || '?'}）` }
     },
@@ -78,12 +113,9 @@ export const REQUIREMENTS = [
       // 模型额度用完时 autonomy 每 30 秒只记一条 cooling（skipped: model-quota）、不产生新念头——
       // 这是按规矩等恢复，不是节拍死了。真机 2026-12-27 14:28 就因此被误开了一张「440 分钟没动」的升级单。
       // 最近一次 cooling 打点还新鲜，就是节拍在跑的证据；冷却结束后仍没新念头才算卡死。
-      const lastAct = st.autonomy?.lastAct
-      if (lastAct && lastAct.kind === 'cooling' && lastAct.skipped) {
-        const coolingAge = now - Number(lastAct.at)
-        if (Number.isFinite(coolingAge) && coolingAge >= 0 && coolingAge <= 5 * 60000) {
-          return { met: true, evidence: `在等模型（${lastAct.skipped}），节拍还活着：${Math.max(0, Math.round(coolingAge / 1000))} 秒前刚打过 cooling 点` }
-        }
+      const coolingAge = coolingWait(st, now)
+      if (coolingAge) {
+        return { met: true, evidence: `在等模型（${st.autonomy.lastAct.skipped}），节拍还活着：${Math.max(0, Math.round(coolingAge / 1000))} 秒前刚打过 cooling 点` }
       }
       const last = Number(st.autonomy?.lastRunAt) || 0
       if (!last) return { met: false, evidence: '从没跑过自主节拍' }

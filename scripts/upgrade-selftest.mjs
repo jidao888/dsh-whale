@@ -77,6 +77,39 @@ console.log('=== 2. 达标了自动划掉（不用人提醒） ===')
     check('冷却打点过期（>5 分钟没新打点）→ 照样判卡死', probe(cooling, T + 6 * 60000).met === false)
     check('别的 lastAct（model-busy 冷却）同样算活着', probe({ autonomy: { lastRunAt: 1000, lastAct: { at: T, kind: 'cooling', skipped: 'model-busy' } } }, T + 30000).met === true)
     check('正常念头不算 cooling（照旧用 lastRunAt）', probe({ autonomy: { lastRunAt: 1000, lastAct: { at: T, kind: 'mind', ok: true } } }, T + 4000).met === false)
+
+    // 0.37.104：真机 18:12 自查——额度冷却里整天没新事件，growth-moves 和 research-lands 各被误开一单。
+    // cooling 点还新鲜：这两条也不该把「在等模型」当成自己的缺口。
+    const growth = m.REQUIREMENTS.find((x) => x.id === 'growth-moves').probe
+    const research = m.REQUIREMENTS.find((x) => x.id === 'research-lands').probe
+    const stuck = { growth: { events: [{ kind: 'mind', before: 1, after: 1 }] }, research: { ok: false, query: 'q', error: 'OpenAlex HTTP 429' }, autonomy: { lastRunAt: 1000, lastAct: { at: T, kind: 'cooling', skipped: 'model-quota' } } }
+    check('冷却里成长没新事件 → 不算卡死，证据说清在等模型', growth(stuck, T + 30000).met === true && /model-quota/.test(growth(stuck, T + 30000).evidence), JSON.stringify(growth(stuck, T + 30000)))
+    check('冷却里上次没查到 → 不算卡点，证据说清是旧账', research(stuck, T + 30000).met === true && /旧账/.test(research(stuck, T + 30000).evidence), JSON.stringify(research(stuck, T + 30000)))
+    check('冷却点过期（>5 分钟）→ 成长/检索照旧判没达标', growth(stuck, T + 6 * 60000).met === false && research(stuck, T + 6 * 60000).met === false)
+    check('不在冷却 → 成长 1→1 照旧判没动，research 失败照旧判没查到', growth({ growth: stuck.growth }, T).met === false && research({ research: stuck.research }, T).met === false)
+    check('冷却里但上次其实查到了 → 照常算达标', research({ research: { ok: true, results: [{}], engine: 'europepmc' }, autonomy: stuck.autonomy }, T + 30000).met === true)
+    // 睡着时冷却点会过期（autonomyTick 睡着直接 return）——18:42 真机她困到 10/10 去睡了，不能刚修完冷却又被睡眠期误开单。
+    const sleepy = { growth: stuck.growth, research: stuck.research, autonomy: { lastRunAt: 1000, lastAct: { at: T, kind: 'cooling', skipped: 'model-quota' } }, life: { asleep: true, sleepSince: T + 30000 } }
+    check('睡着时冷却点已过期 → 成长不算卡死，证据说是睡觉', growth(sleepy, T + 40 * 60000).met === true && /睡觉/.test(growth(sleepy, T + 40 * 60000).evidence), JSON.stringify(growth(sleepy, T + 40 * 60000)))
+    check('睡着时上次没查到 → 检索不算卡点，证据说是睡觉', research(sleepy, T + 40 * 60000).met === true && /睡觉/.test(research(sleepy, T + 40 * 60000).evidence), JSON.stringify(research(sleepy, T + 40 * 60000)))
+    check('醒着且冷却过期 → 照旧判没达标（睡眠豁免没漏到醒着）', growth({ ...sleepy, life: { asleep: false } }, T + 40 * 60000).met === false && research({ ...sleepy, life: { asleep: false } }, T + 40 * 60000).met === false)
+    // coolingWait 本身
+    check('coolingWait：新鲜返回毫秒数，过期/非 cooling/没 lastAct 返回 0', m.coolingWait({ autonomy: { lastAct: { at: T, kind: 'cooling', skipped: 'model-quota' } } }, T + 20000) === 20000 && m.coolingWait({ autonomy: { lastAct: { at: T, kind: 'cooling', skipped: 'model-quota' } } }, T + 6 * 60000) === 0 && m.coolingWait({ autonomy: { lastAct: { at: T, kind: 'mind' } } }, T + 1000) === 0 && m.coolingWait({}, T) === 0)
+    // selfCheckUpgrade 全流程：冷却里 6 条要求不再被误开单
+    {
+      const u = m.createUpgrades(1)
+      const coolingState = {
+        voiceAudit: [{ ok: true, reason: 'grounded' }],
+        growth: { events: [{ kind: 'mind', before: 1, after: 1 }] },
+        research: { ok: false, query: 'q', error: 'OpenAlex HTTP 429' },
+        autonomy: { lastRunAt: 1000, lastAct: { at: T, kind: 'cooling', skipped: 'model-quota' } },
+        failures: { counts: {} },
+        maintenance: { lastAt: T, actions: [], warnings: [] },
+        qqStatus: { ok: true },
+      }
+      const rr = m.selfCheckUpgrade(u, coolingState, T + 20000)
+      check('冷却里自查不误开单（6 条全达标）', rr.allMet === true && rr.opened.length === 0, JSON.stringify(u.items.map((x) => [x.id, x.status])))
+    }
   }
 }
 

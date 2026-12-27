@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.104] — 2026-12-27
+
+- **等模型、睡觉时别给自己乱开升级单**：18:12 重载 0.37.103 后自查报出三张单——`growth-moves`（最近 6 条成长事件都没变）、`research-lands`（上次查食欲素没查到）、`autonomy-runs`（663 分钟没动）。头一张是 0.37.101 只修了第三张时漏掉的同一类误判：额度冷却中 autonomy 每 30 秒只打 cooling 点、不产生新念头，成长事件停在 12-26 22:20 是「在等模型」而非「卡死」；检索那条也是冷却前 07:08 的旧账。
+  - 新增 `coolingWait(st, now)`（upgrade.js）：`lastAct.kind === 'cooling' && skipped` 且距今 ≤5 分钟时返回毫秒数，否则 0。
+  - `growth-moves`、`research-lands`、`autonomy-runs` 三条 probe 共用它：冷却点新鲜 → 达标，证据写明「在等模型（model-quota），N 秒前刚打过 cooling 点」/「旧账，等恢复后再试」；冷却点过期（>5 分钟）或不在冷却 → 照旧判不达标，成长 1→1 和检索失败仍会被抓。
+  - 18:42 真机她困到 10/10 自己睡了（`life.asleep=true`），autonomy 睡着直接 return、冷却点随之过期。`autonomy-runs` 早就有睡眠豁免，这两条也补上：睡着时成长/检索暂停算正常，证据写明「正在睡觉，已睡 N 分钟」「醒了再试」；醒着照旧判不达标。
+- 自测：upgrade 65→73（+8：冷却里成长/检索不算卡、过期照旧、不在冷却照旧、冷却里真查到照常算、coolingWait 本身、全流程 6 条全达标、睡眠豁免 3 条）；research-selftest 里锁的 build 改 `b4`。
+
 ## [0.37.103] — 2026-12-27
 
 - **论文库听不懂口语**：一整天离线实测，「为什么熬夜之后反而更精神？」译成 *Why do I feel more energetic after staying up late?*，Europe PMC 标题那趟 0 篇、TITLE_ABS 只剩青蛙后腿肌肉（被 0.37.99 的门槛拦下），Crossref 按标题只回 Plutarch / Walking Dead 这些书名带「Staying Up Late」的；「人老了为什么睡得少？」译成 *…sleep less as they get older?*，Europe PMC 标题链回的是睡眠呼吸暂停、老年谵妄——都没讲到正题。
