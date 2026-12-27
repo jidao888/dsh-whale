@@ -25,7 +25,7 @@ import { randomUUID } from 'node:crypto'
 
 const { JsonStore, resolveDshHome, DATA_DIR_NAME } = await loadSrc('store.js')
 const { withDefaults } = await loadSrc('settings.js')
-const { createUpgrades, selfCheckUpgrade, autoFixUpgrades, pendingUpgrades, renderUpgrades, checkUpstream, pullUpstream } = await loadSrc('upgrade.js')
+const { createUpgrades, selfCheckUpgrade, autoFixUpgrades, pendingUpgrades, renderUpgrades, checkUpstream, pullUpstream, pullLocked } = await loadSrc('upgrade.js')
 const { MemoryIndex } = await loadSrc('memory.js')
 const { BrowserBridge } = await loadSrc('browser.js')
 const { PLATFORMS, openPlatform, normalizeScrollPause } = await loadSrc('shortvideo.js')
@@ -333,7 +333,7 @@ export function apply(ctx, pluginConfig) {
   // DSH 的 HMR 认不出要重载（它看的是入口文件），页面会一直跑旧代码；有这两项，
   // 看 state 就知道「跑的是不是刚 push 的那版」，不用去猜。顺手清掉上次留下的未完成态。
   try {
-    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b5', researchBuild: RESEARCH_BUILD || '(缺)' }
+    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b6', researchBuild: RESEARCH_BUILD || '(缺)' }
     stateStore.schedule()
   } catch {}
 
@@ -350,6 +350,11 @@ export function apply(ctx, pluginConfig) {
   // 旧数据里可能有 delete 留下的空洞（null）——先清掉，否则 items.find(x => x.id) 会炸、/state 会 500
   if (Array.isArray(stateStore.value.upgrades.items)) stateStore.value.upgrades.items = stateStore.value.upgrades.items.filter((x) => x && typeof x === 'object')
   if (Array.isArray(stateStore.value.upgrades.history)) stateStore.value.upgrades.history = stateStore.value.upgrades.history.filter((x) => x && typeof x === 'object')
+// 旧的「正在拉上游」锁（没带时间的，或超过 15 分钟的）是上次进程被杀/重载留下的——留着会挡住定时检查，加载时清掉
+if (stateStore.value.upgrades._pulling === true && !pullLocked(stateStore.value.upgrades, Date.now())) {
+  stateStore.value.upgrades._pulling = false
+  delete stateStore.value.upgrades._pullingAt
+}
   if (!stateStore.value.failures || typeof stateStore.value.failures !== 'object') stateStore.value.failures = { events: [], counts: {} }
   if (!Array.isArray(stateStore.value.failures.events)) stateStore.value.failures.events = []
   if (!Array.isArray(stateStore.value.voiceAudit)) stateStore.value.voiceAudit = []
@@ -2470,13 +2475,17 @@ const indexEvent = (session, event) => {
         const lastCheck = Number(u.upstream?.at) || 0
         // 上次检查失败（没找到 git / 网络错）→ 10 分钟后再试，别等 6 小时
         const retryMs = u.upstream && u.upstream.ok === false ? 10 * 60 * 1000 : everyMs
-        if (Date.now() - lastCheck >= retryMs && !u._pulling) {
+        // 「正在拉」的锁写在 state 里（_pulling + _pullingAt）。拉取中途进程被杀/重载，留下的 true 会
+        // 永远挡住定时检查——pullLocked 只认 15 分钟内带时间的锁，旧的无时间锁/过期锁当不存在。
+        if (Date.now() - lastCheck >= retryMs && !pullLocked(u, Date.now())) {
           u._pulling = true
+          u._pullingAt = Date.now()
           stateStore.value.upgrades = u
           Promise.resolve().then(async () => {
             try { await runUpgradePull() } finally {
               const uu = stateStore.value.upgrades ?? u
               uu._pulling = false
+              delete uu._pullingAt
               stateStore.value.upgrades = uu
               stateStore.schedule()
             }

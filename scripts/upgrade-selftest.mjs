@@ -259,5 +259,23 @@ console.log('=== 5. index.js / client.js 接线 ===')
   check('横幅跟着 upstream.behind 走（拉成后就不再显示）', /const updateBanner = ups\.upstream && ups\.upstream\.ok && ups\.upstream\.behind/.test(client))
 }
 
+console.log('')
+console.log('=== 6. 「正在拉上游」的锁不能永远挡住自动检查（0.37.106） ===')
+{
+  // 锁写在 state.json 里（_pulling）。拉取中途进程被杀/重载，true 留在盘上，定时检查 `!u._pulling` 永远为假，
+  // 从此不再自动看新版本。加时间戳：只认 15 分钟内带时间的锁；加载时清掉无时间/过期的旧锁。
+  const T = 1798370000000
+  check('拉取中的新鲜锁算锁住', m.pullLocked({ _pulling: true, _pullingAt: T }, T + 60000) === true)
+  check('锁过期（>15 分钟）不再挡路', m.pullLocked({ _pulling: true, _pullingAt: T }, T + 16 * 60000) === false && m.pullLocked({ _pulling: true, _pullingAt: T }, T + m.PULL_LOCK_MS) === false)
+  check('没有时间戳的旧锁（升级前留下的）不算锁住', m.pullLocked({ _pulling: true }, T) === false)
+  check('没锁 / _pulling=false 不算锁住', m.pullLocked({}, T) === false && m.pullLocked({ _pulling: false, _pullingAt: T }, T + 1000) === false)
+  check('写时间戳：锁住的时候带 _pullingAt', /u\._pulling = true\s*\n\s*u\._pullingAt = Date\.now\(\)/.test(src) && /finally \{[\s\S]{0,200}uu\._pulling = false\s*\n\s*delete uu\._pullingAt/.test(src))
+  check('定时检查用 pullLocked(u, now) 而不是裸的 !u._pulling', /!pullLocked\(u, Date\.now\(\)\)/.test(src) && !/!u\._pulling\)/.test(src))
+  check('加载时清掉无效的旧锁', /if \(stateStore\.value\.upgrades\._pulling === true && !pullLocked\(stateStore\.value\.upgrades, Date\.now\(\)\)\)/.test(src) && /stateStore\.value\.upgrades\._pulling = false/.test(src))
+  // 用真的 state.json 验一遍：这台机器上的 _pulling 不带时间，新逻辑下应认定「没锁住」
+  const real = JSON.parse(fs.readFileSync(new URL('../state.json', import.meta.url), 'utf8')).upgrades || {}
+  check('本机升级前留下的无时间戳 _pulling 被认成旧锁（不再挡检查）', !m.pullLocked(real, Date.now()))
+}
+
 console.log(`\n通过 ${pass}，失败 ${fail}`)
 process.exit(fail === 0 ? 0 : 1)

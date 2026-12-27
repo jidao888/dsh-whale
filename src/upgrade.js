@@ -28,6 +28,21 @@ export function coolingWait(st, now = Date.now(), maxMs = 5 * 60000) {
   return Math.max(0, age)
 }
 
+/** 拉上游时上的锁（state.upgrades._pulling）最多认多久。 */
+export const PULL_LOCK_MS = 15 * 60 * 1000
+
+/**
+ * 「正在拉上游」的锁还有效吗？
+ * 锁是写在 state.json 里的（`_pulling: true` + `_pullingAt`）。要是拉取中途进程被杀、DSH 重启或插件重载，
+ * 那个 true 就留在盘上了——定时检查的 `!u._pulling` 永远为假，从此再也不会自动看新版本（手动点还能升，没人点就停在原地）。
+ * 所以锁带时间：超过 15 分钟没清掉就当作旧锁，不再挡路。
+ */
+export function pullLocked(u, now = Date.now()) {
+  if (!u || u._pulling !== true) return false
+  const at = Number(u._pullingAt) || 0
+  return at > 0 && now - at >= 0 && now - at < PULL_LOCK_MS
+}
+
 export function createUpgrades(now = Date.now()) {
   return { checkedAt: 0, version: 0, items: [], history: [], lastCheck: null, upstream: null, updatedAt: now }
 }
