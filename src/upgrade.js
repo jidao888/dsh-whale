@@ -120,13 +120,14 @@ export const REQUIREMENTS = [
       const last = Number(st.autonomy?.lastRunAt) || 0
       if (!last) return { met: false, evidence: '从没跑过自主节拍' }
       const ageMin = Math.round((now - last) / 60000)
-      // 她在睡觉时自主节拍本来就停（autonomyTick 第一行就 return）——别把正常睡觉当成「卡死」
+      // 她在睡觉时自主节拍本来就停（autonomyTick 第一行就 return）——别把正常睡觉当成「卡死」。
+      // 0.37.105 真机 18:59：她 18:42 困睡了，但白天额度冷却时 lastRunAt 停在 07:08（11 小时前），
+      // 旧条件「上次念头离睡着不超过 180 分钟」不成立，于是睡着时仍开单「711 分钟没动了（醒着）」。
+      // 睡着就是暂停，不管上次念头多早：先算达标；醒了再按 lastRunAt 判活没活。
       if (st.life && st.life.asleep === true) {
         const since = Number(st.life.sleepSince) || 0
         const sleepMin = since ? Math.max(0, Math.round((now - since) / 60000)) : 0
-        if (ageMin <= 180 || (since && now - last < (now - since) + 180 * 60000)) {
-          return { met: true, evidence: `正在睡觉（已睡 ${Math.floor(sleepMin / 60)} 小时 ${sleepMin % 60} 分），自主节拍暂停是正常的；上次在 ${ageMin} 分钟前` }
-        }
+        return { met: true, evidence: `正在睡觉（已睡 ${Math.floor(sleepMin / 60)} 小时 ${sleepMin % 60} 分），自主节拍暂停是正常的；上次在 ${ageMin} 分钟前` }
       }
       if (ageMin > 180) return { met: false, evidence: `自主节拍 ${ageMin} 分钟没动了（醒着）` }
       return { met: true, evidence: `最近一次自主节拍在 ${ageMin} 分钟前` }

@@ -30,11 +30,13 @@ try {
   const s = JSON.parse(fs.readFileSync(sp, 'utf8'))
   if (s.upgrades && Array.isArray(s.upgrades.items)) s.upgrades.items.splice(1, 0, null)
   if (s.upgrades && Array.isArray(s.upgrades.history)) s.upgrades.history.splice(0, 0, null)
-  // 真机上的升级项可能全被修完了（全是 resolved），那样就没得测「恢复成正常」。
-  // 这里自己放一条测试用的 open 项（只在沙箱里），不管真机当前状态如何都测得到。
+  // 真机上的升级项可能全被修完了（全是 resolved），或者挂着的 open 项在 apply() 里一自查就过去了
+  // （2026-12-27 19:12 就是这样：复制时 autonomy-runs 还 open，加载时它按睡眠豁免划掉了，
+  //  /state 的 open 列表变空，断言「至少一条」就假失败）。
+  // 这里固定放一条 REQUIREMENTS 里没有的测试用 open 项（只在沙箱里），不管真机状态、也不管自查怎么划都不动它。
   s.upgrades = s.upgrades || {}
   s.upgrades.items = Array.isArray(s.upgrades.items) ? s.upgrades.items : []
-  if (!s.upgrades.items.some((x) => x && x.status === 'open')) {
+  if (!s.upgrades.items.some((x) => x && x.id === 'selftest-open')) {
     s.upgrades.items.push({ id: 'selftest-open', title: '测试专用一条 open', status: 'open', openedAt: Date.now(), since: Date.now(), evidence: 'selftest', next: 'selftest', attempts: 0, auto: false, code: 'needsCode', human: false, lastSeenAt: Date.now() })
   }
   fs.writeFileSync(sp, JSON.stringify(s), 'utf8')

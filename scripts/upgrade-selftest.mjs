@@ -93,6 +93,15 @@ console.log('=== 2. 达标了自动划掉（不用人提醒） ===')
     check('睡着时冷却点已过期 → 成长不算卡死，证据说是睡觉', growth(sleepy, T + 40 * 60000).met === true && /睡觉/.test(growth(sleepy, T + 40 * 60000).evidence), JSON.stringify(growth(sleepy, T + 40 * 60000)))
     check('睡着时上次没查到 → 检索不算卡点，证据说是睡觉', research(sleepy, T + 40 * 60000).met === true && /睡觉/.test(research(sleepy, T + 40 * 60000).evidence), JSON.stringify(research(sleepy, T + 40 * 60000)))
     check('醒着且冷却过期 → 照旧判没达标（睡眠豁免没漏到醒着）', growth({ ...sleepy, life: { asleep: false } }, T + 40 * 60000).met === false && research({ ...sleepy, life: { asleep: false } }, T + 40 * 60000).met === false)
+
+    // 0.37.105：18:59 真机——她 18:42 困睡，但额度冷却让 lastRunAt 停在 07:08（11 小时前）。
+    // 旧条件「上次念头离睡着不超过 180 分钟」不成立，睡着时仍被开单「711 分钟没动了（醒着）」。
+    // 睡着就是暂停，不管上次念头多早；醒了才按 lastRunAt 判活没活。
+    const longSleep = { lastRunAt: 1000, lastAct: { at: 50000, kind: 'cooling', skipped: 'model-quota' } }
+    check('睡着且上次念头已远超 180 分钟 → 仍算正常（不是卡死）', probe({ autonomy: longSleep, life: { asleep: true, sleepSince: 1000 + 11 * 3600000 } }, 1000 + 11 * 3600000 + 17 * 60000).met === true, JSON.stringify(probe({ autonomy: longSleep, life: { asleep: true, sleepSince: 1000 + 11 * 3600000 } }, 1000 + 11 * 3600000 + 17 * 60000)))
+    check('睡着了证据明说在睡觉、已睡多少分钟（不再说「醒着」）', /正在睡觉/.test(probe({ autonomy: longSleep, life: { asleep: true, sleepSince: 1000 + 11 * 3600000 } }, 1000 + 11 * 3600000 + 17 * 60000).evidence) && !/醒着/.test(probe({ autonomy: longSleep, life: { asleep: true, sleepSince: 1000 + 11 * 3600000 } }, 1000 + 11 * 3600000 + 17 * 60000).evidence))
+    check('同一状态一旦醒了 → 照旧判卡死', probe({ autonomy: longSleep, life: { asleep: false } }, 1000 + 11 * 3600000 + 17 * 60000).met === false)
+    check('冷却点新鲜时仍优先报 cooling（没被睡眠分支盖掉）', /cooling 点/.test(probe({ autonomy: { lastRunAt: 1000, lastAct: { at: T, kind: 'cooling', skipped: 'model-quota' } }, life: { asleep: true, sleepSince: T - 1000 } }, T + 20000).evidence))
     // coolingWait 本身
     check('coolingWait：新鲜返回毫秒数，过期/非 cooling/没 lastAct 返回 0', m.coolingWait({ autonomy: { lastAct: { at: T, kind: 'cooling', skipped: 'model-quota' } } }, T + 20000) === 20000 && m.coolingWait({ autonomy: { lastAct: { at: T, kind: 'cooling', skipped: 'model-quota' } } }, T + 6 * 60000) === 0 && m.coolingWait({ autonomy: { lastAct: { at: T, kind: 'mind' } } }, T + 1000) === 0 && m.coolingWait({}, T) === 0)
     // selfCheckUpgrade 全流程：冷却里 6 条要求不再被误开单
