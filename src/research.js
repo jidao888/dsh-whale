@@ -13,7 +13,7 @@
  * 只报 package.json 的版本号不够：0.37.99 重载后 loadedVersion 是新的，07:08 那次查询却仍走 0.37.83 的旧词表。
  * 重载到底有没有把 src/research.js 换成新的，看这个值才算数。
  */
-export const RESEARCH_BUILD = 'r103-academic-rewrite'
+export const RESEARCH_BUILD = 'r107-rewrite-verbs'
 
 /** 从搜索词里剥掉「想去查一查」这类空壳，留下真正要查的东西。 */
 export function researchQuery(intentText, extra = '') {
@@ -323,7 +323,8 @@ export function literatureKeywords(query, max = 8) {
  *
  * 这里只做几处小改写（睡眠话题内、口语说法 → 论文说法），改了就返回新句子；没改就返回空串。
  *   energetic / energized → alert（论文说 alertness 不说 energetic）
- *   staying up late → sleep deprivation
+ *   staying up late → sleep deprivation（动名词直接换；谓语 stay/stays/stayed 换成 experience(d) sleep deprivation）
+ *   all-nighter → sleep deprivation（只换 after/pulling/pulled 这些能换通顺的）
  *   as they get older → with aging（论文标题写 aging 不写 get older）
  * 不改判定对题的词表：改写后的句子才是论文检索的问句，matchQuery 存它。
  */
@@ -332,9 +333,19 @@ export function academicEnglish(question) {
   if (!s) return ''
   // 只有睡眠话题才改（别把「熬夜看球很精神」改成 sleep deprivation——它压根不是问睡眠）。
   // 「熬夜」在原句里常写 staying up late，本身没有 sleep 字样，要一起放行。
-  if (!/\b(sleep|sleeping|slept|insomnia|tired|nap|drowsy|rest)\b/i.test(s) && !/\b(?:staying|stay|stayed|stays)\s+up\s+(?:late|all night)\b/i.test(s)) return ''
+  if (!/\b(sleep|sleeping|slept|insomnia|tired|nap|drowsy|rest)\b/i.test(s) && !/\b(?:staying|stay|stayed|stays)\s+up\s+(?:late|all night)\b/i.test(s) && !/\b(?:pulling|pull|pulls|pulled|after|following|during|from)\s+(?:an?\s+)?all[- ]nighters?\b/i.test(s)) return ''
   const before = s
-  s = s.replace(/\b(?:staying|stay|stayed|stays)\s+up\s+late\b/gi, 'sleep deprivation')
+  // 动名词可以直接换成名词（after staying up late → after sleep deprivation）；
+  // 谓语里的 stay/stays/stayed 不能裸换：「people stay up late」换成「people sleep deprivation」就不成句了。
+  s = s.replace(/\bstaying\s+up\s+(?:late|all\s+night)\b/gi, 'sleep deprivation')
+  s = s.replace(/\b(?:stay|stays)\s+up\s+(?:late|all\s+night)\b/gi, 'experience sleep deprivation')
+  s = s.replace(/\bstayed\s+up\s+(?:late|all\s+night)\b/gi, 'experienced sleep deprivation')
+  // all-nighter：论文标题不这么说。只换能换得成句的几种说法（after an all-nighter / pulling an all-nighter /
+  // I pulled an all-nighter）；「All-nighters make you…」这种复数主语不硬换（会变成 sleep deprivation make）。
+  s = s.replace(/\bafter\s+(?:(?:pulling|pulled|pulls|pull|experiencing|experienced)\s+)?an?\s+all[- ]nighters?\b/gi, 'after sleep deprivation')
+  s = s.replace(/\b(?:pulling|experiencing)\s+an?\s+all[- ]nighters?\b/gi, 'experiencing sleep deprivation')
+  s = s.replace(/\bpulled\s+an?\s+all[- ]nighters?\b/gi, 'experienced sleep deprivation')
+  s = s.replace(/\b(?:pull|pulls)\s+an?\s+all[- ]nighters?\b/gi, 'experience sleep deprivation')
   s = s.replace(/\b(energetic|energized)\b/gi, 'alert')
   s = s.replace(/\b(?:as|when)\s+(?:they|people|we|you|someone|one)\s+(?:get|grow|gets|grows)\s+older\b/gi, 'with aging')
   s = s.replace(/\b(?:getting|get|gets|growing|grow|grows)\s+older\b/gi, 'with aging')

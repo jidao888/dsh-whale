@@ -11,6 +11,15 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.107] — 2026-12-27
+
+- **口语改写的小毛病**：0.37.103 的 `academicEnglish` 把 `staying up late` 一律换成 `sleep deprivation`，可谓语里的 `stay up late` 也被换了——「Why do people stay up late and feel energized?」变成「Why do people sleep deprivation and feel alert?」，两句都不成句。
+  - 动名词 `staying up late / staying up all night` 仍直接换成 `sleep deprivation`；谓语 `stay/stays up late` 换成 `experience sleep deprivation`、`stayed up late` 换成 `experienced sleep deprivation`。
+  - 顺带认 `all-nighter`（论文标题不这么说）：`after an all-nighter`、`after pulling an all-nighter` 换成 `after sleep deprivation`；`I pulled an all-nighter` 换成 `I experienced sleep deprivation`；`pulling an all-nighter` 换成 `experiencing sleep deprivation`。主语是复数的 `All-nighters make you…` 不硬换（会变成 sleep deprivation make）。只有睡眠语境（或这几个 all-nighter 说法）才改，「打篮球熬通宵」和咖啡照旧不动。
+  - `RESEARCH_BUILD` 改 `r107-rewrite-verbs`（这次改的仍是 research）。
+- README「自主」一段补一句：口语问法在查论文前会换成书面说法，网页那两路仍用原话。
+- 自测：research 274→283（+9：谓语 stay/stayed、动名词、all-nighter 四种说法、复数不硬换、睡眠语境才换、病句守卫）；build 改 `b7`。全套 55 套通过。
+
 ## [0.37.106] — 2026-12-27
 
 - **自动升级可能永久停摆的锁**：定时查上游前会先看 `upgrades._pulling`。这个 true 是写到 state.json 里的——拉取途中进程被杀、DSH 重启或插件重载，`finally` 来不及清，true 就留在盘上，之后 `!u._pulling` 永远为假，再也不会自动看新版本了。手动点「升级到新版本」还能升，但没人点就一直停在原地。查的时候本机 `_pulling` 是 false（没被它卡过），但盘上这个字段不带时间，旧逻辑无法分辨它是活的还是残留的。

@@ -650,6 +650,17 @@ console.log('=== 5b. 口语问句在论文库里换成书面说法（0.37.103）
   check('不沾睡眠的不改（咖啡、变老这类不挨睡眠的话题原样不动）', academicEnglish('Why does coffee make me more alert?') === '' && academicEnglish('Why do people get older?') === '' && academicEnglish('Why do I feel more energetic after playing basketball?') === '')
   check('本来就书面的睡眠问句：不改、返回空串', academicEnglish('Does sleep deprivation increase appetite in healthy humans?') === '' && academicEnglish('Why do cats sleep?') === '' && academicEnglish('') === '' && academicEnglish(null) === '')
   check('改写不动名字里带 energetic 的别的词（energetics 不是 energetic）', academicEnglish('Why does sleep affect cellular energetics?') === '')
+  // 0.37.107：谓语里的 stay up late 不能裸换成名词（「people stay up late」→「people sleep deprivation」不成句）
+  check('改写：谓语 stay up late 变成 experience sleep deprivation，仍是句子', academicEnglish('Why do people stay up late and feel energized?') === 'Why do people experience sleep deprivation and feel alert?', academicEnglish('Why do people stay up late and feel energized?'))
+  check('改写：stayed up late 变成 experienced sleep deprivation', academicEnglish('Why did I feel more energetic after I stayed up late?') === 'Why did I feel more alert after I experienced sleep deprivation?', academicEnglish('Why did I feel more energetic after I stayed up late?'))
+  check('改写：动名词 staying up late / staying up all night 直接换名词', academicEnglish('Why does staying up late make you feel more energetic?') === 'Why does sleep deprivation make you feel more alert?' && academicEnglish('Why do I feel more energetic after staying up all night?') === 'Why do I feel more alert after sleep deprivation?')
+  check('改写不再生出「people sleep deprivation」这种病句', !/people sleep deprivation/i.test(academicEnglish('Why do people stay up late and feel energized?')))
+  // 0.37.107：all-nighter 也是口语，论文标题只写 sleep deprivation；但只换能换通顺的几种说法
+  check('改写：after pulling an all-nighter → after sleep deprivation', academicEnglish('Why do I feel more alert after pulling an all-nighter?') === 'Why do I feel more alert after sleep deprivation?')
+  check('改写：after an all-nighter → after sleep deprivation（不是 an sleep）', academicEnglish('Why do I feel more energetic after an all-nighter?') === 'Why do I feel more alert after sleep deprivation?', academicEnglish('Why do I feel more energetic after an all-nighter?'))
+  check('改写：I pulled an all-nighter → I experienced sleep deprivation', academicEnglish('I pulled an all nighter and feel more energetic, why?') === 'I experienced sleep deprivation and feel more alert, why?', academicEnglish('I pulled an all nighter and feel more energetic, why?'))
+  check('改写：复数主语的 all-nighters 不硬换（免得 sleep deprivation make 这种病句）', academicEnglish('Why do all-nighters make you feel energized?') === '')
+  check('all-nighter 只在睡眠语境里换（打篮球通宵不算）', academicEnglish('Why do I feel more energetic after playing basketball all night?') === '' && academicEnglish('Why do I feel more alert after coffee?') === '')
   // researchDeep：译出来 → 改写 → 用新句查论文库 → matchQuery 记新句、translatedAs 仍记译文、rewrittenAs 另记
   const RW_EN = 'Why do I feel more energetic after staying up late?'
   const RW_NEW = 'Why do I feel more alert after sleep deprivation?'
@@ -694,8 +705,8 @@ console.log('=== 6b. 重载后真的跑的是新代码：构建号 + 旧实例�
   check('index.js 从 research.js 取 RESEARCH_BUILD', /nextStepHint, RESEARCH_BUILD,?\s*\} = await loadSrc\('research\.js'\)/.test(src) || /RESEARCH_BUILD\s*\}\s*=\s*await loadSrc\('research\.js'\)/.test(src))
   check('runtime 里记 researchBuild（不是只记 loadedVersion）', /runtime = \{[^}]*researchBuild: RESEARCH_BUILD/.test(src))
   // 0.37.102 现场：只改 src/、不动 index.js，DSH 重载只重跑缓存的模块顶层（loadSrc 早成旧值）。
-  // index.js 里的 build 每次必须跟着动，才能证明这次加载的是新 index.js。0.37.105 的 build 是 b5，0.37.106 是 b6。
-  check('runtime 带 build 构建号（改 src 必须同时动 index.js 的 build）', /runtime = \{[^}]*build: 'b\d+'/.test(src) && /runtime = \{[^}]*build: 'b6'/.test(src))
+  // index.js 里的 build 每次必须跟着动，才能证明这次加载的是新 index.js。0.37.106 的 build 是 b6，0.37.107 是 b7。
+  check('runtime 带 build 构建号（改 src 必须同时动 index.js 的 build）', /runtime = \{[^}]*build: 'b\d+'/.test(src) && /runtime = \{[^}]*build: 'b7'/.test(src))
   check('state.research 也记 researchBuild', /research = \{[^}]*researchBuild: RESEARCH_BUILD/.test(src))
   // 每个实例一个令牌；旧实例的 autonomy / maintain 节拍醒来发现令牌换了就退场，不再拿旧 stateStore 写文件。
   check('apply 里每实例一个令牌', /const INSTANCE = randomUUID\(\)/.test(src) && /globalThis\.__dshWhaleActiveInstance = INSTANCE/.test(src))
