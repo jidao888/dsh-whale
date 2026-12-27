@@ -9,7 +9,7 @@ import {
   translateToEnglish, parseMyMemory, researchDeep, literatureKeywords,
   europePmcQuery, europePmcTitleQuery, parseEuropePmc, searchEuropePmc, EUROPEPMC_URL, bestResultCoverage, RESEARCH_MATCH_MIN, nextStepHint,
   queryCandidates, parseCrossref, searchCrossref, CROSSREF_URL, CROSSREF_TITLE_URL,
-  LITERATURE_URL, LITERATURE_FILTER_URL,
+  LITERATURE_URL, LITERATURE_FILTER_URL, academicEnglish,
 } from '../src/research.js'
 
 let pass = 0, fail = 0
@@ -639,6 +639,39 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
 }
 
 console.log('')
+console.log('=== 5b. 口语问句在论文库里换成书面说法（0.37.103） ===')
+{
+  // 真机 2026-12-27 17:xx 实测：口语译出来的 energetic / staying up late / get older 打到论文库上，
+  // Europe PMC 只回青蛙肌肉或睡眠呼吸暂停/老年谵妄，Crossref 只回 Plutarch、Walking Dead。
+  // 把三类口语改写成论文用词：energetic → alert、staying up late → sleep deprivation、get older → with aging。
+  check('改写：staying up late + energetic → sleep deprivation + alert', academicEnglish('Why do I feel more energetic after staying up late?') === 'Why do I feel more alert after sleep deprivation?', academicEnglish('Why do I feel more energetic after staying up late?'))
+  check('改写：as they get older → with aging', academicEnglish('Why do people sleep less as they get older?') === 'Why do people sleep less with aging?', academicEnglish('Why do people sleep less as they get older?'))
+  check('改写：as people age / growing older 同样变成 with aging', academicEnglish('Why do people sleep less as people age?').includes('with aging') && academicEnglish('Why do people sleep less when growing older?').includes('with aging'))
+  check('不沾睡眠的不改（咖啡、变老这类不挨睡眠的话题原样不动）', academicEnglish('Why does coffee make me more alert?') === '' && academicEnglish('Why do people get older?') === '' && academicEnglish('Why do I feel more energetic after playing basketball?') === '')
+  check('本来就书面的睡眠问句：不改、返回空串', academicEnglish('Does sleep deprivation increase appetite in healthy humans?') === '' && academicEnglish('Why do cats sleep?') === '' && academicEnglish('') === '' && academicEnglish(null) === '')
+  check('改写不动名字里带 energetic 的别的词（energetics 不是 energetic）', academicEnglish('Why does sleep affect cellular energetics?') === '')
+  // researchDeep：译出来 → 改写 → 用新句查论文库 → matchQuery 记新句、translatedAs 仍记译文、rewrittenAs 另记
+  const RW_EN = 'Why do I feel more energetic after staying up late?'
+  const RW_NEW = 'Why do I feel more alert after sleep deprivation?'
+  const rwUrls = []
+  const rwFetch = async (url) => {
+    const u = String(url)
+    rwUrls.push(u)
+    if (u.includes('bing.com') || u.includes('so.com')) return new Response(SLEEP_JUNK2, { status: 200 })
+    if (u.includes('mymemory')) return new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: RW_EN } }), { status: 200 })
+    if (u.includes('openalex.org')) return new Response('bad', { status: 503 })
+    if (u.includes('ebi.ac.uk/europepmc')) return new Response(JSON.stringify({ hitCount: 2, resultList: { result: [{ title: 'Neural basis of alertness and cognitive performance impairments during sleepiness. I. Effects of 24 h of sleep deprivation on daytime sleepiness, mood and performance', pubYear: '2000', id: '1' }] } }), { status: 200 })
+    return new Response('{}', { status: 200 })
+  }
+  const rw = await researchDeep('为什么熬夜之后反而更精神？', { fetchImpl: rwFetch })
+  check('researchDeep：改写后查 Europe PMC，用改写后的句子判定对题', rw.ok === true && rw.engine === 'europepmc' && rw.matchQuery === RW_NEW && rw.rewrittenAs === RW_NEW && rw.translatedAs === RW_EN, JSON.stringify({ ok: rw.ok, engine: rw.engine, matchQuery: rw.matchQuery, rewrittenAs: rw.rewrittenAs, translatedAs: rw.translatedAs }).slice(0, 300))
+  check('researchDeep：Europe PMC 收到的是改写后的句子（不是 energetic / staying up late）', rwUrls.some((u) => u.includes('ebi.ac.uk') && u.includes('alert')) && !rwUrls.some((u) => u.includes('ebi.ac.uk') && u.includes('energetic')), rwUrls.filter((u) => u.includes('ebi.ac.uk')).map((u) => decodeURIComponent(u).slice(0, 200)).join(' | '))
+  check('researchDeep：tried 里留着改写记录（自测/看状态能查到）', (rw.tried || []).some((t) => t.rewrittenAs === RW_NEW))
+  check('renderResearch：写明论文库里换成了哪句话', renderResearch(rw).includes('论文库里换成了更书面的话') && renderResearch(rw).includes(RW_NEW), renderResearch(rw).slice(0, 240))
+  check('index 接线：state.research 也记 rewrittenAs（设置页和以后排查用）', /rewrittenAs: res\.rewrittenAs/.test(src))
+}
+
+console.log('')
 console.log('=== 6. index.js 接线 ===')
 {
   check('import research', (src.includes("from './src/research.js'") || src.includes("loadSrc('research.js')")))
@@ -661,8 +694,8 @@ console.log('=== 6b. 重载后真的跑的是新代码：构建号 + 旧实例�
   check('index.js 从 research.js 取 RESEARCH_BUILD', /nextStepHint, RESEARCH_BUILD,?\s*\} = await loadSrc\('research\.js'\)/.test(src) || /RESEARCH_BUILD\s*\}\s*=\s*await loadSrc\('research\.js'\)/.test(src))
   check('runtime 里记 researchBuild（不是只记 loadedVersion）', /runtime = \{[^}]*researchBuild: RESEARCH_BUILD/.test(src))
   // 0.37.102 现场：只改 src/、不动 index.js，DSH 重载只重跑缓存的模块顶层（loadSrc 早成旧值）。
-  // index.js 里的 build 每次必须跟着动，才能证明这次加载的是新 index.js。0.37.101 的 build 是 b1，这版是 b2。
-  check('runtime 带 build 构建号（改 src 必须同时动 index.js 的 build）', /runtime = \{[^}]*build: 'b\d+'/.test(src) && /runtime = \{[^}]*build: 'b2'/.test(src))
+  // index.js 里的 build 每次必须跟着动，才能证明这次加载的是新 index.js。0.37.102 的 build 是 b2，0.37.103 是 b3。
+  check('runtime 带 build 构建号（改 src 必须同时动 index.js 的 build）', /runtime = \{[^}]*build: 'b\d+'/.test(src) && /runtime = \{[^}]*build: 'b3'/.test(src))
   check('state.research 也记 researchBuild', /research = \{[^}]*researchBuild: RESEARCH_BUILD/.test(src))
   // 每个实例一个令牌；旧实例的 autonomy / maintain 节拍醒来发现令牌换了就退场，不再拿旧 stateStore 写文件。
   check('apply 里每实例一个令牌', /const INSTANCE = randomUUID\(\)/.test(src) && /globalThis\.__dshWhaleActiveInstance = INSTANCE/.test(src))

@@ -11,6 +11,15 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.103] — 2026-12-27
+
+- **论文库听不懂口语**：一整天离线实测，「为什么熬夜之后反而更精神？」译成 *Why do I feel more energetic after staying up late?*，Europe PMC 标题那趟 0 篇、TITLE_ABS 只剩青蛙后腿肌肉（被 0.37.99 的门槛拦下），Crossref 按标题只回 Plutarch / Walking Dead 这些书名带「Staying Up Late」的；「人老了为什么睡得少？」译成 *…sleep less as they get older?*，Europe PMC 标题链回的是睡眠呼吸暂停、老年谵妄——都没讲到正题。
+  - 新增 `academicEnglish()`：只在睡眠话题里，把 `staying up late` 换成 `sleep deprivation`、`energetic/energized` 换成 `alert`、`as they get older / growing older` 换成 `with aging`；改不动就返回空串。
+  - `researchDeep()` 用改写后的句子去查三家论文库、也按它判对题；`matchQuery` 记改写后的句子，`translatedAs` 仍记译文，`rewrittenAs` 另记。网页那两路照旧用原话。`renderResearch` 和 `state.research` 都带上 `rewrittenAs`。
+  - 实测（OpenAlex 429，走 Europe PMC）：改后「熬夜后更精神」→ *…alert after sleep deprivation?* → 《Neural basis of alertness and cognitive performance impairments during sleepiness》(2000, 662 次) 等；「人老睡得少」→ *…with aging?* → 《Sleep and Human Aging》(2017, 1019 次)、《Sleep in Normal Aging》等。
+- 同时把 `literatureKeywords` 的泛词表加上 `less/fewer`：`sleep less aging` 的标题链会中《…Lessons learned…》靠 lessons 凑出来的论文；去掉后只剩 `sleep aging`。
+- 自测：research 263→274（+11：改写 6 条 + researchDeep 4 条 + 接线 1 条，另 guard 调了 2 条）；全套 55 套。
+
 ## [0.37.102] — 2026-12-27
 
 - **找到「重载了、src 却没换」的真凶**：DSH 重载只是重新执行一次 `apply()`；`index.js` 没变时 Node 给的是缓存过的那个模块，它顶层的 `await loadSrc(...)` 早在上一次导入时就解析成旧的 src 了。抓到的现场：14:52 重载后 `runtime` 已是 `0.37.101`，但 15:02、15:12 的自查仍在用旧探针（还报「504 分钟没动」）；15:39 把 `index.js` 的 `build` 从 b1 改成 b2（文件 mtime 变了），15:41 重载立刻生效——`autonomy-runs` 由 open 变 resolved，证据是「在等模型（model-quota），节拍还活着：96 秒前刚打过 cooling 点」。

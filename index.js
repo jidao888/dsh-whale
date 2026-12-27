@@ -333,7 +333,7 @@ export function apply(ctx, pluginConfig) {
   // DSH 的 HMR 认不出要重载（它看的是入口文件），页面会一直跑旧代码；有这两项，
   // 看 state 就知道「跑的是不是刚 push 的那版」，不用去猜。顺手清掉上次留下的未完成态。
   try {
-    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b2', researchBuild: RESEARCH_BUILD || '(缺)' }
+    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b3', researchBuild: RESEARCH_BUILD || '(缺)' }
     stateStore.schedule()
   } catch {}
 
@@ -4051,7 +4051,7 @@ const indexEvent = (session, event) => {
         try { res = await researchDeep(query, { limit: 4 }) } catch (error) { noteFail('research', error); res = { ok: false, error: String(error?.message ?? error), results: [] } }
         // 论文是按英文问句判对题的：matchQuery 存着它，coverage/线索判断都用它，不能用中文问句去量英文标题。
         const matchQuery = res.matchQuery || query
-        research = { at: Date.now(), query, ok: !!res.ok, error: res.error || '', results: res.results ?? [], engine: res.engine || '', engineLabel: res.engineLabel || '', tried: res.tried ?? [], relevant: !!res.ok && researchMatches(matchQuery, res.results ?? []), researchBuild: RESEARCH_BUILD || '(缺)', ...(res.matchQuery ? { matchQuery: res.matchQuery } : {}), ...(res.translatedAs ? { translatedAs: res.translatedAs } : {}), ...(res.litSearchedAs ? { litSearchedAs: res.litSearchedAs } : {}) }
+        research = { at: Date.now(), query, ok: !!res.ok, error: res.error || '', results: res.results ?? [], engine: res.engine || '', engineLabel: res.engineLabel || '', tried: res.tried ?? [], relevant: !!res.ok && researchMatches(matchQuery, res.results ?? []), researchBuild: RESEARCH_BUILD || '(缺)', ...(res.matchQuery ? { matchQuery: res.matchQuery } : {}), ...(res.translatedAs ? { translatedAs: res.translatedAs } : {}), ...(res.litSearchedAs ? { litSearchedAs: res.litSearchedAs } : {}), ...(res.rewrittenAs ? { rewrittenAs: res.rewrittenAs } : {}) }
         stateStore.value.research = research
         if (res.ok) okClear('no-net')
         prompt = buildResearchPrompt(intent, { query, results: research.results, error: research.error }, memories)

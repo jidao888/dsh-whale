@@ -13,7 +13,7 @@
  * 只报 package.json 的版本号不够：0.37.99 重载后 loadedVersion 是新的，07:08 那次查询却仍走 0.37.83 的旧词表。
  * 重载到底有没有把 src/research.js 换成新的，看这个值才算数。
  */
-export const RESEARCH_BUILD = 'r100-title-cited'
+export const RESEARCH_BUILD = 'r103-academic-rewrite'
 
 /** 从搜索词里剥掉「想去查一查」这类空壳，留下真正要查的东西。 */
 export function researchQuery(intentText, extra = '') {
@@ -294,7 +294,10 @@ export function literatureKeywords(query, max = 8) {
   // 2026-12-27 05:24：「Why do cats love to sleep?」带 love 去查，前几条是 "Cats or dogs"、"Why Does Love Tear Us Apart?"；
   // 去掉后 cats sleep 回的是 "Cat sleep: A unique first night effect" 这类真讲猫睡觉的。make / help / need 同理
   // （"What makes us yawn?" 带 makes 回的是杂的，去掉剩 yawn 就是 Yawning 的综述）。
-  const GENERIC = new Set('activation activated increase increased increases increasing decrease decreased effect effects affect affects affected affecting improve improves improved improving reduce reduces reduced reducing role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce lead leads leading cause causes caused result results study studies research review using used via following whether differences difference durations experimental designs design people happens happen happened happening get gets getting some feel feels feeling felt like likes liked liking extremely really quite very love loves loved loving help helps helped helping make makes made making need needs needed needing'.split(' '))
+  // 2026-12-27 17:xx：「Why do people sleep less with aging?」的 less 是口语比较，不是检索词——
+  // TITLE:sleep* AND TITLE:less* AND TITLE:aging* 会中《…Lessons learned…》这种靠 lessons 凑出来的论文。
+  // 去掉 less/fewer 后只剩 sleep aging，标题那趟回《Sleep and Human Aging》(2017, 1019 次) 等真讲睡眠与衰老的。
+  const GENERIC = new Set('activation activated increase increased increases increasing decrease decreased effect effects affect affects affected affecting improve improves improved improving reduce reduces reduced reducing role roles mechanism mechanisms involvement relation relationship association influence impact change changes induced induce lead leads leading cause causes caused result results study studies research review using used via following whether differences difference durations experimental designs design people happens happen happened happening get gets getting some feel feels feeling felt like likes liked liking extremely really quite very love loves loved loving help helps helped helping make makes made making need needs needed needing less fewer'.split(' '))
   // 这几类词放哪篇论文里都有（神经元/细胞/小鼠/下丘脑…），拿来当 AND 检索词只会把真正管用的词挤掉：
   // 实测 7 个词全上时 OpenAlex 只回 7 篇杂的；去掉它们剩 "orexin sleep deprivation food intake" 回 25 篇正题。
   const LOW_SIGNAL = new Set('neuron neurons neuronal cell cells brain hypothalamic cortex protein proteins gene genes receptor receptors pathway pathways mice mouse rat rats human humans patients animals animal'.split(' '))
@@ -307,6 +310,37 @@ export function literatureKeywords(query, max = 8) {
   // toks 里混着刚才滤掉的泛词（「What causes déjà vu?」退到 toks 会把 causes 又捡回来）。
   const picked = sharp.length >= 2 ? sharp : core
   return [...new Set(picked)].slice(0, max).join(' ')
+}
+
+/**
+ * 论文库听不懂口语（网页那两路还是用原话搜）。真机 2026-12-27：
+ *   「为什么熬夜之后反而更精神？」译成 "Why do I feel more energetic after staying up late?"
+ *   ——Europe PMC 标题那趟 TITLE:energetic* AND TITLE:staying* AND TITLE:late* 0 篇，
+ *   TITLE_ABS 只中 1 个词（青蛙后腿肌肉的 energetic 代谢），被 0.37.99 降门槛后拦下；
+ *   Crossref 按标题只回 Plutarch / Walking Dead 这些「Staying Up Late」的杂书。
+ *   「人老了为什么睡得少？」译成 "Why do people sleep less as they get older?"，标题链 sleep* older* 回的是
+ *   睡眠呼吸暂停、老年谵妄，没有一篇讲「睡眠随年龄怎么变」。
+ *
+ * 这里只做几处小改写（睡眠话题内、口语说法 → 论文说法），改了就返回新句子；没改就返回空串。
+ *   energetic / energized → alert（论文说 alertness 不说 energetic）
+ *   staying up late → sleep deprivation
+ *   as they get older → with aging（论文标题写 aging 不写 get older）
+ * 不改判定对题的词表：改写后的句子才是论文检索的问句，matchQuery 存它。
+ */
+export function academicEnglish(question) {
+  let s = String(question ?? '').trim()
+  if (!s) return ''
+  // 只有睡眠话题才改（别把「熬夜看球很精神」改成 sleep deprivation——它压根不是问睡眠）。
+  // 「熬夜」在原句里常写 staying up late，本身没有 sleep 字样，要一起放行。
+  if (!/\b(sleep|sleeping|slept|insomnia|tired|nap|drowsy|rest)\b/i.test(s) && !/\b(?:staying|stay|stayed|stays)\s+up\s+(?:late|all night)\b/i.test(s)) return ''
+  const before = s
+  s = s.replace(/\b(?:staying|stay|stayed|stays)\s+up\s+late\b/gi, 'sleep deprivation')
+  s = s.replace(/\b(energetic|energized)\b/gi, 'alert')
+  s = s.replace(/\b(?:as|when)\s+(?:they|people|we|you|someone|one)\s+(?:get|grow|gets|grows)\s+older\b/gi, 'with aging')
+  s = s.replace(/\b(?:getting|get|gets|growing|grow|grows)\s+older\b/gi, 'with aging')
+  s = s.replace(/\b(?:as|when)\s+(?:they|people|we|you|someone|one)\s+age\b/gi, 'with aging')
+  s = s.replace(/\s+/g, ' ').trim()
+  return s === before ? '' : s
 }
 
 /** 把 OpenAlex 的 abstract_inverted_index（词 → 出现位置）还原成摘要，最多 max 字。 */
@@ -748,6 +782,7 @@ export async function researchDeep(query, opts = {}) {
   const webOk = !!web.ok && researchMatches(q, web.results || [])
   const tried = [ ...(web.tried || []) ]
   let en = ''
+  let litQuery = ''
   let litOk = false
   let lit = null
   // 网页就算「对题」也多半是科普/媒体转述（真机 00:28：腾讯新闻、豆丁、道客巴巴）；
@@ -760,24 +795,29 @@ export async function researchDeep(query, opts = {}) {
     en = q
   }
   if (en) {
-    lit = await searchLiterature(en, { fetchImpl, limit: opts.litLimit || 4, timeoutMs: opts.litTimeoutMs })
+    // 论文库听不懂口语：先把 energetic / staying up late / get older 改成论文里会写的说法（0.37.103）。
+    // 改写后的句子才是论文检索和判定对题的问句；没改就还是原文。网页那两路照旧用原话。
+    const academic = academicEnglish(en)
+    litQuery = academic || en
+    if (academic) tried.push({ rewrittenAs: academic })
+    lit = await searchLiterature(litQuery, { fetchImpl, limit: opts.litLimit || 4, timeoutMs: opts.litTimeoutMs })
     tried.push(...(lit.tried || []))
-    litOk = !!lit.ok && researchMatches(en, lit.results || [])
+    litOk = !!lit.ok && researchMatches(litQuery, lit.results || [])
     if (lit && lit.ok && !litOk) tried.push({ engine: 'openalex', ok: false, error: '结果不对题' })
     // OpenAlex 的免费额度按 IP 共享，限流后整天 429/503——换 Europe PMC 再试一次，别让整条路就这么断。
     if (!litOk) {
-      const ep = await searchEuropePmc(en, { fetchImpl, limit: opts.litLimit || 4, timeoutMs: opts.litTimeoutMs })
+      const ep = await searchEuropePmc(litQuery, { fetchImpl, limit: opts.litLimit || 4, timeoutMs: opts.litTimeoutMs })
       tried.push(...(ep.tried || []))
-      if (ep.ok && researchMatches(en, ep.results || [])) {
+      if (ep.ok && researchMatches(litQuery, ep.results || [])) {
         lit = ep
         litOk = true
       } else {
         if (ep.ok) tried.push({ engine: 'europepmc', ok: false, error: '结果不对题' })
         // 第三张网：OpenAlex 429、Europe PMC 又把长问句削成泛词回一堆杂的（真机 03:51 那条食欲素问句就是这样）。
         // Crossref 按整句相关度排序，不要求每个词都出现，2008 年那篇 prepro-orexin 能排第一。
-        const cr = await searchCrossref(en, { fetchImpl, limit: opts.litLimit || 4, timeoutMs: opts.litTimeoutMs })
+        const cr = await searchCrossref(litQuery, { fetchImpl, limit: opts.litLimit || 4, timeoutMs: opts.litTimeoutMs })
         tried.push(...(cr.tried || []))
-        const crOk = cr.ok && researchMatches(en, cr.results || [])
+        const crOk = cr.ok && researchMatches(litQuery, cr.results || [])
         if (crOk) {
           lit = cr
           litOk = true
@@ -803,8 +843,9 @@ export async function researchDeep(query, opts = {}) {
   const engineLabel = litOk && webOk ? `${web.engineLabel || web.engine} + ${litLabel}` : litOk ? litLabel : (web.engineLabel || web.engine)
   return {
     ok: true, query: q, results, engine, engineLabel, tried,
-    ...(litOk ? { matchQuery: en, literature: true, ...(lit.searchedAs && lit.keywordSearch ? { litSearchedAs: lit.searchedAs } : {}) } : {}),
+    ...(litOk ? { matchQuery: litQuery, literature: true, ...(lit.searchedAs && lit.keywordSearch ? { litSearchedAs: lit.searchedAs } : {}) } : {}),
     ...(litOk && en && en !== q ? { translatedAs: en } : {}),
+    ...(litOk && litQuery !== en ? { rewrittenAs: litQuery } : {}),
   }
 }
 
@@ -827,12 +868,13 @@ export function renderResearch(result, max = 4) {
     : ''
   const translated = result.translatedAs ? `\n（中文问句先译成英文再查论文库：${result.translatedAs}）` : ''
   const kwNote = result.litSearchedAs ? `\n（论文库是按关键词搜的：${result.litSearchedAs}）` : ''
+  const rwNote = result.rewrittenAs ? `\n（口语问法在论文库里换成了更书面的话：${result.rewrittenAs}）` : ''
   const head = papers === 0
     ? `关于「${result.query}」查到的（网上的说法，不一定对）：`
     : papers === result.results.length
       ? `关于「${result.query}」在论文库（${paperDb}）查到的论文（真实存在的文献，年份和被引次数见括注；摘要只是线索，结论要读原文才算数）：`
       : `关于「${result.query}」查到的（论文 + 网上的说法；网页那部分不一定对）：`
-  return `${head}${translated}${kwNote}\n${lines.join('\n')}${note}`
+  return `${head}${translated}${kwNote}${rwNote}\n${lines.join('\n')}${note}`
 }
 
 /** 真的去查以后，让她自己写下想法用的提示词。 */
