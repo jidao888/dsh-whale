@@ -21,11 +21,16 @@ const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-chat-unsupported-')
 process.env.DSH_HOME = tmpHome
 
 const sent = []
+const groupSent = []
 const realFetch = globalThis.fetch
 globalThis.fetch = async (url, init = {}) => {
   const u = String(url)
   const body = init.body ? JSON.parse(String(init.body)) : {}
   if (u.endsWith('/get_login_info')) return new Response(JSON.stringify({ status: 'ok', retcode: 0, data: { user_id: 1414188005, nickname: '阿栖' } }), { status: 200, headers: { 'content-type': 'application/json' } })
+  if (u.endsWith('/send_group_msg')) {
+    groupSent.push(body)
+    return new Response(JSON.stringify({ status: 'ok', retcode: 0, data: { message_id: 9002 } }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }
   if (u.endsWith('/send_private_msg')) {
     sent.push(body)
     return new Response(JSON.stringify({ status: 'ok', retcode: 0, data: { message_id: 9001 } }), { status: 200, headers: { 'content-type': 'application/json' } })
@@ -133,6 +138,20 @@ if (applied) {
     const before = sent.length
     const s = await tool.execute({ action: 'send', text: '在的，刚醒。' })
     check('工具 whale_chat send 仍能正常发出（没被守卫误伤）', s && s.ok === true && sent.length === before + 1 && sent[sent.length - 1]?.message === '在的，刚醒。', JSON.stringify(s).slice(0, 200))
+
+    // 发群消息：适配器一直有 sendGroupText，工具说明也写了，但以前 route / whale_chat 都没接
+    {
+      const g = await tool.execute({ action: 'group', groupId: '123456', text: '大家好' })
+      check('工具 whale_chat group 真发出群消息（send_group_msg + 群号）', g && g.ok === true && g.sent === true && g.groupId === '123456' && groupSent.length === 1 && groupSent[0].group_id === 123456 && groupSent[0].message === '大家好', JSON.stringify(g).slice(0, 200))
+      const nog = await tool.execute({ action: 'group', text: '没群号' })
+      check('工具 whale_chat group 没给群号 → ok:false 说清楚', nog && nog.ok === false && /群号/.test(String(nog.error || '')) && groupSent.length === 1, JSON.stringify(nog).slice(0, 160))
+      const empty = await tool.execute({ action: 'group', groupId: '123456', text: '' })
+      check('工具 whale_chat group 空文本 → ok:false 不算发成功', empty && empty.ok === false && groupSent.length === 1, JSON.stringify(empty).slice(0, 160))
+      const h = await call('POST', '/dsh-whale/chat/group', { platform: 'qq', groupId: '654321', text: '测试群' })
+      check('HTTP /chat/group 真发到群里', h.json?.ok === true && h.json?.groupId === '654321' && groupSent.length === 2 && groupSent[1].group_id === 654321, String(h.raw || '').slice(0, 200))
+      const hg = await call('POST', '/dsh-whale/chat/group', { platform: 'qq', text: '没群号' })
+      check('HTTP /chat/group 没给群号 → ok:false 带原因', hg.json?.ok === false && /群号/.test(String(hg.json?.error || '')) && groupSent.length === 2, String(hg.raw || '').slice(0, 160))
+    }
   }
 
   cleanup()

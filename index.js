@@ -333,7 +333,7 @@ export function apply(ctx, pluginConfig) {
   // DSH 的 HMR 认不出要重载（它看的是入口文件），页面会一直跑旧代码；有这两项，
   // 看 state 就知道「跑的是不是刚 push 的那版」，不用去猜。顺手清掉上次留下的未完成态。
   try {
-    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b9', researchBuild: RESEARCH_BUILD || '(缺)' }
+    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b10', researchBuild: RESEARCH_BUILD || '(缺)' }
     stateStore.schedule()
   } catch {}
 
@@ -2951,8 +2951,8 @@ const indexEvent = (session, event) => {
       properties: {
         action: {
           type: 'string',
-          enum: ['platforms', 'capabilities', 'open', 'send', 'voice', 'sticker', 'call', 'read', 'reply', 'seek', 'moments', 'login'],
-          description: 'platforms/capabilities 查看支持情况；open 打开网页版；send 发文字；voice 发语音；sticker 发表情；call 打语音电话（要开 chat.allowCall）；read 读消息；reply 回复最后一条；seek 主动找主人；moments 发社交圈',
+          enum: ['platforms', 'capabilities', 'open', 'send', 'group', 'voice', 'sticker', 'call', 'read', 'reply', 'seek', 'moments', 'login'],
+          description: 'platforms/capabilities 看支持情况；open 看连接与登录态；send 发私聊文字；group 发群消息（要带 groupId）；seek 主动找主人；login 查登录态。voice/sticker/call/read/reply/moments 这些 QQ（OneBot）没实现，会如实返回原因',
         },
         platform: { type: 'string', description: 'qq（OneBot 11）' },
         text: { type: 'string', description: 'send / reply / seek 的正文' },
@@ -2960,6 +2960,7 @@ const indexEvent = (session, event) => {
         seconds: { type: 'number', description: 'voice 录制秒数' },
         count: { type: 'integer', description: 'read 读几条' },
         force: { type: 'boolean', description: 'send 时跳过主动联系协调（默认不跳过）' },
+        groupId: { type: 'string', description: 'group 要发给哪个群（群号）' },
       },
       required: ['action'],
     },
@@ -3018,6 +3019,12 @@ const indexEvent = (session, event) => {
             stateStore.schedule()
           }
         }
+        return result
+      }
+      if (action === 'group') {
+        if (!adapterHas(adapter, 'sendGroupText')) return adapterUnsupported(adapter, 'sendGroupText', '发群消息')
+        const result = await adapter.sendGroupText(String(args?.groupId ?? ''), String(args?.text ?? ''))
+        if (result.ok) influence({ source: 'chat', action: 'group', detail: String(args?.text ?? '') })
         return result
       }
       if (action === 'reply') {
@@ -3879,6 +3886,14 @@ const indexEvent = (session, event) => {
           return
         }
         if (action === 'send') { sendJson(res, 200, await adapter.sendText(String(body?.text ?? ''))); return }
+        if (action === 'group') {
+          // 适配器一直有 sendGroupText，但路由和工具都没接——工具说明里写了「发群消息」，调用时只能回「未知动作」。
+          if (!adapterHas(adapter, 'sendGroupText')) { sendJson(res, 200, adapterUnsupported(adapter, 'sendGroupText', '发群消息')); return }
+          const groupId = String(body?.groupId ?? '').trim()
+          if (!groupId) { sendJson(res, 200, { ok: false, error: '发群消息要带群号 groupId' }); return }
+          sendJson(res, 200, await adapter.sendGroupText(groupId, String(body?.text ?? '')))
+          return
+        }
         if (action === 'reply') {
           if (!adapterHas(adapter, 'replyLast')) { sendJson(res, 200, adapterUnsupported(adapter, 'replyLast', '回复最后一条')); return }
           sendJson(res, 200, await adapter.replyLast(String(body?.text ?? '')))

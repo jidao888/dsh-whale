@@ -116,7 +116,7 @@ window.__ModuleLoader__.load({
       svOutDirPlaceholder: '留空则用数据目录下的 videos/',
       svLog: '操作结果',
       tabChat: '聊天',
-      chatHint: '聊天平台接入：QQ 走 OneBot 11（NapCat / LLOneBot / Lagrange 等协议端）。在设置里填 HTTP 地址、access token 和主人 QQ 号即可。微信已取消。',
+      chatHint: '聊天平台接入：QQ 走 OneBot 11（NapCat / LLOneBot / Lagrange 等协议端）。在设置里填 HTTP 地址、access token 和主人 QQ 号即可。',
       onebotUrl: 'OneBot HTTP 地址',
       onebotToken: 'Access Token（可空）',
       onebotOwner: '主人 QQ 号',
@@ -148,6 +148,8 @@ window.__ModuleLoader__.load({
       chatSticker: '发表情',
       chatSeek: '主动找主人',
       chatMoments: '发社交圈',
+      chatGroup: '发到群',
+      chatGroupId: '群号',
       chatAllowVoice: '允许发语音',
       chatAllowSticker: '允许发表情',
       chatAllowCall: '允许打电话',
@@ -337,6 +339,7 @@ window.__ModuleLoader__.load({
       infActionSend: '发了一句',
       infActionSeek: '主动找主人',
       infActionMoments: '发了说说',
+      infActionGroup: '发了群消息',
       rhythmNow: '现在时段',
       projectsNow: '手边项目',
       projectNow: '现在这一步',
@@ -521,7 +524,7 @@ window.__ModuleLoader__.load({
       svOutDirPlaceholder: 'Leave empty to use videos/ under the data dir',
       svLog: 'Result',
       tabChat: 'Chat',
-      chatHint: 'Chat platform bridge. Needs WeChat/QQ web logged in locally. Selectors are unverified; unsupported actions report the real reason instead of pretending. Desktop clients have no DOM and cannot be driven over CDP.',
+      chatHint: 'Chat via QQ over OneBot 11 (NapCat, LLOneBot, Lagrange…). Enter the OneBot HTTP address, access token and your QQ number in settings.',
       onebotUrl: 'OneBot HTTP URL',
       onebotToken: 'Access token (optional)',
       onebotOwner: 'Owner QQ number',
@@ -553,6 +556,8 @@ window.__ModuleLoader__.load({
       chatSticker: 'Send sticker',
       chatSeek: 'Seek owner',
       chatMoments: 'Post to moments',
+      chatGroup: 'Send to group',
+      chatGroupId: 'Group number',
       chatAllowVoice: 'Allow voice',
       chatAllowSticker: 'Allow stickers',
       chatAllowCall: 'Allow calls',
@@ -737,6 +742,7 @@ window.__ModuleLoader__.load({
       infActionSend: 'sent',
       infActionSeek: 'reached out',
       infActionMoments: 'posted moments',
+      infActionGroup: 'sent to group',
       rhythmNow: 'Current phase',
       projectsNow: 'Projects',
       projectNow: 'Now on',
@@ -1252,6 +1258,7 @@ window.__ModuleLoader__.load({
         const [learnText, setLearnText] = React.useState('')
         const [learnResult, setLearnResult] = React.useState('')
         const [health, setHealth] = React.useState(null)
+        const [chatGroup, setChatGroup] = React.useState('')
 
         const load = React.useCallback(async () => {
           setError('')
@@ -2412,6 +2419,25 @@ window.__ModuleLoader__.load({
                 value: chatText,
                 onChange: (event) => setChatText(event.target.value),
               }),
+            ),
+            h('div', { style: { ...C.row, marginTop: 8 } },
+              h('input', {
+                style: C.input,
+                placeholder: t('chatGroupId'),
+                value: chatGroup,
+                inputMode: 'numeric',
+                onChange: (event) => setChatGroup(event.target.value.replace(/\D/g, '')),
+              }),
+              h('button', {
+                type: 'button', style: C.button, disabled: busy || chatText.trim().length === 0 || chatGroup.trim().length === 0,
+                onClick: () => run(async () => {
+                  const data = await call('/chat/group', {
+                    method: 'POST',
+                    body: JSON.stringify({ platform: chat.defaultPlatform || 'qq', groupId: chatGroup, text: chatText }),
+                  })
+                  setChatResult(JSON.stringify(data, null, 2))
+                }),
+              }, t('chatGroup')),
             ),
             h('div', { style: { ...C.row, marginTop: 8 } },
               h('button', {

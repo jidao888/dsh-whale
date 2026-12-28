@@ -11,6 +11,14 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.112] — 2026-12-29
+
+- QQ 发群消息接上了。适配器里 `sendGroupText` 一直都在，`whale_chat` 的说明也写着「发群消息」，但工具枚举、HTTP 路由和设置页都没有这条路，调了只会回「未知动作」。
+  - `whale_chat` 加 `action: 'group'` 和 `groupId` 参数；`POST /chat/group`；设置页「聊天」页加群号输入框 +「发到群」按钮。
+  - 没填群号直接说清楚，不会发出去；空文本走适配器自己的校验；发成功才进影响总线（`chat:group` →「聊天 · 发了群消息」/ `sent to group`）。
+- 设置页「聊天」页顶部的说明还写着「Needs WeChat/QQ web logged in locally. Selectors are unverified…」——那是微信网页版时代的旧文案，英文页如此、中文页还带「微信已取消」。现在中英都只讲 QQ（OneBot 11），不再提网页版和选择器。
+- `docs/CHAT-PLATFORMS.md` 重写成 QQ（OneBot 11）这一条路的真实情况：准备什么、每个动作走哪条路、哪些做不到（语音/表情/通话/回复/朋友圈/私聊历史/群聊收消息），不再讲已经删掉的微信与网页版选择器。`CONTRIBUTING.md` 里的平台列表、文档说明跟着改。
+- 自测：chat-unsupported-e2e 19→24（群消息工具与路由、缺群号、空文本）；全套 55 通过；build b10。
 ## [0.37.111] — 2026-12-29
 
 - 「git 可执行文件路径」以前只存在于代码里：升级功能读 `settings().upgrade?.gitPath`，但默认设置里没有这一项，设置页「全部设置」里也就看不到、填不了。现在补上 `upgrade.gitPath: ''`（留空自动找：DSH_GIT → 数据目录旁的 git → Program Files 里的 Git → PATH），中文标签「git 可执行文件路径（留空自动找）」。

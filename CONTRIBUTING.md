@@ -65,7 +65,7 @@ src/
   self-update.js     自查新版本、拉取、备份、写回
   upgrade.js         从 GitHub 安装、升级
 docs/
-  CHAT-PLATFORMS.md  聊天平台能力与没做成的事
+  CHAT-PLATFORMS.md  QQ（OneBot 11）通道能做什么、做不到什么
 scripts/
   run-all-selftests.mjs  跑全套自测
 ```
@@ -96,7 +96,7 @@ scripts/
 - 必须有文本兜底（`clickByText`）——类名一改靠文字还能找到
 - 找不到就返回错误，不要静默跳过
 
-`docs/CHAT-PLATFORMS.md` 里记了 QQ 通道做到哪一步、哪些还没验证，改聊天适配器前先看那个。
+`docs/CHAT-PLATFORMS.md` 里记了 QQ 通道能做什么、哪些动作没有实现，改聊天适配器前先看那个。
 
 ---
 
@@ -118,7 +118,7 @@ scripts/
 
 - DSH 版本
 - Node 版本
-- 平台（抖音/头条/B站/微信/QQ）和页面 URL
+- 平台（抖音/头条/B站/QQ）和页面 URL
 - 动作返回的完整 JSON（里面的 `error` 字段通常已经指出是哪一步断了）
 - 如果是选择器失效，附一张页面截图
 
