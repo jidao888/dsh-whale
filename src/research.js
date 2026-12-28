@@ -13,7 +13,7 @@
  * 只报 package.json 的版本号不够：0.37.99 重载后 loadedVersion 是新的，07:08 那次查询却仍走 0.37.83 的旧词表。
  * 重载到底有没有把 src/research.js 换成新的，看这个值才算数。
  */
-export const RESEARCH_BUILD = 'r107-rewrite-verbs'
+export const RESEARCH_BUILD = 'r108-stopwords'
 
 /** 从搜索词里剥掉「想去查一查」这类空壳，留下真正要查的东西。 */
 export function researchQuery(intentText, extra = '') {
@@ -286,7 +286,10 @@ const OPENALEX_SKIP_TYPES = new Set(['peer-review', 'paratext', 'erratum', 'supp
  * 后留下的是 "hypothalamic orexin neurons sleep deprivation food intake"。
  */
 export function literatureKeywords(query, max = 8) {
-  const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an two between versus vs during compared compare comparison across among whether within without including'.split(' '))
+  // 介词/连词/关系词（behind / toward / while / because …）不是检索词。真机 22:51 的问句
+  // "…mechanism behind the activation of orexin neurons…" 留下 behind 占了 7 个关键词里的一个，
+  // Europe PMC 的 TITLE:behind* AND … 必零命中；去掉后关键词才全是实词。
+  const STOP = new Set('the and for are was were does did how why what when which this that with from into than then they them their there have has had been being can could would should about after before under over more most such also not but its you your our we us his her is am be by of to in on at as or if an two between versus vs during compared compare comparison across among whether within without including behind toward towards through throughout while whilst whereas because since until unless per upon onto'.split(' '))
   // 口语里的「feel like …」「really / extremely …」不是检索词：真机把「为什么困到不行的时候反而更想吃东西」
   // 译成 "Why do you feel more like eating when you're extremely tired?"，留下的 feel/like/extremely 跟 eating/disordered
   // 凑出三四个命中，Europe PMC 回的进食障碍筛查访谈全被判对题。去掉后只剩 eating tired，OpenAlex 回的是

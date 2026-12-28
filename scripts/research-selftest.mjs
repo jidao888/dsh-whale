@@ -415,6 +415,10 @@ console.log('=== 7. 论文库（OpenAlex）+ 翻译 + researchDeep ===')
   check('关键词： sharp 不够时不退回带泛词的 toks', literatureKeywords('Does sleep deprivation cause cognitive impairment in humans?') === 'sleep deprivation cognitive impairment' && literatureKeywords('Can adjusting your diet improve sleep quality?') === 'adjusting diet sleep quality' && literatureKeywords('Does caffeine affect reaction time?') === 'caffeine reaction time', literatureKeywords('Does sleep deprivation cause cognitive impairment in humans?'))
   check('关键词： sharp 只有 1 个时保留 core 里的全部真词（不只留 toks）', literatureKeywords('How does heat exposure influence cardiovascular strain?') === 'heat exposure cardiovascular strain', literatureKeywords('How does heat exposure influence cardiovascular strain?'))
   check('关键词：真词还在（creatine → creatine memory older adults）', literatureKeywords('Does creatine improve memory in older adults?') === 'creatine memory older adults', literatureKeywords('Does creatine improve memory in older adults?'))
+  // 0.37.108：真机 12-28 22:51 那条英文问句里的 behind 被当成实词，Europe PMC 的 TITLE:behind* AND … 必零命中。
+  check('关键词：behind 这些介词连词不进检索词', literatureKeywords('What is the mechanism behind the activation of orexin neurons?') === 'orexin neurons', literatureKeywords('What is the mechanism behind the activation of orexin neurons?'))
+  check('关键词：真机长问句 + hyperphagia → 全是实词，behind 不在', literatureKeywords('What is the mechanism behind the activation of orexin neurons in the hypothalamus of rats after sleep deprivation, leading to increased food intake? orexin food intake hyperphagia') === 'orexin hypothalamus sleep deprivation food intake hyperphagia', literatureKeywords('What is the mechanism behind the activation of orexin neurons in the hypothalamus of rats after sleep deprivation, leading to increased food intake? orexin food intake hyperphagia'))
+  check('关键词：because / through / during 也不进', literatureKeywords('Why does sleep loss cause hunger because of ghrelin through the night?') === 'sleep loss hunger ghrelin night' && literatureKeywords('How does orexin work during sleep?') === 'orexin work sleep', literatureKeywords('How does orexin work during sleep?'))
 
   // researchDeep 带着关键词搜索的说明给模型看
   const deepTwoFetch = async (url, init) => {
@@ -705,8 +709,8 @@ console.log('=== 6b. 重载后真的跑的是新代码：构建号 + 旧实例�
   check('index.js 从 research.js 取 RESEARCH_BUILD', /nextStepHint, RESEARCH_BUILD,?\s*\} = await loadSrc\('research\.js'\)/.test(src) || /RESEARCH_BUILD\s*\}\s*=\s*await loadSrc\('research\.js'\)/.test(src))
   check('runtime 里记 researchBuild（不是只记 loadedVersion）', /runtime = \{[^}]*researchBuild: RESEARCH_BUILD/.test(src))
   // 0.37.102 现场：只改 src/、不动 index.js，DSH 重载只重跑缓存的模块顶层（loadSrc 早成旧值）。
-  // index.js 里的 build 每次必须跟着动，才能证明这次加载的是新 index.js。0.37.106 的 build 是 b6，0.37.107 是 b7。
-  check('runtime 带 build 构建号（改 src 必须同时动 index.js 的 build）', /runtime = \{[^}]*build: 'b\d+'/.test(src) && /runtime = \{[^}]*build: 'b7'/.test(src))
+  // index.js 里的 build 每次必须跟着动，才能证明这次加载的是新 index.js。0.37.107 的 build 是 b7，0.37.108 是 b8。
+  check('runtime 带 build 构建号（改 src 必须同时动 index.js 的 build）', /runtime = \{[^}]*build: 'b\d+'/.test(src) && /runtime = \{[^}]*build: 'b8'/.test(src))
   check('state.research 也记 researchBuild', /research = \{[^}]*researchBuild: RESEARCH_BUILD/.test(src))
   // 每个实例一个令牌；旧实例的 autonomy / maintain 节拍醒来发现令牌换了就退场，不再拿旧 stateStore 写文件。
   check('apply 里每实例一个令牌', /const INSTANCE = randomUUID\(\)/.test(src) && /globalThis\.__dshWhaleActiveInstance = INSTANCE/.test(src))

@@ -11,6 +11,12 @@
 - 短视频：选择器实机校准，补齐抖音/B站改版后的新选择器
 
 
+## [0.37.108] — 2026-12-28
+
+- **一个介词混进了检索词**：真机 12-28 22:51 那条问句译成英文后是「What is the mechanism **behind** the activation of orexin neurons…」——`behind` 不在停用词表里，占了 7 个关键词中的一个：`behind orexin hypothalamus sleep deprivation food intake hyperphagia`。Europe PMC 的标题趟要求每个词都出现，`TITLE:behind*` 必零命中，白跑一趟。
+  - `literatureKeywords` 的 STOP 补上 behind / toward / towards / through / throughout / while / whilst / whereas / because / since / until / unless / per / upon / onto。去掉后真机那条长句的关键词是 `orexin hypothalamus sleep deprivation food intake hyperphagia`，「看机制/机制是什么」这类问法不再把 behind 带进检索。
+- `RESEARCH_BUILD` 改 `r108-stopwords`；自测 research 283→286（+3：behind 不进检索词、真机长问句去 behind、because/through/during 也不进）；build 改 `b8`。
+
 ## [0.37.107] — 2026-12-27
 
 - **口语改写的小毛病**：0.37.103 的 `academicEnglish` 把 `staying up late` 一律换成 `sleep deprivation`，可谓语里的 `stay up late` 也被换了——「Why do people stay up late and feel energized?」变成「Why do people sleep deprivation and feel alert?」，两句都不成句。
