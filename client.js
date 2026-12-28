@@ -203,6 +203,20 @@ window.__ModuleLoader__.load({
       coolingLeft: '还剩 ',
       coolingMinutes: ' 分钟',
       heartbeatTitle: '心跳',
+      degradedPrefix: '部分数据没能算出来（页面其余部分仍可用）：',
+      rhythmQuiet: '（安静时段，不打扰）',
+      researchNResults: ' 条结果',
+      researchNPapers: ' 篇论文（论文库）',
+      researchMixed: ' 条结果（其中 {n} 篇论文）',
+      researchNotFound: '没查到：',
+      researchOffTopic: '搜到 {n} 条，但都对不上问题（没查到正题）',
+      researchCited: '，被引 {n} 次',
+      upgradeEvidence: '证据：',
+      upgradeLastPull: '上次升级结果：',
+      upgradeCheckDone: '自查完成',
+      upgradePullDone: '已处理升级；如装了新版本，请重载插件或重启 DSH',
+      refreshFailed: '刷新失败',
+      allCount: '  （共 {n} 项）',
     upgradeTitle: '自主升级（自己检查哪里没达标 · 自己修 · 自己能拉新版本）',
     tabAll: '全部设置',
     allHint: '这里是插件全部设置项（从默认设置自动生成，一个不漏）：开关点了立刻生效，数字失焦或回车才保存，文字停手 700ms 自动保存。',
@@ -594,6 +608,20 @@ window.__ModuleLoader__.load({
       coolingLeft: 'about ',
       coolingMinutes: ' min left',
       heartbeatTitle: 'Heartbeat',
+      degradedPrefix: 'Some numbers could not be computed (the rest of the page still works): ',
+      rhythmQuiet: ' (quiet hours - not disturbing)',
+      researchNResults: ' results',
+      researchNPapers: ' papers (journal databases)',
+      researchMixed: ' results ({n} of them papers)',
+      researchNotFound: 'nothing found: ',
+      researchOffTopic: 'got {n} results, none on topic',
+      researchCited: ', cited {n} times',
+      upgradeEvidence: 'Evidence: ',
+      upgradeLastPull: 'Last upgrade: ',
+      upgradeCheckDone: 'checked',
+      upgradePullDone: 'Upgrade handled; if a new version was installed, reload the plugin or restart DSH',
+      refreshFailed: 'refresh failed',
+      allCount: '  ({n} items)',
     upgradeTitle: 'Self-upgrade (self-check gaps · self-fix · pull new version)',
     tabAll: 'All settings',
     allHint: 'Every configurable field of the plugin (generated from the defaults, so nothing is left out). Toggles apply on click; numbers on blur/Enter; text autosaves 700ms after you stop typing.',
@@ -1348,7 +1376,7 @@ window.__ModuleLoader__.load({
         // 回执条：钉在页签下面（原来只在顶部 header，长页签里点了按钮根本看不到）
         // /state 被降级兜底时（有字段算错）在页头明确告知，而不是静默当没事
         const degradedBanner = state && state.degraded
-          ? h('div', { style: { ...C.error, marginTop: 6 } }, '部分数据没能算出来（页面其余部分仍可用）：' + String(state.error || ''))
+          ? h('div', { style: { ...C.error, marginTop: 6 } }, t('degradedPrefix') + String(state.error || ''))
           : null
         // 上游有新版：在任何页签顶部都提示一下，点一下直接跳去「自主」页更新
         const ups = (state.autonomy && state.autonomy.agency && state.autonomy.agency.upgrades) || {}
@@ -1494,7 +1522,7 @@ window.__ModuleLoader__.load({
                     ? `${t('affectConcerns')}：${concerns.slice(-3).map((c) => c.text.slice(0, 30)).join('；')}`
                     : `${t('affectConcerns')}：${t('none')}`),
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
-                  `${t('rhythmNow')}：${(state.rhythm && state.rhythm.rendered) || t('none')}${state.rhythm && state.rhythm.quiet ? '（安静时段，不打扰）' : ''}`),
+                  `${t('rhythmNow')}：${(state.rhythm && state.rhythm.rendered) || t('none')}${state.rhythm && state.rhythm.quiet ? t('rhythmQuiet') : ''}`),
                 (() => {
                   const pj = (state.projects && state.projects.items) || []
                   if (pj.length === 0) return h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } }, `${t('projectsNow')}：${t('none')}`)
@@ -1751,14 +1779,14 @@ window.__ModuleLoader__.load({
                     const r = ag.research
                     const rs = r.results || []
                     const papers = rs.filter((x) => x.source === 'openalex' || x.source === 'europepmc' || x.source === 'crossref').length
-                    const what = papers === 0 ? ' 条结果' : papers === rs.length ? ' 篇论文（论文库）' : ` 条结果（其中 ${papers} 篇论文）`
-                    const head = `${r.query || '—'}  ·  ${!r.ok ? '没查到：' + (r.error || '') : r.relevant === false ? `搜到 ${rs.length} 条，但都对不上问题（没查到正题）` : rs.length + what}`
+                    const what = papers === 0 ? t('researchNResults') : papers === rs.length ? t('researchNPapers') : t('researchMixed').replace('{n}', String(papers))
+                    const head = `${r.query || '—'}  ·  ${!r.ok ? t('researchNotFound') + (r.error || '') : r.relevant === false ? t('researchOffTopic').replace('{n}', String(rs.length)) : rs.length + what}`
                     // 查到的能点开看原文（只认 http/https；旧 state 没 url 的照旧只写标题）
                     const items = r.ok && r.relevant !== false ? rs.slice(0, 3) : []
                     return h('div', null,
                       h('div', { style: line }, head),
                       ...items.map((x, i) => {
-                        const label = `　· ${x.title}${x.year ? `（${x.year}${x.citedBy ? '，被引 ' + x.citedBy + ' 次' : ''}）` : ''}`
+                        const label = `　· ${x.title}${x.year ? `（${x.year}${x.citedBy ? t('researchCited').replace('{n}', String(x.citedBy)) : ''}）` : ''}`
                         const href = typeof x.url === 'string' && /^https?:\/\//i.test(x.url) ? x.url : ''
                         return h('div', { key: 'rs' + i, style: { ...line, marginTop: 2 } },
                           href
@@ -1787,14 +1815,14 @@ window.__ModuleLoader__.load({
                     h('div', { style: { ...C.label, marginBottom: 4 } }, t('upgradeTitle')),
                     items.length === 0
                       ? h('div', { style: line }, t('upgradeNone'))
-                      : items.map((it, i) => h('div', { key: 'up' + i, style: line }, '● ' + it.title + '\n   证据：' + it.evidence + '\n   ' + t('upgradeNext') + '：' + (it.next || ''))),
+                      : items.map((it, i) => h('div', { key: 'up' + i, style: line }, '● ' + it.title + '\n   ' + t('upgradeEvidence') + ' ' + it.evidence + '\n   ' + t('upgradeNext') + '：' + (it.next || ''))),
                     done.length > 0 ? h('div', { style: line }, t('upgradeResolved') + '：' + done.map((d) => d.title).join('；')) : null,
                     upstream && upstream.ok ? h('div', { style: line }, t('upgradeUpstream') + '：' + String(upstream.local || '').slice(0, 8) + ' · ' + (upstream.behind ? t('upgradeBehind') : t('upgradeSame'))) : null,
                     upstream && !upstream.ok ? h('div', { style: line }, t('upgradeNoGit') + '：' + (upstream.error || '')) : null,
-                    (up.lastPull && up.lastPull.note) ? h('div', { style: { ...C.label, marginTop: 6, whiteSpace: 'pre-wrap' } }, '上次升级结果：' + String(up.lastPull.note)) : null,
+                    (up.lastPull && up.lastPull.note) ? h('div', { style: { ...C.label, marginTop: 6, whiteSpace: 'pre-wrap' } }, t('upgradeLastPull') + String(up.lastPull.note)) : null,
                     h('div', { style: { ...C.row, marginTop: 6 } },
-                      h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(() => call('/upgrades/check', { method: 'POST' }), '自查完成') }, t('upgradeCheck')),
-                      h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(() => call('/upgrades/pull', { method: 'POST' }), '已处理升级；如装了新版本，请重载插件或重启 DSH') }, t('upgradePull')),
+                      h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(() => call('/upgrades/check', { method: 'POST' }), t('upgradeCheckDone')) }, t('upgradeCheck')),
+                      h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(() => call('/upgrades/pull', { method: 'POST' }), t('upgradePullDone')) }, t('upgradePull')),
                     ),
                   )
                 })(),
@@ -2152,7 +2180,7 @@ window.__ModuleLoader__.load({
           const refreshQq = () => run(async () => {
             const r = await call('/qq/refresh', { method: 'POST', body: '{}' })
             if (r && r.ok) setQqLogin((prev) => ({ ...(prev || {}), qrSvg: r.qrSvg, qrUrl: r.qrUrl, phase: 'waiting_qrcode', text: t('qqLoginNeedScan'), error: '' }))
-            else throw new Error((r && r.error) || '刷新失败')
+            else throw new Error((r && r.error) || t('refreshFailed'))
           })
           const loadQq = () => run(async () => {
             let r = await call('/qq/login')
@@ -2651,7 +2679,7 @@ window.__ModuleLoader__.load({
           }
           const count = Object.values(sections).reduce((n, a) => n + a.length, 0)
           body = h(Card, {},
-            h('p', { style: C.hint }, t('allHint') + '  （共 ' + count + ' 项）'),
+            h('p', { style: C.hint }, t('allHint') + t('allCount').replace('{n}', String(count))),
             ...Object.entries(sections).map(([sec, items]) => h('div', { key: 'sec-' + sec, style: { marginBottom: 16 } },
               h('div', { style: { ...C.label, marginTop: 12, marginBottom: 6, color: THEME.accent, fontWeight: 700, letterSpacing: '0.03em' } }, sectionLabel(sec)),
               ...items.map(([path, value]) => {

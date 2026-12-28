@@ -126,12 +126,17 @@ check('client.js 能被加载并拿到 plugin', Boolean(plugin) && typeof plugin
 // ── 模拟 ctx.slots / ctx.locale / ctx.effect ──
 let registeredPage = null
 let localeZh = null
+let localeEn = null
+let useEn = false
 const ctx = {
   effect(fn) { try { return fn() } catch { return null } },
   locale: {
-    register(ns, lang, dict) { if (lang === 'zh') localeZh = dict; return () => {} },
+    register(ns, lang, dict) { if (lang === 'zh') localeZh = dict; if (lang === 'en') localeEn = dict; return () => {} },
     bind(ns) {
-      return (key) => (localeZh && localeZh[key] !== undefined ? localeZh[key] : key)
+      return (key) => {
+        const d = useEn ? localeEn : localeZh
+        return (d && d[key] !== undefined ? d[key] : key)
+      }
     },
   },
   slots: {
@@ -609,6 +614,40 @@ delete fakeState.autonomy
     check('主动联系：可以联系时照旧显示「可以联系」', moodWith({ enabled: true, canContact: true, reason: '' }).includes('可以联系'))
     check('主动联系：关掉时显示「已关掉」而不是「先安静」', moodWith({ enabled: false, canContact: false, reason: '' }).includes('已关掉') && !moodWith({ enabled: false, canContact: false, reason: '' }).includes('先安静'))
     check('主动联系：未知原因仍显示「先安静」兜底', moodWith({ enabled: true, canContact: false, reason: 'whatever' }).includes('先安静'))
+  }
+
+  // 英文界面：研究结果、升级、全部设置项这些以前写死中文，换 EN 还是中文 —— 现在都走字典。
+  {
+    const enState = JSON.parse(JSON.stringify(fakeState))
+    enState.degraded = true
+    enState.error = 'upgradeView'
+    enState.autonomy = { lastRunAt: 0, lastAct: null, inner: null, intents: [] }
+    enState.autonomy.agency = {
+      notebook: [], agenda: [], voiceAudit: [], failures: {}, heartbeat: { beats: {} },
+      research: { query: 'orexin sleep deprivation', ok: true, relevant: true, results: [
+        { title: 'Orexin activation precedes increased NPY expression', year: 2010, citedBy: 108, source: 'europepmc' },
+        { title: 'Sleep deprivation and stress', year: 2020, source: 'openalex' },
+      ] },
+      upgrades: { items: [{ title: 'autonomy-runs', evidence: '514 分钟没动', next: '别停' }], resolved: [], upstream: { ok: true, local: 'da5b686', behind: false }, lastPull: { note: 'already up to date' } },
+    }
+    enState.settings = { ...fakeState.settings }
+    useEn = true
+    const flatEn = (tab) => {
+      hooks.cursor = 0
+      hooks.values[0] = enState
+      hooks.values[1] = tab
+      return JSON.stringify(Page())
+    }
+    const autoEn = flatEn('auto')
+    const allEn = flatEn('all')
+    const personaEn = flatEn('persona')
+    useEn = false
+    check('英文界面：降级提示是英文，不再冒「部分数据没能算出来」', personaEn.includes('Some numbers could not be computed') && !personaEn.includes('部分数据没能算出来'))
+    check('英文界面：自主页研究结果说 results / papers，不只写数字', autoEn.includes(' results') || autoEn.includes(' papers'))
+    check('英文界面：被引次数说 cited', autoEn.includes('cited 108 times'))
+    check('英文界面：升级区是 Evidence / Last upgrade，不再写「证据：」「上次升级结果：」', autoEn.includes('Evidence:') && autoEn.includes('Last upgrade:') && !autoEn.includes('证据：'))
+    // SETTING_LABELS 本身只有中文，这里只看「共 N 项」那句计数不再出现。
+    check('英文界面：全部设置项数说 items', allEn.includes(' items)') && !allEn.includes('共 '))
   }
 } catch (error) {
   check('HUD 读数渲染', false, String(error && error.message))
