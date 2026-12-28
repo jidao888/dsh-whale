@@ -120,6 +120,20 @@ const hasLabel = (p) => labelBlock.includes(`"${p}":`)
 const leafMissing = leaves.filter((l) => l.path !== 'persona' && !hasLabel(l.path)).map((l) => l.path)
 check('每个设置叶子都有中文标签（persona 单独渲染，除外）', leafMissing.length === 0, leafMissing.join(', '))
 
+// ---- 每条设置项也要有英文标签，且键和中文的一一对应（英文界面别把中文说明直接摆出来）
+{
+  const enBlock = cli.slice(cli.indexOf('const SETTING_LABELS_EN = {'), cli.indexOf('\n    }', cli.indexOf('const SETTING_LABELS_EN = {')))
+  const zhLabels = cli.slice(cli.indexOf('const SETTING_LABELS = {'), cli.indexOf('\n}', cli.indexOf('const SETTING_LABELS = {')))
+  const keysOf = (t) => [...t.matchAll(/^\s*"([^"]+)":\s*"/gm)].map((m) => m[1])
+  const zhKeys = keysOf(zhLabels)
+  const enKeys = keysOf(enBlock)
+  const enMissing = zhKeys.filter((k) => !enKeys.includes(k))
+  check('每条中文设置标签都有英文标签（同一套键）', enMissing.length === 0 && enKeys.length === zhKeys.length, 'missing=' + enMissing.join(',') + ' en=' + enKeys.length + ' zh=' + zhKeys.length)
+  const enValues = [...enBlock.matchAll(/:\s*"([^"]*)"/g)].map((m) => m[1])
+  check('英文标签里没有一个汉字（不会中英混排）', enValues.every((v) => !/[\u4e00-\u9fff]/.test(v)), enValues.filter((v) => /[\u4e00-\u9fff]/.test(v)).join(' | '))
+  check('英文界面标签真的走了 SETTING_LABELS_EN（按界面语言切换）', /const enUi = \/\^\[\\x20-\\x7E\]\+\$\/\.test\(t\('beatMaintain'\)/.test(cli.replace(/\\/g, '\\')) || cli.includes("(enUi && SETTING_LABELS_EN[path]) || SETTING_LABELS[path] || path"))
+}
+
 console.log('')
 console.log(`通过 ${pass}，失败 ${fail}`)
 if (fail > 0) { for (const f of failures) console.log('  - ' + f); process.exit(1) }

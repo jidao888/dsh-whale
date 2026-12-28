@@ -1036,6 +1036,97 @@ window.__ModuleLoader__.load({
   "chat.napcatQQ": "阿栖用的 QQ 号（机器人号，留空自动认）"
 }
 
+    // 全部设置页签用：每条设置项的英文标签（路径 → 说明）。英文界面不能把中文说明直接摆出来。
+    const SETTING_LABELS_EN = {
+      "enabled": "Plugin master switch (off = do nothing)",
+      "memory.enabled": "Enable memory",
+      "memory.recallLimit": "Max items recalled per turn",
+      "memory.maxChars": "Max characters injected into the prompt",
+      "memory.backfill": "Backfill old memories on startup",
+      "memory.maxSessions": "Max sessions kept",
+      "memory.brain.enabled": "Brain-like memory (decay, consolidate, forget, associate)",
+      "memory.brain.halfLifeDays": "Short-term memory half-life (days)",
+      "memory.brain.semanticHalfLifeDays": "Semantic memory half-life (days)",
+      "memory.brain.consolidateAt": "Consolidation threshold (recalls before it sticks)",
+      "memory.brain.reinforceBoost": "Strength boost each time it's recalled",
+      "memory.brain.minActivation": "Minimum activation (below this it sinks)",
+      "memory.brain.forgetAfterDays": "Days without recall before forgetting",
+      "memory.brain.linkLimit": "Association limit per memory",
+      "memory.layers.enabled": "Memory layers (detail → fade → sediment)",
+      "memory.layers.detailDays": "Detail layer kept (days)",
+      "memory.layers.fadeDays": "Fade layer kept (days)",
+      "mood.enabled": "Mood changes",
+      "growth.enabled": "Growth marks",
+      "growth.lessonEvery": "Experiences per lesson",
+      "growth.maxShift": "Max change from a single event",
+      "affect.enabled": "Three-layer affect (core influence)",
+      "rhythm.enabled": "Daily rhythm (tone by hour · quiet hours left alone)",
+      "projects.enabled": "Multi-day projects",
+      "projects.maxActive": "Max projects at once",
+      "projects.maxStages": "Max stages per project",
+      "projects.reviewAfterHours": "Auto review after finishing (hours)",
+      "contact.enabled": "Contact pacing (reaching out)",
+      "contact.maxPerWindow": "Max reaches per window",
+      "contact.windowMinutes": "Window length (minutes)",
+      "contact.minGapMinutes": "Min gap between reaches (minutes)",
+      "contact.unansweredLimit": "Stop after this many unanswered",
+      "contact.ownerActiveMinutes": "Owner counts as active this long after speaking (minutes)",
+      "contact.expressionEveryHours": "How often to share something (hours)",
+      "human.enabled": "Humanity (sins · poisons · desires · fasts · thieves)",
+      "agency.enabled": "Little daily life (sleep · wake · a bite when spoken to)",
+      "agency.bedMinutes": "Bedtime (minutes since midnight)",
+      "agency.wakeMinutes": "Wake time (minutes since midnight)",
+      "agency.research": "Look things up on her own",
+      "upgrade.enabled": "Self-upgrade (check · fix)",
+      "upgrade.pull": "Auto-pull upstream (runs tests, rolls back on failure)",
+      "upgrade.checkEveryHours": "Check upstream every N hours",
+      "upgrade.gitPath": "Path to git (blank = find it automatically)",
+      "eighteen.enabled": "18-layer memory master switch",
+      "eighteen.rummage": "Rummage in old memories",
+      "eighteen.dream": "Offline dreaming (mull things over at night)",
+      "eighteen.atlas": "Memory nebula map",
+      "learning.enabled": "Self-learning (from conversations)",
+      "learning.maxPerTurn": "Max learned per turn",
+      "freeApi.enabled": "Show free-quota invitation",
+      "freeApi.inviteUrl": "Invitation link",
+      "autonomy.think": "Have her own intents",
+      "autonomy.act": "Act on them / speak up",
+      "autonomy.intervalSeconds": "Interval between intents (seconds)",
+      "autonomy.maxPerHour": "Max intents per hour",
+      "autonomy.minMotivation": "Minimum motivation",
+      "shortvideo.enabled": "Short-video master switch",
+      "shortvideo.defaultPlatform": "Default platform",
+      "shortvideo.scrollPauseMs": "Pause per scroll (ms)",
+      "shortvideo.maxScrollPerRun": "Max scrolls per run",
+      "shortvideo.commentReply": "Allow comments / replies",
+      "shortvideo.dmEnabled": "Allow DMs / DM replies",
+      "shortvideo.publishEnabled": "Allow publishing videos",
+      "shortvideo.makeEnabled": "Allow making videos",
+      "shortvideo.autoDownloadFfmpeg": "Download ffmpeg automatically if missing (~80 MB)",
+      "shortvideo.collectEnabled": "Allow collecting",
+      "shortvideo.shareEnabled": "Allow sharing videos to owner",
+      "shortvideo.ownerName": "How to call the owner",
+      "shortvideo.videoOutDir": "Video output folder",
+      "shortvideo.videoFontPath": "Subtitle font file",
+      "shortvideo.chromePath": "Chrome/Edge executable path",
+      "shortvideo.port": "Browser debug port",
+      "chat.enabled": "Chat master switch",
+      "chat.defaultPlatform": "Default platform",
+      "chat.allowVoice": "Allow voice messages",
+      "chat.allowSticker": "Allow stickers",
+      "chat.allowCall": "Allow voice calls",
+      "chat.seekOwner": "Allow seeking out the owner",
+      "chat.ownerOnlineWindowMinutes": "Owner-online window (minutes)",
+      "chat.autoReply": "Auto-reply to incoming messages (QQ only)",
+      "chat.replyTimeoutSeconds": "Reply timeout (seconds)",
+      "chat.onebot.baseURL": "OneBot HTTP address",
+      "chat.onebot.accessToken": "OneBot access token",
+      "chat.onebot.ownerId": "Owner QQ number",
+      "chat.onebot.wsUrl": "OneBot WebSocket address",
+      "chat.napcatDir": "NapCat (QQ) folder (blank = find it automatically)",
+      "chat.napcatQQ": "The QQ Aqi uses (bot account, blank = auto)"
+    }
+
     function Stat(props) {
       return h('span', { style: C.stat }, `${props.label} `, h('span', { style: C.statValue }, String(props.value)))
     }
@@ -2676,6 +2767,8 @@ window.__ModuleLoader__.load({
             autonomy: 'secAutonomy', shortvideo: 'secShortvideo', chat: 'secChat', 'chat.onebot': 'secChatOnebot',
             '（总开关）': 'secRoot',
           }
+          // 英文界面（宿主把界面切成 en）：全部设置里的标签也得跟着走英文，不能只剩中文说明。
+          const enUi = /^[\x20-\x7E]+$/.test(t('beatMaintain') || '')
           const sectionLabel = (sec) => {
             const key = SECTION_LABEL_KEYS[sec]
             if (!key) return sec
@@ -2710,7 +2803,7 @@ window.__ModuleLoader__.load({
             ...Object.entries(sections).map(([sec, items]) => h('div', { key: 'sec-' + sec, style: { marginBottom: 16 } },
               h('div', { style: { ...C.label, marginTop: 12, marginBottom: 6, color: THEME.accent, fontWeight: 700, letterSpacing: '0.03em' } }, sectionLabel(sec)),
               ...items.map(([path, value]) => {
-                const label = SETTING_LABELS[path] || path
+                const label = (enUi && SETTING_LABELS_EN[path]) || SETTING_LABELS[path] || path
                 if (typeof value === 'boolean') {
                   return h('div', { key: path, style: { ...C.row, marginBottom: 6 } },
                     h(Toggle, { checked: value === true, label, onChange: (val) => setDeep(path, val) }),

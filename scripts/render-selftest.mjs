@@ -649,6 +649,10 @@ delete fakeState.autonomy
     check('英文界面：升级区是 Evidence / Last upgrade，不再写「证据：」「上次升级结果：」', autoEn.includes('Evidence:') && autoEn.includes('Last upgrade:') && !autoEn.includes('证据：'))
     // SETTING_LABELS 本身只有中文，这里只看「共 N 项」那句计数不再出现。
     check('英文界面：全部设置项数说 items', allEn.includes(' items)') && !allEn.includes('共 '))
+    // 以前英文界面的全部设置项标签还是中文（SETTING_LABELS 只有中文）——英文标题配中文说明。
+    check('英文界面：全部设置项标签走英文（不是中文说明）', allEn.includes('Enable memory') && allEn.includes('Window length (minutes)') && allEn.includes('Owner QQ number') && !allEn.includes('启用记忆') && !allEn.includes('窗口时长'))
+    check('英文界面：分组标题也是英文', allEn.includes('Master switch') && allEn.includes('Owner QQ number') && !allEn.includes('记忆 · 类人脑') && !allEn.includes('插件总开关'))
+    check('中文界面：标签仍是中文，没被英文盖掉', allFlat.includes('启用记忆') && allFlat.includes('窗口时长（分钟）') && !allFlat.includes('Enable memory'))
   }
 } catch (error) {
   check('HUD 读数渲染', false, String(error && error.message))
