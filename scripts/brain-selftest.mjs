@@ -141,6 +141,27 @@ console.log('=== 7. consolidate/forget/brainStats 在 MemoryIndex 上 ===')
 }
 
 console.log('')
+console.log('=== 9. 关掉「类人脑记忆」开关：当普通索引使，不衰减、不强化、不联想 ===')
+{
+  const store = freshStore()
+  const idx = new MemoryIndex(store, { brain: () => ({ enabled: false }) })
+  idx.add({ sessionId: 's1', seq: 1, time: NOW, role: 'user', text: '关掉类人脑之后，很久以前的一句话也该原样记得' })
+  const chunk = idx.chunks[0]
+  const hits = idx.search('类人脑', { now: NOW + 400 * DAY })
+  check('关了以后：很久没想起的老话照样能搜到', hits.length === 1, JSON.stringify(hits.map((h) => h.text)))
+  check('关了以后：activation 恒为 1（不衰减）', hits.length === 1 && hits[0].activation === 1, String(hits[0] && hits[0].activation))
+  check('关了以后：搜一次不强化（n 还是 0、a 不变）', chunk.n === 0 && chunk.a === 0.62, JSON.stringify({ n: chunk.n, a: chunk.a }))
+  const again = idx.search('原样记得', { now: NOW + 401 * DAY })
+  check('关了以后：同时搜到两块也不互相联想', chunk.l.length === 0 && again.every((h) => h.via === undefined), JSON.stringify(chunk.l))
+  check('关了以后：consolidate 不乱标遗忘', idx.consolidate(NOW + 900 * DAY).forgotten === 0 && chunk.z === 0)
+  // 开着的时候照旧：会强化
+  const idxOn = new MemoryIndex(freshStore(), { brain: () => ({ enabled: true }) })
+  idxOn.add({ sessionId: 's1', seq: 1, time: NOW, role: 'user', text: '开着类人脑的一句话' })
+  idxOn.search('类人脑', { now: NOW + 1000 })
+  check('开着的时候：照旧会被想起强化（n=1）', idxOn.chunks[0].n === 1, String(idxOn.chunks[0].n))
+}
+
+console.log('')
 console.log('=== 8. 接线检查：index.js 真的用上了类人脑 ===')
 {
   const fs = await import('node:fs')

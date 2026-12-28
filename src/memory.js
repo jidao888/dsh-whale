@@ -268,6 +268,9 @@ export class MemoryIndex {
    */
   search(query, { limit = 6, excludeSessionId, now = Date.now(), reinforceHits = true, includeForgotten = false, spreadAssociations = true } = {}) {
     const tokens = tokenize(query)
+    // 「类人脑记忆」开关关了：当普通倒排索引使，不衰减（activation 恒为 1）、不强化、不联想。
+    // 以前这个开关只挡了自我维护里的 consolidate，衰减/强化/联想照样在跑。
+    const brainOn = this.brainOptions.enabled !== false
     if (tokens.length === 0 || this.size === 0) return []
 
     const total = Math.max(1, this.size)
@@ -299,7 +302,7 @@ export class MemoryIndex {
       if (chunk.z && !includeForgotten) continue
       const lengthNorm = Math.sqrt(this.chunkLength.get(id) ?? 1)
       // 激活值：刚学/常被想起的强，放久没用的弱。已遗忘的 a 视为 0（只有 includeForgotten 才会看到）。
-      const act = chunk.z ? 0 : activationOf(chunk, now, this.brainOptions)
+      const act = chunk.z ? 0 : (brainOn ? activationOf(chunk, now, this.brainOptions) : 1)
       // 衰减只影响排序：再淡也留一点分数（除非被标为遗忘 z）
       // 类人脑：相关度 × 激活强度；激活越小越难被想起，但不会完全归零（除非真的遗忘）
       ranked.push({
@@ -320,7 +323,7 @@ export class MemoryIndex {
     const top = ranked.slice(0, limit)
 
     // 联想扩散：命中的块会带出它联想过的邻居（低权重，不会压过直接命中）
-    if (spreadAssociations && top.length > 0) {
+    if (brainOn && spreadAssociations && top.length > 0) {
       const listed = new Set(top.map((hit) => hit.id))
       const extras = []
       for (const hit of top) {
@@ -332,7 +335,7 @@ export class MemoryIndex {
           if (!n || n.z) continue
           if (excludeSessionId !== undefined && n.s === excludeSessionId) continue
           ensureBrainFields(n)
-          const act = activationOf(n, now, this.brainOptions)
+          const act = brainOn ? activationOf(n, now, this.brainOptions) : 1
           listed.add(nid)
           extras.push({
             score: hit.score * 0.25 * act,
@@ -354,7 +357,7 @@ export class MemoryIndex {
     }
 
     // 唤起即巩固：真正被返回的块被「想起」了一次
-    if (reinforceHits && top.length > 0) {
+    if (brainOn && reinforceHits && top.length > 0) {
       let dirty = false
       for (const hit of top) {
         const chunk = byId.get(hit.id)
@@ -379,6 +382,7 @@ export class MemoryIndex {
 
   /** 巩固/遗忘扫描：很淡很久没想起的标为遗忘（不删，还能被 revive）。 */
   consolidate(now = Date.now()) {
+    if (this.brainOptions.enabled === false) return { forgotten: 0, consolidated: this.chunks.filter((c) => c && c.k === 'semantic').length, alive: this.chunks.length, total: this.chunks.length }
     const chunks = this.chunks
     const result = sweep(chunks, now, this.brainOptions)
     if (result.forgotten > 0) this.store.schedule()
