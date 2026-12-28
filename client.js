@@ -355,7 +355,7 @@ window.__ModuleLoader__.load({
       contactWhyOwnerChatting: '你正在说话，先听着',
       contactWhyUnanswered: '前面几条没等到回复，先等你开口',
       contactWhyTooSoon: '刚说过没多久，歇一会儿',
-      contactWhyQuota: '两小时内已经找过你一次了',
+      contactWhyQuota: '最近 {n} 分钟里找你的次数到上限了',
       stimulusPlaceholder: '例如：太好了，终于搞定了',
       apply: '施加',
       brainSemantic: '已巩固',
@@ -758,7 +758,7 @@ window.__ModuleLoader__.load({
       contactWhyOwnerChatting: 'you are talking — listening first',
       contactWhyUnanswered: 'no reply to the last few — waiting for you to speak',
       contactWhyTooSoon: 'said something recently — taking a break',
-      contactWhyQuota: 'already reached out once in the last two hours',
+      contactWhyQuota: 'reached the limit for reaching out in the last {n} minutes',
       stimulusPlaceholder: 'e.g. that worked, thank you',
       apply: 'Apply',
       brainSemantic: 'Consolidated',
@@ -1555,7 +1555,7 @@ window.__ModuleLoader__.load({
                     if (!c || c.enabled === false) return `${t('contactNow')}：${t('contactOff')}`
                     if (c.canContact) return `${t('contactNow')}：${t('contactOk')}`
                     const why = { 'owner-chatting': 'contactWhyOwnerChatting', unanswered: 'contactWhyUnanswered', 'too-soon': 'contactWhyTooSoon', quota: 'contactWhyQuota' }[c.reason]
-                    return `${t('contactNow')}：${t('contactBlocked')}${why ? '——' + t(why) : ''}`
+                    return `${t('contactNow')}：${t('contactBlocked')}${why ? '——' + t(why).replace('{n}', String(Number(c.windowMinutes) || 120)) : ''}`
                   })()),
               )
             })(),

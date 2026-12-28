@@ -150,6 +150,15 @@ console.log('=== 5. 自我表达：每 6 小时最多一条 ===')
   check('renderExpressions 有内容', renderExpressions(c, NOW + 6 * HOUR + 5000) !== '')
   const sum = contactSummary(c, NOW + 6 * HOUR + 5000)
   check('contactSummary 有字段', typeof sum.expressionsPending === 'number' && typeof sum.canContact === 'boolean')
+  // 窗口长度是可调的：摘要里的计数和窗口分钟数必须跟着 windowMinutes 走，不能写死 120
+  {
+    const st = createContactState(NOW)
+    st.sent = [NOW - 10 * 60000, NOW - 50 * 60000]
+    const s30 = contactSummary(st, NOW, { windowMinutes: 30 })
+    const s120 = contactSummary(st, NOW, { windowMinutes: 120 })
+    check('contactSummary: windowMinutes=30 只数 30 分钟内的（1 条）', s30.windowMinutes === 30 && s30.sentInWindow === 1, JSON.stringify(s30))
+    check('contactSummary: windowMinutes=120 数两条，数字跟着设置走而不是写死 120', s120.windowMinutes === 120 && s120.sentInWindow === 2, JSON.stringify(s120))
+  }
 }
 
 console.log('')

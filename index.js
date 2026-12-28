@@ -333,7 +333,7 @@ export function apply(ctx, pluginConfig) {
   // DSH 的 HMR 认不出要重载（它看的是入口文件），页面会一直跑旧代码；有这两项，
   // 看 state 就知道「跑的是不是刚 push 的那版」，不用去猜。顺手清掉上次留下的未完成态。
   try {
-    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b10', researchBuild: RESEARCH_BUILD || '(缺)' }
+    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b11', researchBuild: RESEARCH_BUILD || '(缺)' }
     stateStore.schedule()
   } catch {}
 

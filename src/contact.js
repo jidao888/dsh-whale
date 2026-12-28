@@ -135,10 +135,13 @@ export function renderExpressions(state, now = Date.now(), opts = CONTACT_DEFAUL
 /** 摘要（设置页/工具）。 */
 export function contactSummary(state, now = Date.now(), opts = CONTACT_DEFAULTS) {
   const s = state || createContactState(now)
+  const cfg = { ...CONTACT_DEFAULTS, ...(opts || {}) }
   return {
     lastIncomingAt: s.lastIncomingAt || 0,
     unanswered: Number(s.unanswered) || 0,
-    sentLast2h: (s.sent || []).filter((t) => now - t < 120 * MIN).length,
+    // 窗口长度是设置项 windowMinutes；以前这里写死 120 分钟，改成 30 分钟时数字还是「两小时里几次」。
+    windowMinutes: cfg.windowMinutes,
+    sentInWindow: (s.sent || []).filter((t) => now - t < cfg.windowMinutes * MIN).length,
     canContact: canContact(s, now, opts).ok,
     reason: canContact(s, now, opts).reason,
     expressionsPending: (s.expressions || []).filter((e) => !e.said).length,

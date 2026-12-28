@@ -610,7 +610,8 @@ delete fakeState.autonomy
     }
     check('主动联系：没回而安静时写明「前面几条没等到回复」', moodWith({ enabled: true, canContact: false, reason: 'unanswered', unanswered: 3 }).includes('前面几条没等到回复'))
     check('主动联系：正在聊写明「你正在说话」', moodWith({ enabled: true, canContact: false, reason: 'owner-chatting' }).includes('你正在说话'))
-    check('主动联系：刚发过写「歇一会儿」，窗口满了写「两小时内」', moodWith({ enabled: true, canContact: false, reason: 'too-soon' }).includes('歇一会儿') && moodWith({ enabled: true, canContact: false, reason: 'quota' }).includes('两小时内'))
+    check('主动联系：刚发过写「歇一会儿」，窗口满了按设置里的窗口分钟数说（默认 120）', moodWith({ enabled: true, canContact: false, reason: 'too-soon' }).includes('歇一会儿') && moodWith({ enabled: true, canContact: false, reason: 'quota' }).includes('120 分钟'))
+    check('主动联系：窗口改成 30 分钟 → 提示跟着写 30 而不是 120', moodWith({ enabled: true, canContact: false, reason: 'quota', windowMinutes: 30 }).includes('30 分钟') && !moodWith({ enabled: true, canContact: false, reason: 'quota', windowMinutes: 30 }).includes('120 分钟'))
     check('主动联系：可以联系时照旧显示「可以联系」', moodWith({ enabled: true, canContact: true, reason: '' }).includes('可以联系'))
     check('主动联系：关掉时显示「已关掉」而不是「先安静」', moodWith({ enabled: false, canContact: false, reason: '' }).includes('已关掉') && !moodWith({ enabled: false, canContact: false, reason: '' }).includes('先安静'))
     check('主动联系：未知原因仍显示「先安静」兜底', moodWith({ enabled: true, canContact: false, reason: 'whatever' }).includes('先安静'))
