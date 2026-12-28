@@ -97,6 +97,9 @@ console.log('=== 5. index.js 真的接入了：经历 → 情绪 → 提示词 =
   check('注入系统提示词 growthText', /whale\/growth'[\s\S]{0,120}growthText\(\)/.test(src))
   check('/state 返回 growth', /growth:\s*growthView\(\)/.test(src))
   check('有成长记录日志', /成长：/.test(src))
+  // 关了「成长印记」开关以后，不该再偷着长：成长事件和情绪底色都得被这个开关挡住
+  check('关掉 growth.enabled → 四处 growByEvent 都不再执行（ QQ 回复 / 琢磨 / 攒着的话 / 主动说）', (src.match(/if \(settings\(\)\.enabled && settings\(\)\.growth\?\.enabled !== false\) growByEvent\(stateStore\.value\.growth, '(reply|mind)', (reply|text)\)/g) || []).length === 2 && (src.match(/if \(settings\(\)\.enabled && settings\(\)\.growth\?\.enabled !== false\) growByEvent\(stateStore\.value\.growth, 'speak', (pending\.text|message)\)/g) || []).length === 2)
+  check('关掉 growth.enabled → 成长印记不再改情绪底色（baselineShift 受开关保护）', /settings\(\)\.enabled && settings\(\)\.growth\?\.enabled !== false \? baselineShift\(stateStore\.value\.growth, settings\(\)\.growth\) : \{\}/.test(src))
 }
 
 console.log('')

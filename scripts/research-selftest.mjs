@@ -709,8 +709,8 @@ console.log('=== 6b. 重载后真的跑的是新代码：构建号 + 旧实例�
   check('index.js 从 research.js 取 RESEARCH_BUILD', /nextStepHint, RESEARCH_BUILD,?\s*\} = await loadSrc\('research\.js'\)/.test(src) || /RESEARCH_BUILD\s*\}\s*=\s*await loadSrc\('research\.js'\)/.test(src))
   check('runtime 里记 researchBuild（不是只记 loadedVersion）', /runtime = \{[^}]*researchBuild: RESEARCH_BUILD/.test(src))
   // 0.37.102 现场：只改 src/、不动 index.js，DSH 重载只重跑缓存的模块顶层（loadSrc 早成旧值）。
-  // index.js 里的 build 每次必须跟着动，才能证明这次加载的是新 index.js。0.37.108 的 build 是 b8，0.37.111 是 b9，0.37.112 是 b10，0.37.113 是 b11。
-  check('runtime 带 build 构建号（改 src 必须同时动 index.js 的 build）', /runtime = \{[^}]*build: 'b\d+'/.test(src) && /runtime = \{[^}]*build: 'b11'/.test(src))
+  // index.js 里的 build 每次必须跟着动，才能证明这次加载的是新 index.js。0.37.108 的 build 是 b8，0.37.111 是 b9，0.37.112 是 b10，0.37.113 是 b11，0.37.114 是 b12。
+  check('runtime 带 build 构建号（改 src 必须同时动 index.js 的 build）', /runtime = \{[^}]*build: 'b\d+'/.test(src) && /runtime = \{[^}]*build: 'b12'/.test(src))
   check('state.research 也记 researchBuild', /research = \{[^}]*researchBuild: RESEARCH_BUILD/.test(src))
   // 每个实例一个令牌；旧实例的 autonomy / maintain 节拍醒来发现令牌换了就退场，不再拿旧 stateStore 写文件。
   check('apply 里每实例一个令牌', /const INSTANCE = randomUUID\(\)/.test(src) && /globalThis\.__dshWhaleActiveInstance = INSTANCE/.test(src))

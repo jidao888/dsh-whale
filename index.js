@@ -333,7 +333,7 @@ export function apply(ctx, pluginConfig) {
   // DSH 的 HMR 认不出要重载（它看的是入口文件），页面会一直跑旧代码；有这两项，
   // 看 state 就知道「跑的是不是刚 push 的那版」，不用去猜。顺手清掉上次留下的未完成态。
   try {
-    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b11', researchBuild: RESEARCH_BUILD || '(缺)' }
+    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b12', researchBuild: RESEARCH_BUILD || '(缺)' }
     stateStore.schedule()
   } catch {}
 
@@ -1133,7 +1133,7 @@ if (stateStore.value.upgrades._pulling === true && !pullLocked(stateStore.value.
       }
       pushQqHistory(qqHistory, 'assistant', reply, Date.now())
       try { memory.add({ sessionId: `qq-${item.userId ?? ''}`, seq: 0, time: Date.now(), role: 'assistant', text: reply }) } catch {}
-      try { growByEvent(stateStore.value.growth, 'reply', reply) } catch {}
+      try { if (settings().enabled && settings().growth?.enabled !== false) growByEvent(stateStore.value.growth, 'reply', reply) } catch {}
       queueBrowseFromReply(reply)
       // 不是去翻视频的「这就去办」：交给活会话真去办，办完把最后那段话发回来
       if (!detectBrowsePromise(reply)) queueWorkFromReply(reply)
@@ -1620,7 +1620,7 @@ const indexEvent = (session, event) => {
    */
   const emotionAt = (now = Date.now()) => {
     const state = decayState(stateStore.value.emotion, now)
-    const shift = baselineShift(stateStore.value.growth, settings().growth)
+    const shift = settings().enabled && settings().growth?.enabled !== false ? baselineShift(stateStore.value.growth, settings().growth) : {}
     for (const [key, delta] of Object.entries(shift)) {
       if (state.emotions && key in state.emotions) state.emotions[key] = Math.max(0, Math.min(1, Number(state.emotions[key]) + delta))
       else if (state.drives && key in state.drives) state.drives[key] = Math.max(0, Math.min(1, Number(state.drives[key]) + delta))
@@ -4104,7 +4104,7 @@ const indexEvent = (session, event) => {
     }
     try { memory.add({ sessionId: 'whale:musings', seq: Date.now(), time: Date.now(), role: 'act', text: `（阿栖自己琢磨）${text}` }) } catch {}
     stateStore.value.notebook = appendNotebook(stateStore.value.notebook, thoughtEntry(intent, text))
-    try { growByEvent(stateStore.value.growth, 'mind', text) } catch {}
+    try { if (settings().enabled && settings().growth?.enabled !== false) growByEvent(stateStore.value.growth, 'mind', text) } catch {}
 
     // 推进手里的线索（没线索就算了；线索是做事，不是每想一次就得开一个）
     let agendaId = ''
@@ -4208,7 +4208,7 @@ const indexEvent = (session, event) => {
           try { pushQqHistory(qqHistory, 'assistant', pending.text, Date.now()); stateStore.schedule() } catch {}
           try { memory.add({ sessionId: `qq-${s.chat?.onebot?.ownerId ?? ''}`, seq: Date.now(), time: Date.now(), role: 'assistant', text: pending.text }) } catch {}
           stateStore.value.notebook = appendNotebook(stateStore.value.notebook, saidEntry(pending.text))
-          try { growByEvent(stateStore.value.growth, 'speak', pending.text) } catch {}
+          try { if (settings().enabled && settings().growth?.enabled !== false) growByEvent(stateStore.value.growth, 'speak', pending.text) } catch {}
           audit({ text: pending.text.slice(0, 120), ok: true, reason: 'expression' })
           // 心跳的 qq 节拍记的是「真发出去了一条」，不管这句是回主人的还是阿栖主动说的。
           // 22:44 主动开口也真发到了（voiceAudit ok、qqHistory 有、failures 清零），可心跳还停在
@@ -4314,7 +4314,7 @@ const indexEvent = (session, event) => {
     try { pushQqHistory(qqHistory, 'assistant', message, Date.now()); stateStore.schedule() } catch {}
     try { memory.add({ sessionId: `qq-${s.chat?.onebot?.ownerId ?? ''}`, seq: Date.now(), time: Date.now(), role: 'assistant', text: message }) } catch {}
     stateStore.value.notebook = appendNotebook(stateStore.value.notebook, saidEntry(message))
-    try { growByEvent(stateStore.value.growth, 'speak', message) } catch {}
+    try { if (settings().enabled && settings().growth?.enabled !== false) growByEvent(stateStore.value.growth, 'speak', message) } catch {}
     audit({ text: message.slice(0, 120), ok: true, reason: 'grounded', evidence: check.evidence })
     stateStore.value.heartbeat = beat(stateStore.value.heartbeat, 'qq', Date.now())
     stateStore.schedule()
