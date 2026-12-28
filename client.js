@@ -334,6 +334,11 @@ window.__ModuleLoader__.load({
       contactNow: '主动联系',
       contactOk: '可以联系',
       contactBlocked: '先安静（让路中）',
+      contactOff: '已关掉',
+      contactWhyOwnerChatting: '你正在说话，先听着',
+      contactWhyUnanswered: '前面几条没等到回复，先等你开口',
+      contactWhyTooSoon: '刚说过没多久，歇一会儿',
+      contactWhyQuota: '两小时内已经找过你一次了',
       stimulusPlaceholder: '例如：太好了，终于搞定了',
       apply: '施加',
       brainSemantic: '已巩固',
@@ -715,6 +720,11 @@ window.__ModuleLoader__.load({
       contactNow: 'Proactive contact',
       contactOk: 'can contact',
       contactBlocked: 'quiet for now',
+      contactOff: 'off',
+      contactWhyOwnerChatting: 'you are talking — listening first',
+      contactWhyUnanswered: 'no reply to the last few — waiting for you to speak',
+      contactWhyTooSoon: 'said something recently — taking a break',
+      contactWhyQuota: 'already reached out once in the last two hours',
       stimulusPlaceholder: 'e.g. that worked, thank you',
       apply: 'Apply',
       brainSemantic: 'Consolidated',
@@ -1504,7 +1514,13 @@ window.__ModuleLoader__.load({
                   )
                 })(),
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
-                  `${t('contactNow')}：${state.contact && state.contact.canContact ? t('contactOk') : t('contactBlocked')}`),
+                  (() => {
+                    const c = state.contact
+                    if (!c || c.enabled === false) return `${t('contactNow')}：${t('contactOff')}`
+                    if (c.canContact) return `${t('contactNow')}：${t('contactOk')}`
+                    const why = { 'owner-chatting': 'contactWhyOwnerChatting', unanswered: 'contactWhyUnanswered', 'too-soon': 'contactWhyTooSoon', quota: 'contactWhyQuota' }[c.reason]
+                    return `${t('contactNow')}：${t('contactBlocked')}${why ? '——' + t(why) : ''}`
+                  })()),
               )
             })(),
             // 人性六边形（七宗罪·五毒·六欲·四戒·四贼）：由当前情绪/驱动/生命状态实时算出

@@ -594,6 +594,22 @@ delete fakeState.autonomy
     hooks.values[1] = 'mood'
     check('手边项目为空时照旧显示「无」', JSON.stringify(Page()).includes('手边项目'))
   }
+
+  // 主动联系：以前只显示「先安静（让路中）」，不管为什么（真机卡在「前面几条没回」三天，页面看不出来）。
+  {
+    const moodWith = (contact) => {
+      hooks.cursor = 0
+      hooks.values[0] = { ...fakeState, contact }
+      hooks.values[1] = 'mood'
+      return JSON.stringify(Page())
+    }
+    check('主动联系：没回而安静时写明「前面几条没等到回复」', moodWith({ enabled: true, canContact: false, reason: 'unanswered', unanswered: 3 }).includes('前面几条没等到回复'))
+    check('主动联系：正在聊写明「你正在说话」', moodWith({ enabled: true, canContact: false, reason: 'owner-chatting' }).includes('你正在说话'))
+    check('主动联系：刚发过写「歇一会儿」，窗口满了写「两小时内」', moodWith({ enabled: true, canContact: false, reason: 'too-soon' }).includes('歇一会儿') && moodWith({ enabled: true, canContact: false, reason: 'quota' }).includes('两小时内'))
+    check('主动联系：可以联系时照旧显示「可以联系」', moodWith({ enabled: true, canContact: true, reason: '' }).includes('可以联系'))
+    check('主动联系：关掉时显示「已关掉」而不是「先安静」', moodWith({ enabled: false, canContact: false, reason: '' }).includes('已关掉') && !moodWith({ enabled: false, canContact: false, reason: '' }).includes('先安静'))
+    check('主动联系：未知原因仍显示「先安静」兜底', moodWith({ enabled: true, canContact: false, reason: 'whatever' }).includes('先安静'))
+  }
 } catch (error) {
   check('HUD 读数渲染', false, String(error && error.message))
 }
