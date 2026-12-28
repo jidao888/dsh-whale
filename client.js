@@ -983,6 +983,7 @@ window.__ModuleLoader__.load({
   "upgrade.enabled": "自主升级（自查·自修）",
   "upgrade.pull": "自动拉上游新版本（跑自测，失败回退）",
   "upgrade.checkEveryHours": "每几小时查一次上游",
+  "upgrade.gitPath": "git 可执行文件路径（留空自动找）",
   "eighteen.enabled": "十八层记忆总开关",
   "eighteen.rummage": "自己翻旧记忆",
   "eighteen.dream": "离线做梦（夜里自己琢磨）",
