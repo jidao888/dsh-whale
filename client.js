@@ -1127,6 +1127,17 @@ window.__ModuleLoader__.load({
       "chat.napcatQQ": "The QQ Aqi uses (bot account, blank = auto)"
     }
 
+    /**
+     * 界面是英文时，拼句子用的连接符也得跟着走：中文「：（）；，」、英文 ': () ; ,'。
+     * 以前这些符号写死在模板里，英文界面就成了 'Evidence：xxx'、'Owner（1）'。
+     */
+    function localeMarks(t) {
+      const zh = /[\u4e00-\u9fff]/.test(t('beatMaintain') || '')
+      return zh
+        ? { c: '：', lp: '（', rp: '）', s: '；', d: '，', dash: '——', dot: '　· ', wrap: (x) => '「' + x + '」' }
+        : { c: ': ', lp: ' (', rp: ')', s: '; ', d: ', ', dash: ' — ', dot: '  · ', wrap: (x) => '"' + x + '"' }
+    }
+
     function Stat(props) {
       return h('span', { style: C.stat }, `${props.label} `, h('span', { style: C.statValue }, String(props.value)))
     }
@@ -1253,6 +1264,7 @@ window.__ModuleLoader__.load({
     function WhaleHud(props) {
       const s = props.state
       const t = props.t
+      const M = localeMarks(t)
       if (!s) return null
       const emo = (s.emotion && s.emotion.emotions) || {}
       const drv = (s.emotion && s.emotion.drives) || {}
@@ -1311,7 +1323,7 @@ window.__ModuleLoader__.load({
               ),
               ((s.growth.lessons || []).length > 0
                 ? h('div', { style: { fontSize: 12, color: THEME.ink } },
-                    `${t('growthLesson')}：${s.growth.lessons.slice(-2).map((x) => x.text).join('；')}`)
+                    `${t('growthLesson')}${M.c}${s.growth.lessons.slice(-2).map((x) => x.text).join(M.s)}`)
                 : null),
             )
           : null,
@@ -1320,6 +1332,7 @@ window.__ModuleLoader__.load({
 
     function makePage(rt) {
       const t = rt.t
+      const M = localeMarks(t)
 
       return function WhaleSettingsPage() {
         const [state, setState] = React.useState(null)
@@ -1614,17 +1627,17 @@ window.__ModuleLoader__.load({
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginBottom: 4 } }, t('affectTitle')),
                 h('div', { style: { fontSize: 13 } },
                   other && other.key && other.key !== 'neutral'
-                    ? `${t('affectOther')}：${other.label || other.key}（${Math.round((Number(other.intensity) || 0) * 100)}%）`
-                    : `${t('affectOther')}：${t('none')}`),
+                    ? `${t('affectOther')}${M.c}${other.label || other.key}${M.lp}${Math.round((Number(other.intensity) || 0) * 100)}%${M.rp}`
+                    : `${t('affectOther')}${M.c}${t('none')}`),
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
                   concerns.length > 0
-                    ? `${t('affectConcerns')}：${concerns.slice(-3).map((c) => c.text.slice(0, 30)).join('；')}`
-                    : `${t('affectConcerns')}：${t('none')}`),
+                    ? `${t('affectConcerns')}${M.c}${concerns.slice(-3).map((c) => c.text.slice(0, 30)).join(M.s)}`
+                    : `${t('affectConcerns')}${M.c}${t('none')}`),
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
-                  `${t('rhythmNow')}：${(state.rhythm && state.rhythm.rendered) || t('none')}${state.rhythm && state.rhythm.quiet ? t('rhythmQuiet') : ''}`),
+                  `${t('rhythmNow')}${M.c}${(state.rhythm && state.rhythm.rendered) || t('none')}${state.rhythm && state.rhythm.quiet ? t('rhythmQuiet') : ''}`),
                 (() => {
                   const pj = (state.projects && state.projects.items) || []
-                  if (pj.length === 0) return h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } }, `${t('projectsNow')}：${t('none')}`)
+                  if (pj.length === 0) return h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } }, `${t('projectsNow')}${M.c}${t('none')}`)
                   return h('div', { style: { marginTop: 10, borderTop: '1px solid rgba(255,255,255,.08)', paddingTop: 8 } },
                     h('div', { style: { fontSize: 12, color: THEME.inkDim, marginBottom: 4 } }, t('projectsNow')),
                     ...pj.map((p) => {
@@ -1634,8 +1647,8 @@ window.__ModuleLoader__.load({
                       return h('div', { key: 'proj-' + p.id, style: { fontSize: 12, color: THEME.inkDim, marginTop: 4 } },
                         h('div', { style: { fontSize: 13, color: THEME.ink } }, p.title),
                         p.reason ? h('div', {}, p.reason) : null,
-                        cs ? h('div', {}, `${t('projectNow')}：${t('projectStage')} ${cs.n}${cs.title ? '「' + cs.title + '」' : ''} · ${stageWord(cs.status)}`) : null,
-                        ...stages.map((s) => h('div', { key: 'st' + s.n }, `${t('projectStage')} ${s.n}${s.title ? '：' + s.title : '：' + t('projectNoTitle')} · ${stageWord(s.status)}`)),
+                        cs ? h('div', {}, `${t('projectNow')}${M.c}${t('projectStage')} ${cs.n}${cs.title ? M.wrap(cs.title) : ''} · ${stageWord(cs.status)}`) : null,
+                        ...stages.map((s) => h('div', { key: 'st' + s.n }, `${t('projectStage')} ${s.n}${s.title ? M.c + s.title : M.c + t('projectNoTitle')} · ${stageWord(s.status)}`)),
                       )
                     }),
                   )
@@ -1643,10 +1656,10 @@ window.__ModuleLoader__.load({
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
                   (() => {
                     const c = state.contact
-                    if (!c || c.enabled === false) return `${t('contactNow')}：${t('contactOff')}`
-                    if (c.canContact) return `${t('contactNow')}：${t('contactOk')}`
+                    if (!c || c.enabled === false) return `${t('contactNow')}${M.c}${t('contactOff')}`
+                    if (c.canContact) return `${t('contactNow')}${M.c}${t('contactOk')}`
                     const why = { 'owner-chatting': 'contactWhyOwnerChatting', unanswered: 'contactWhyUnanswered', 'too-soon': 'contactWhyTooSoon', quota: 'contactWhyQuota' }[c.reason]
-                    return `${t('contactNow')}：${t('contactBlocked')}${why ? '——' + t(why).replace('{n}', String(Number(c.windowMinutes) || 120)) : ''}`
+                    return `${t('contactNow')}${M.c}${t('contactBlocked')}${why ? M.dash + t(why).replace('{n}', String(Number(c.windowMinutes) || 120)) : ''}`
                   })()),
               )
             })(),
@@ -1657,13 +1670,13 @@ window.__ModuleLoader__.load({
               const top = (list) => (list || []).filter((x) => Number(x.value) >= 0.3).sort((a, b) => b.value - a.value).slice(0, 2)
               const line = (name, list) => {
                 const t2 = top(list)
-                return t2.length > 0 ? `${name}：${t2.map((x) => `${x.label} ${x.text || ''}（${Math.round(Number(x.value) * 100)}%）`).join('，')}` : `${name}：—`
+                return t2.length > 0 ? `${name}${M.c}${t2.map((x) => `${x.label} ${x.text || ''}${M.lp}${Math.round(Number(x.value) * 100)}%${M.rp}`).join(M.d)}` : `${name}${M.c}—`
               }
               const labels = ['sins', 'poisons', 'desires', 'fasts', 'thieves']
               return h('div', { style: { ...C.item, marginTop: 12 } },
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginBottom: 4 } }, t('humanTitle')),
                 ...labels.map((k) => h('div', { key: k, style: { fontSize: 12, color: THEME.inkDim, marginTop: 4 } }, line(t('human_' + k) || k, hm[k]))),
-                ...((hm.organs || []).length > 0 ? [h('div', { key: 'organs', style: { fontSize: 12, color: THEME.inkDim, marginTop: 4 } }, `${t('human_organs')}：${hm.organs.map((o) => `${o.label}→${o.organ}`).join('，')}`)] : []),
+                ...((hm.organs || []).length > 0 ? [h('div', { key: 'organs', style: { fontSize: 12, color: THEME.inkDim, marginTop: 4 } }, `${t('human_organs')}${M.c}${hm.organs.map((o) => `${o.label}→${o.organ}`).join(M.d)}`)] : []),
               )
             })(),
           )
@@ -1868,7 +1881,7 @@ window.__ModuleLoader__.load({
                   : agenda.map((a) => h('div', { key: a.id, style: { ...C.item, marginTop: 4 } },
                     `${a.title}  ·  ${t('status' + a.status.charAt(0).toUpperCase() + a.status.slice(1)) || a.status}${a.why ? '  ·  ' + a.why : ''}`,
                     a.closeWhy ? h('div', { style: line }, `${t('agendaWhyClosed')}${String(a.closeWhy).slice(0, 120)}`) : null,
-                    ...(a.steps || []).slice(-2).map((st, i) => h('div', { key: i, style: line }, `  ${enumLabel('step', st.kind)}：${String(st.text).slice(0, 140)}`)),
+                    ...(a.steps || []).slice(-2).map((st, i) => h('div', { key: i, style: line }, `  ${enumLabel('step', st.kind)}${M.c}${String(st.text).slice(0, 140)}`)),
                   )),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('notebookTitle')),
                 notes.length === 0 ? h('div', { style: line }, t('none')) : notes.map((n, i) => h('div', { key: i, style: line }, String(n.text).slice(0, 180))),
@@ -1885,7 +1898,7 @@ window.__ModuleLoader__.load({
                     return h('div', null,
                       h('div', { style: line }, head),
                       ...items.map((x, i) => {
-                        const label = `　· ${x.title}${x.year ? `（${x.year}${x.citedBy ? t('researchCited').replace('{n}', String(x.citedBy)) : ''}）` : ''}`
+                        const label = `${M.dot}${x.title}${x.year ? M.lp + x.year + (x.citedBy ? t('researchCited').replace('{n}', String(x.citedBy)) : '') + M.rp : ''}`
                         const href = typeof x.url === 'string' && /^https?:\/\//i.test(x.url) ? x.url : ''
                         return h('div', { key: 'rs' + i, style: { ...line, marginTop: 2 } },
                           href
@@ -1904,7 +1917,7 @@ window.__ModuleLoader__.load({
                   `${t('coolingPrefix')}${c.label} · ${t('coolingLeft')}${Math.max(1, Math.round(Number(c.waitSec) / 60))}${t('coolingMinutes')}`)),
                 ...(fails.last || []).slice(-4).map((f, i) => h('div', { key: 'f' + i, style: line }, `${new Date(f.at).toLocaleTimeString()}  [${enumLabel('where', f.where)}] ${f.label || f.reason} — ${f.detail}`)),
                 h('div', { style: { ...C.label, marginTop: 10 } }, t('heartbeatTitle')),
-                h('div', { style: line }, Object.entries(hb.beats || {}).map(([k, v]) => `${enumLabel('beat', k)}：${agoText(v.agoSec)}`).join('   ') || t('none')),
+                h('div', { style: line }, Object.entries(hb.beats || {}).map(([k, v]) => `${enumLabel('beat', k)}${M.c}${agoText(v.agoSec)}`).join('   ') || t('none')),
                 (() => {
                   const up = ag.upgrades || {}
                   const items = up.items || []
@@ -1914,10 +1927,10 @@ window.__ModuleLoader__.load({
                     h('div', { style: { ...C.label, marginBottom: 4 } }, t('upgradeTitle')),
                     items.length === 0
                       ? h('div', { style: line }, t('upgradeNone'))
-                      : items.map((it, i) => h('div', { key: 'up' + i, style: line }, '● ' + it.title + '\n   ' + t('upgradeEvidence') + ' ' + it.evidence + '\n   ' + t('upgradeNext') + '：' + (it.next || ''))),
-                    done.length > 0 ? h('div', { style: line }, t('upgradeResolved') + '：' + done.map((d) => d.title).join('；')) : null,
-                    upstream && upstream.ok ? h('div', { style: line }, t('upgradeUpstream') + '：' + String(upstream.local || '').slice(0, 8) + ' · ' + (upstream.behind ? t('upgradeBehind') : t('upgradeSame'))) : null,
-                    upstream && !upstream.ok ? h('div', { style: line }, t('upgradeNoGit') + '：' + (upstream.error || '')) : null,
+                      : items.map((it, i) => h('div', { key: 'up' + i, style: line }, '● ' + it.title + '\n   ' + t('upgradeEvidence') + ' ' + it.evidence + '\n   ' + t('upgradeNext') + M.c + (it.next || ''))),
+                    done.length > 0 ? h('div', { style: line }, t('upgradeResolved') + M.c + done.map((d) => d.title).join(M.s)) : null,
+                    upstream && upstream.ok ? h('div', { style: line }, t('upgradeUpstream') + M.c + String(upstream.local || '').slice(0, 8) + ' · ' + (upstream.behind ? t('upgradeBehind') : t('upgradeSame'))) : null,
+                    upstream && !upstream.ok ? h('div', { style: line }, t('upgradeNoGit') + M.c + (upstream.error || '')) : null,
                     (up.lastPull && up.lastPull.note) ? h('div', { style: { ...C.label, marginTop: 6, whiteSpace: 'pre-wrap' } }, t('upgradeLastPull') + String(up.lastPull.note)) : null,
                     h('div', { style: { ...C.row, marginTop: 6 } },
                       h('button', { type: 'button', style: C.button, disabled: busy, onClick: () => run(() => call('/upgrades/check', { method: 'POST' }), t('upgradeCheckDone')) }, t('upgradeCheck')),
@@ -2302,7 +2315,7 @@ window.__ModuleLoader__.load({
             ),
             h('p', { style: C.hint }, t('qqLoginHint')),
             L && L.loggedIn === true
-              ? h('div', { style: C.ok }, `${t('qqLoginOk')}${L.userId ? '：' + L.userId : ''}`)
+              ? h('div', { style: C.ok }, `${t('qqLoginOk')}${L.userId ? M.c + L.userId : ''}`)
               : !L
                 ? h('div', { style: C.hint }, t('qqLoginScan'))
                 : h('div', {},
@@ -2360,7 +2373,7 @@ window.__ModuleLoader__.load({
             h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 } },
               h('strong', { style: { fontSize: 14 } }, t('qqOverview')),
               h('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
-                qqPill(`${t('qqInbound')}：${qqIn.connected ? t('qqInboundOn') : t('qqInboundOff')}`, qqIn.connected ? THEME.accent : THEME.inkDim),
+                qqPill(`${t('qqInbound')}${M.c}${qqIn.connected ? t('qqInboundOn') : t('qqInboundOff')}`, qqIn.connected ? THEME.accent : THEME.inkDim),
                 qqPill(qqNow.busy ? t('qqBusy') : t('qqIdle'), qqNow.busy ? THEME.warn : THEME.inkDim),
               ),
             ),
@@ -2374,7 +2387,7 @@ window.__ModuleLoader__.load({
                     : h('div', {}, String(qqLast.last || '').slice(0, 200)),
                 )
               : null,
-            h('div', { style: { ...C.label, marginTop: 10 } }, `${t('qqPromises')}（${qqWork.length}）`),
+            h('div', { style: { ...C.label, marginTop: 10 } }, `${t('qqPromises')}${M.lp}${qqWork.length}${M.rp}`),
             qqWork.length === 0
               ? h('div', { style: { ...C.hint, margin: 0 } }, t('qqPromisesEmpty'))
               : h('div', { style: C.list },
@@ -2389,17 +2402,17 @@ window.__ModuleLoader__.load({
                       : null,
                     task.error ? h('div', { style: { fontSize: 11, color: THEME.danger, marginTop: 2 } }, String(task.error).slice(0, 120)) : null,
                     (task.status === 'done' || task.status === 'failed') && task.reported !== true
-                      ? h('div', { style: { fontSize: 11, color: THEME.warn, marginTop: 2 } }, `${t('qqReportPending')}${task.reportError ? '：' + String(task.reportError).slice(0, 80) : ''}`)
+                      ? h('div', { style: { fontSize: 11, color: THEME.warn, marginTop: 2 } }, `${t('qqReportPending')}${task.reportError ? M.c + String(task.reportError).slice(0, 80) : ''}`)
                       : null,
                   )),
                 ),
             qqBrowse.length > 0
               ? h('div', { style: { ...C.label, marginTop: 10 } },
-                  `${t('qqBrowse')}：` + qqBrowse.slice(-3).map((task) => `${task.platform || ''} ${taskLabel(task.status)}`).join(' · '))
+                  `${t('qqBrowse')}${M.c}` + qqBrowse.slice(-3).map((task) => `${task.platform || ''} ${taskLabel(task.status)}`).join(' · '))
               : null,
             qqBrowse.some((task) => (task.status === 'done' || task.status === 'failed' || task.status === 'empty') && task.reported !== true && (task.reportError || Number(task.reportTries) > 0))
               ? h('div', { style: { fontSize: 11, color: THEME.warn, marginTop: 2 } },
-                  `${t('qqReportPending')}（${qqBrowse.filter((task) => (task.status === 'done' || task.status === 'failed' || task.status === 'empty') && task.reported !== true && (task.reportError || Number(task.reportTries) > 0)).length}）`)
+                  `${t('qqReportPending')}${M.lp}${qqBrowse.filter((task) => (task.status === 'done' || task.status === 'failed' || task.status === 'empty') && task.reported !== true && (task.reportError || Number(task.reportTries) > 0)).length}${M.rp}`)
               : null,
           )
           body = h(Card, {},
@@ -2608,7 +2621,7 @@ window.__ModuleLoader__.load({
               caps.length === 0
                 ? h('div', { style: C.item }, t('none'))
                 : caps.map((row) => h('div', { key: row.platform, style: C.item },
-                  `${row.label}（${enumLabel('chatKind', row.kind)}）  ` + ['text', 'voice', 'sticker', 'read', 'reply', 'seekOwner', 'voiceCall', 'videoCall']
+                  `${row.label}${M.lp}${enumLabel('chatKind', row.kind)}${M.rp}  ` + ['text', 'voice', 'sticker', 'read', 'reply', 'seekOwner', 'voiceCall', 'videoCall']
                     .map((k) => `${enumLabel('cap', k)}=${row[k] ? '✓' : '✗'}`).join(' '),
                 )),
             ),

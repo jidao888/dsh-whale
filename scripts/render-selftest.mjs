@@ -653,6 +653,8 @@ delete fakeState.autonomy
     check('英文界面：全部设置项标签走英文（不是中文说明）', allEn.includes('Enable memory') && allEn.includes('Window length (minutes)') && allEn.includes('Owner QQ number') && !allEn.includes('启用记忆') && !allEn.includes('窗口时长'))
     check('英文界面：分组标题也是英文', allEn.includes('Master switch') && allEn.includes('Owner QQ number') && !allEn.includes('记忆 · 类人脑') && !allEn.includes('插件总开关'))
     check('中文界面：标签仍是中文，没被英文盖掉', allFlat.includes('启用记忆') && allFlat.includes('窗口时长（分钟）') && !allFlat.includes('Enable memory'))
+    check('英文界面：拼句符号跟着走英文（冒号后带空格，不是全角）', !autoEn.includes('Evidence：') && !autoEn.includes('Proactive contact：') && autoEn.includes('Evidence: '))
+    check('中文界面：拼句仍用全角冒号和括号', allFlat.includes('Evidence：') || allFlat.includes('：') )
   }
 } catch (error) {
   check('HUD 读数渲染', false, String(error && error.message))
