@@ -333,7 +333,7 @@ export function apply(ctx, pluginConfig) {
   // DSH 的 HMR 认不出要重载（它看的是入口文件），页面会一直跑旧代码；有这两项，
   // 看 state 就知道「跑的是不是刚 push 的那版」，不用去猜。顺手清掉上次留下的未完成态。
   try {
-    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b12', researchBuild: RESEARCH_BUILD || '(缺)' }
+    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b13', researchBuild: RESEARCH_BUILD || '(缺)' }
     stateStore.schedule()
   } catch {}
 
@@ -716,7 +716,7 @@ if (stateStore.value.upgrades._pulling === true && !pullLocked(stateStore.value.
       const pname = names[task.platform] || task.platform || '短视频'
       const line = `去${pname}翻了 ${seen.length} 条：${seen.slice(0, 5).map((t) => '《' + String(t).replace(/\s+/g, ' ').slice(0, 60) + '》').join(' ')}`
       try { stateStore.value.notebook = appendNotebook(stateStore.value.notebook, { kind: 'saw', text: line, at: Date.now() }) } catch {}
-      try { memory.add({ sessionId: 'whale:saw', seq: Date.now(), time: Date.now(), role: 'act', text: '（阿栖自己去翻的）' + line }) } catch {}
+      try { if (autoMemoryOn()) memory.add({ sessionId: 'whale:saw', seq: Date.now(), time: Date.now(), role: 'act', text: '（阿栖自己去翻的）' + line }) } catch {}
       try { addMindNode(`[去看了·${task.platform}] ${line}`, { kind: 'note', source: 'saw' }) } catch {}
       stateStore.schedule()
     }
@@ -774,7 +774,7 @@ if (stateStore.value.upgrades._pulling === true && !pullLocked(stateStore.value.
         task.reportError = ''
         pushQqHistory(qqHistory, 'assistant', text, Date.now())
         setQqStatus({ ok: true, error: '', last: text.slice(0, 80), browseAt: Date.now() })
-        try { memory.add({ sessionId: 'qq-' + owner, seq: Date.now(), time: Date.now(), role: 'assistant', text }) } catch {}
+        try { if (autoMemoryOn()) memory.add({ sessionId: 'qq-' + owner, seq: Date.now(), time: Date.now(), role: 'assistant', text }) } catch {}
         stateStore.schedule()
         return true
       }
@@ -906,7 +906,7 @@ if (stateStore.value.upgrades._pulling === true && !pullLocked(stateStore.value.
         task.reportError = ''
         pushQqHistory(qqHistory, 'assistant', text, Date.now())
         setQqStatus({ ok: true, error: '', last: text.slice(0, 80), workAt: Date.now() })
-        try { memory.add({ sessionId: 'qq-' + owner, seq: Date.now(), time: Date.now(), role: 'assistant', text }) } catch {}
+        try { if (autoMemoryOn()) memory.add({ sessionId: 'qq-' + owner, seq: Date.now(), time: Date.now(), role: 'assistant', text }) } catch {}
         stateStore.schedule()
         return true
       }
@@ -999,7 +999,7 @@ if (stateStore.value.upgrades._pulling === true && !pullLocked(stateStore.value.
         if (existing.has(line.slice(0, 120))) { task.noted = true; continue }
         stateStore.value.notebook = appendNotebook(stateStore.value.notebook, { kind: 'saw', text: line, at: Number(task.finishedAt) || Date.now() })
         existing.add(line.slice(0, 120))
-        try { memory.add({ sessionId: 'whale:saw', seq: (Number(task.finishedAt) || Date.now()) + 1, time: Number(task.finishedAt) || Date.now(), role: 'act', text: '（阿栖自己去翻的）' + line }) } catch {}
+        try { if (autoMemoryOn()) memory.add({ sessionId: 'whale:saw', seq: (Number(task.finishedAt) || Date.now()) + 1, time: Number(task.finishedAt) || Date.now(), role: 'act', text: '（阿栖自己去翻的）' + line }) } catch {}
         try { addMindNode(`[去看了·${task.platform}] ${line}`, { kind: 'note', source: 'saw' }) } catch {}
         task.noted = true
         log('whale: 补记一次之前翻过的内容（' + seen.length + ' 条）')
@@ -1071,7 +1071,7 @@ if (stateStore.value.upgrades._pulling === true && !pullLocked(stateStore.value.
       // 3) 历史：把这条用户消息先塞进历史，再一起给模型
       pushQqHistory(qqHistory, 'user', item.text, startedAt)
       // QQ 的对话也进记忆索引（独立 session id，主会话召回时能看到「主人从 QQ 说过什么」）
-      try { memory.add({ sessionId: `qq-${item.userId ?? ''}`, seq: 0, time: startedAt, role: 'user', text: String(item.text ?? '') }) } catch {}
+      try { if (autoMemoryOn()) memory.add({ sessionId: `qq-${item.userId ?? ''}`, seq: 0, time: startedAt, role: 'user', text: String(item.text ?? '') }) } catch {}
       try { if (settings().mood?.enabled !== false) stateStore.value.emotion = applyStimulus(stateStore.value.emotion, String(item.text ?? '')) } catch {}
       // 旧消息里那些已经查实的假话不能再原样喂回去：10:58 就是接着 08:55 那条「已经补进去了」说的。
       // 只抹掉「对不上账」的声称（按类别查证据），没做过的事不留在模型眼前当事实。
@@ -1132,7 +1132,7 @@ if (stateStore.value.upgrades._pulling === true && !pullLocked(stateStore.value.
         setQqStatus({ ok: false, error: String(sent?.error ?? '发送失败') }); log(`whale: QQ 回复发送失败（${String(sent?.error ?? '未知')}）`); return
       }
       pushQqHistory(qqHistory, 'assistant', reply, Date.now())
-      try { memory.add({ sessionId: `qq-${item.userId ?? ''}`, seq: 0, time: Date.now(), role: 'assistant', text: reply }) } catch {}
+      try { if (autoMemoryOn()) memory.add({ sessionId: `qq-${item.userId ?? ''}`, seq: 0, time: Date.now(), role: 'assistant', text: reply }) } catch {}
       try { if (settings().enabled && settings().growth?.enabled !== false) growByEvent(stateStore.value.growth, 'reply', reply) } catch {}
       queueBrowseFromReply(reply)
       // 不是去翻视频的「这就去办」：交给活会话真去办，办完把最后那段话发回来
@@ -1399,6 +1399,8 @@ const isInjectedSource = (event) => {
 }
 
 // ---------------------------------------------------------------- 索引消息
+    /** 「启用记忆」关了就不自动往索引里写：QQ 对话、自己琢磨、翻到的东西、学到的条目都不进。显式调 whale_remember / POST /remember 仍按用户要求写。 */
+  const autoMemoryOn = () => settings().memory?.enabled !== false
 const indexEvent = (session, event) => {
     if (!settings().memory.enabled) return
     const role = roleOfEventType(event?.type)
@@ -1522,6 +1524,7 @@ const indexEvent = (session, event) => {
 
   // ---------------------------------------------------------------- 历史回填
   const backfill = async () => {
+    if (!autoMemoryOn()) return
     if (!settings().memory.backfill) return
     // 用持久化标记判断，不能看 memory.size —— 实时索引会抢先写入，让回填永远不跑。
     if (stateStore.value.backfilled === true) return
@@ -2207,6 +2210,7 @@ const indexEvent = (session, event) => {
   /** 已学条目去重：同样开头 40 字视为同一条。 */
   const learnedKeys = new Set()
   const learnEntry = (sentence, { sessionId = '', seq = 0 } = {}) => {
+    if (!autoMemoryOn()) return false
     const key = String(sentence).slice(0, 40)
     if (learnedKeys.has(key)) return false
     learnedKeys.add(key)
@@ -4102,7 +4106,7 @@ const indexEvent = (session, event) => {
       const prior = [...stateStore.value.mindTree.nodes].reverse().find((n) => n.source === 'self' && n.kind === 'thought')
       addMindNode(`[自己琢磨·${intent.drive}] ${text}`, { kind: 'thought', parent: prior ? prior.id : null, source: 'self' })
     }
-    try { memory.add({ sessionId: 'whale:musings', seq: Date.now(), time: Date.now(), role: 'act', text: `（阿栖自己琢磨）${text}` }) } catch {}
+    try { if (autoMemoryOn()) memory.add({ sessionId: 'whale:musings', seq: Date.now(), time: Date.now(), role: 'act', text: `（阿栖自己琢磨）${text}` }) } catch {}
     stateStore.value.notebook = appendNotebook(stateStore.value.notebook, thoughtEntry(intent, text))
     try { if (settings().enabled && settings().growth?.enabled !== false) growByEvent(stateStore.value.growth, 'mind', text) } catch {}
 
@@ -4206,7 +4210,7 @@ const indexEvent = (session, event) => {
           markExpressionSaid(stateStore.value.contact, pending, Date.now())
           if (s.contact?.enabled !== false) recordContactSent(stateStore.value.contact, Date.now())
           try { pushQqHistory(qqHistory, 'assistant', pending.text, Date.now()); stateStore.schedule() } catch {}
-          try { memory.add({ sessionId: `qq-${s.chat?.onebot?.ownerId ?? ''}`, seq: Date.now(), time: Date.now(), role: 'assistant', text: pending.text }) } catch {}
+          try { if (autoMemoryOn()) memory.add({ sessionId: `qq-${s.chat?.onebot?.ownerId ?? ''}`, seq: Date.now(), time: Date.now(), role: 'assistant', text: pending.text }) } catch {}
           stateStore.value.notebook = appendNotebook(stateStore.value.notebook, saidEntry(pending.text))
           try { if (settings().enabled && settings().growth?.enabled !== false) growByEvent(stateStore.value.growth, 'speak', pending.text) } catch {}
           audit({ text: pending.text.slice(0, 120), ok: true, reason: 'expression' })
@@ -4312,7 +4316,7 @@ const indexEvent = (session, event) => {
     okClear('send-failed')
     if (s.contact?.enabled !== false) recordContactSent(stateStore.value.contact, Date.now())
     try { pushQqHistory(qqHistory, 'assistant', message, Date.now()); stateStore.schedule() } catch {}
-    try { memory.add({ sessionId: `qq-${s.chat?.onebot?.ownerId ?? ''}`, seq: Date.now(), time: Date.now(), role: 'assistant', text: message }) } catch {}
+    try { if (autoMemoryOn()) memory.add({ sessionId: `qq-${s.chat?.onebot?.ownerId ?? ''}`, seq: Date.now(), time: Date.now(), role: 'assistant', text: message }) } catch {}
     stateStore.value.notebook = appendNotebook(stateStore.value.notebook, saidEntry(message))
     try { if (settings().enabled && settings().growth?.enabled !== false) growByEvent(stateStore.value.growth, 'speak', message) } catch {}
     audit({ text: message.slice(0, 120), ok: true, reason: 'grounded', evidence: check.evidence })

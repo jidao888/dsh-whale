@@ -84,6 +84,13 @@ check('freeApi.enabled 真在控制 inviteBanner 是否渲染', /inviteBanner/.t
 check('rhythm.enabled 的说明与实现一致（不再写「饥饿·困倦·睡眠」）', !client.includes('"rhythm.enabled": "生活节律（饥饿·困倦·睡眠）"'))
 check('agency.enabled 的说明与实现一致（不再写「自己找事」）', !client.includes('"agency.enabled": "自主生活（睡·醒·自己找事）"'))
 check('autonomy.maxPerHour 在 index.js 被读', /intentsLastHour\([\s\S]{0,200}?maxPerHour/.test(idx) || /\.maxPerHour\b/.test(idx))
+// memory.enabled 以前只管 indexEvent / 召回 / 概览：QQ 收发、自己琢磨、翻到的东西、学到的条目照写进索引——关掉「启用记忆」还在后台攒。
+check('关掉 memory.enabled → 自动写索引的门都在（autoMemoryOn）', /const autoMemoryOn = \(\) => settings\(\)\.memory\?\.enabled !== false/.test(idx))
+check('关掉 memory.enabled → 历史回填也停', /const backfill = async \(\) => \{\n    if \(!autoMemoryOn\(\)\) return/.test(idx))
+check('关掉 memory.enabled → 自动学到的条目不偷偷写记忆', /const learnEntry = \(sentence[\s\S]{0,180}if \(!autoMemoryOn\(\)\) return false/.test(idx))
+check('QQ 收到的每条、发回的每条都过 autoMemoryOn', /if \(autoMemoryOn\(\)\) memory\.add\(\{ sessionId: `qq-\$\{item\.userId \?\? ''\}`, seq: 0, time: startedAt/.test(idx) && /if \(autoMemoryOn\(\)\) memory\.add\(\{ sessionId: `qq-\$\{item\.userId \?\? ''\}`, seq: 0, time: Date\.now\(\), role: 'assistant', text: reply/.test(idx))
+check('自己琢磨、翻到的东西走 autoMemoryOn', /if \(autoMemoryOn\(\)\) memory\.add\(\{ sessionId: 'whale:musings'/.test(idx) && /if \(autoMemoryOn\(\)\) memory\.add\(\{ sessionId: 'whale:saw'/.test(idx))
+check('显式 whale_remember / POST /remember 仍不看开关（用户明确要记的照记）', /const added = memory\.add\(\{\n        sessionId: 'whale-notes'/.test(idx) && /const added = memory\.add\(\{ sessionId: 'whale-notes'/.test(idx))
 
 console.log('')
 console.log(`通过 ${pass}，失败 ${fail}`)

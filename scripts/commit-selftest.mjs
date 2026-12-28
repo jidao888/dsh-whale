@@ -124,7 +124,7 @@ console.log('=== 4. index.js 接线：承诺 → 真去翻 → 拿真标题回�
 {
   check('import commit 的件（认承诺 / 分「声称做过」的类别 / 按类别对账）', (idx.includes("from './src/commit.js'") || idx.includes("loadSrc('commit.js')")) && idx.includes('detectBrowsePromise') && idx.includes('classifyPastClaim') && idx.includes('claimBackedBy'))
   check('state 里有 browseTasks 存储', idx.includes('browseTasks: [],') && idx.includes('stateStore.value.browseTasks'))
-  check('QQ 回复发出后会检查承诺', /pushQqHistory\(qqHistory, 'assistant', reply, Date\.now\(\)\)[\s\S]{0,300}queueBrowseFromReply\(reply\)/.test(idx))
+  check('QQ 回复发出后会检查承诺', /pushQqHistory\(qqHistory, 'assistant', reply, Date\.now\(\)\)[\s\S]{0,420}queueBrowseFromReply\(reply\)/.test(idx))
   check('queueBrowseFromReply 存任务并真去跑 runBrowseTask', idx.includes('const queueBrowseFromReply = (reply) =>') && idx.includes('runBrowseTask(task)'))
   check('runBrowseTask 用真会话 getSvSession + session.scroll', /const session = await getSvSession\(platform\)/.test(idx) && /session\.scroll\(/.test(idx))
   check('读到的标题进了 task.seen', idx.includes('task.seen = seen'))
