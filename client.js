@@ -1134,8 +1134,31 @@ window.__ModuleLoader__.load({
     function localeMarks(t) {
       const zh = /[\u4e00-\u9fff]/.test(t('beatMaintain') || '')
       return zh
-        ? { c: '：', lp: '（', rp: '）', s: '；', d: '，', dash: '——', dot: '　· ', wrap: (x) => '「' + x + '」' }
-        : { c: ': ', lp: ' (', rp: ')', s: '; ', d: ', ', dash: ' — ', dot: '  · ', wrap: (x) => '"' + x + '"' }
+        ? { en: false, c: '：', lp: '（', rp: '）', s: '；', d: '，', dash: '——', dot: '　· ', wrap: (x) => '「' + x + '」' }
+        : { en: true, c: ': ', lp: ' (', rp: ')', s: '; ', d: ', ', dash: ' — ', dot: '  · ', wrap: (x) => '"' + x + '"' }
+    }
+
+    /**
+     * 界面语言是英文时，服务端发来的中文标签（情绪、驱动、成长、人味、对方情绪）也换英文。
+     * 只在英文界面用；中文界面仍用服务端原来那份，数据一个字段没少。
+     */
+    const EN_SOFT_LABELS = {
+      emotion: { joy: 'joy', anger: 'anger', sorrow: 'sorrow', fear: 'fear', love: 'love', disgust: 'disgust', desire: 'desire' },
+      drive: { curiosity: 'curiosity', expression: 'expression', connection: 'connection', rest: 'rest', novelty: 'novelty', control: 'control' },
+      growth: { curiosity: 'curiosity', novelty: 'novelty', expression: 'expression', connection: 'connection', rest: 'rest', control: 'control', joy: 'joy', sorrow: 'sorrow', love: 'love', desire: 'desire' },
+      other: { happy: 'happy', sad: 'low', anxious: 'anxious', angry: 'angry', tired: 'tired', thanks: 'grateful', neutral: 'calm' },
+      word: { '很强': 'very strong', '明显': 'clear', '有一点': 'a touch' },
+      human: { envy: 'envy', pride: 'pride', greed: 'greed', sloth: 'sloth', gluttony: 'gluttony', wrath: 'wrath', lust: 'lust', anger: 'anger', doubt: 'doubt', ignorance: 'ignorance', eye: 'eyes', tongue: 'tongue', ear: 'ears', nose: 'nose', mind: 'mind', body: 'body', wine: 'wine', wealth: 'wealth', temper: 'temper', anxiety: 'anxiety', hesitation: 'hesitation', desire: 'desire' },
+      organ: { '心': 'heart', '肝': 'liver', '脾肺': 'spleen/lungs', '肾胆': 'kidneys/gallbladder', '肺': 'lungs', '肾': 'kidneys' },
+      note: { '过喜伤心': 'too much joy strains the heart', '怒伤肝': 'anger strains the liver', '思伤脾，悲伤肺': 'worry strains the spleen, grief the lungs', '恐伤肾，惊伤胆': 'fear strains the kidneys, shock the gallbladder', '忧伤肺': 'sorrow strains the lungs', '厌恶堵心': 'disgust clogs the heart', '纵欲伤肾': 'indulgence strains the kidneys' },
+    }
+
+    /** 英文界面把概念/关键词换成英文；认不出的回原值。 */
+    const labelIn = (M, kind, raw, key) => {
+      if (!M || !M.en) return raw
+      const table = EN_SOFT_LABELS[kind] || {}
+      const k = key || raw
+      return table[k] || raw
     }
 
     function Stat(props) {
@@ -1271,10 +1294,10 @@ window.__ModuleLoader__.load({
       const life = s.lifeState || {}
       const birthday = s.emotion && s.emotion.at ? new Date(s.emotion.at) : new Date()
       const topEmotions = Object.keys(emo)
-        .map((k) => ({ key: k, label: (s.emotionLabels && s.emotionLabels[k]) || k, v: Number(emo[k]) || 0 }))
+        .map((k) => ({ key: k, label: labelIn(M, 'emotion', (s.emotionLabels && s.emotionLabels[k]) || k, k), v: Number(emo[k]) || 0 }))
         .sort((a, b) => b.v - a.v).slice(0, 3)
       const topDrives = Object.keys(drv)
-        .map((k) => ({ key: k, label: (s.driveLabels && s.driveLabels[k]) || k, v: Number(drv[k]) || 0 }))
+        .map((k) => ({ key: k, label: labelIn(M, 'drive', (s.driveLabels && s.driveLabels[k]) || k, k), v: Number(drv[k]) || 0 }))
         .sort((a, b) => b.v - a.v).slice(0, 3)
       const sleepy = Number(life.sleepiness) || 0
       const sleepyColor = sleepy >= 7 ? THEME.warn : THEME.accent
@@ -1319,7 +1342,7 @@ window.__ModuleLoader__.load({
                 Object.entries(s.growth.traits).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([k, v]) => h('span', {
                   key: 'g-' + k,
                   style: { fontSize: 11, padding: '2px 8px', borderRadius: 999, background: 'rgba(255,180,84,0.12)', border: `1px solid ${THEME.warn}`, color: THEME.warn },
-                }, `${(s.growthLabels && s.growthLabels[k]) || k} ${Math.round(Number(v) * 100)}%`)),
+                }, `${labelIn(M, 'growth', (s.growthLabels && s.growthLabels[k]) || k, k)} ${Math.round(Number(v) * 100)}%`)),
               ),
               ((s.growth.lessons || []).length > 0
                 ? h('div', { style: { fontSize: 12, color: THEME.ink } },
@@ -1332,9 +1355,10 @@ window.__ModuleLoader__.load({
 
     function makePage(rt) {
       const t = rt.t
-      const M = localeMarks(t)
 
       return function WhaleSettingsPage() {
+        // 每次渲染现算：界面语言切换后（测试里也是）不用重建页面也能跟上，不能在建页那一刻就定死。
+        const M = localeMarks(t)
         const [state, setState] = React.useState(null)
         const [tab, setTab] = React.useState('persona')
         const [busy, setBusy] = React.useState(false)
@@ -1576,7 +1600,7 @@ window.__ModuleLoader__.load({
           const sliders = []
           for (const key of state.emotions) {
             sliders.push(h('div', { key: `e-${key}`, style: { marginBottom: 8 } },
-              h('label', { style: C.label }, `${state.emotionLabels[key]} (${key})  ${(emotion.emotions[key] * 100).toFixed(0)}`),
+              h('label', { style: C.label }, `${labelIn(M, 'emotion', state.emotionLabels[key], key)} (${key})  ${(emotion.emotions[key] * 100).toFixed(0)}`),
               h('input', {
                 type: 'range', min: 0, max: 100, value: Math.round(emotion.emotions[key] * 100),
                 style: { width: '100%' },
@@ -1589,7 +1613,7 @@ window.__ModuleLoader__.load({
           }
           for (const key of state.drives) {
             sliders.push(h('div', { key: `d-${key}`, style: { marginBottom: 8 } },
-              h('label', { style: C.label }, `${state.driveLabels[key]} (${key})  ${(emotion.drives[key] * 100).toFixed(0)}`),
+              h('label', { style: C.label }, `${labelIn(M, 'drive', state.driveLabels[key], key)} (${key})  ${(emotion.drives[key] * 100).toFixed(0)}`),
               h('input', {
                 type: 'range', min: 0, max: 100, value: Math.round(emotion.drives[key] * 100),
                 style: { width: '100%' },
@@ -1603,6 +1627,8 @@ window.__ModuleLoader__.load({
           body = h(Card, {},
             h('p', { style: C.hint }, t('moodHint')),
             h('div', { style: C.item }, state.mood || t('none')),
+            // 七情六欲滑杆：0.37.x 一次改版把 `sliders` 建好了却没挂回页面，情绪/驱动的数值从此只能看不能调。
+            h('div', { style: { marginTop: 12 } }, sliders),
             h('div', { style: { ...C.row, marginTop: 10 } },
               h('input', {
                 style: C.input,
@@ -1627,7 +1653,7 @@ window.__ModuleLoader__.load({
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginBottom: 4 } }, t('affectTitle')),
                 h('div', { style: { fontSize: 13 } },
                   other && other.key && other.key !== 'neutral'
-                    ? `${t('affectOther')}${M.c}${other.label || other.key}${M.lp}${Math.round((Number(other.intensity) || 0) * 100)}%${M.rp}`
+                    ? `${t('affectOther')}${M.c}${labelIn(M, 'other', other.label || other.key, other.key)}${M.lp}${Math.round((Number(other.intensity) || 0) * 100)}%${M.rp}`
                     : `${t('affectOther')}${M.c}${t('none')}`),
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
                   concerns.length > 0
@@ -1670,13 +1696,13 @@ window.__ModuleLoader__.load({
               const top = (list) => (list || []).filter((x) => Number(x.value) >= 0.3).sort((a, b) => b.value - a.value).slice(0, 2)
               const line = (name, list) => {
                 const t2 = top(list)
-                return t2.length > 0 ? `${name}${M.c}${t2.map((x) => `${x.label} ${x.text || ''}${M.lp}${Math.round(Number(x.value) * 100)}%${M.rp}`).join(M.d)}` : `${name}${M.c}—`
+                return t2.length > 0 ? `${name}${M.c}${t2.map((x) => `${labelIn(M, 'human', x.label, x.key)} ${labelIn(M, 'word', x.text || '', x.text || '')}${M.lp}${Math.round(Number(x.value) * 100)}%${M.rp}`).join(M.d)}` : `${name}${M.c}—`
               }
               const labels = ['sins', 'poisons', 'desires', 'fasts', 'thieves']
               return h('div', { style: { ...C.item, marginTop: 12 } },
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginBottom: 4 } }, t('humanTitle')),
                 ...labels.map((k) => h('div', { key: k, style: { fontSize: 12, color: THEME.inkDim, marginTop: 4 } }, line(t('human_' + k) || k, hm[k]))),
-                ...((hm.organs || []).length > 0 ? [h('div', { key: 'organs', style: { fontSize: 12, color: THEME.inkDim, marginTop: 4 } }, `${t('human_organs')}${M.c}${hm.organs.map((o) => `${o.label}→${o.organ}`).join(M.d)}`)] : []),
+                ...((hm.organs || []).length > 0 ? [h('div', { key: 'organs', style: { fontSize: 12, color: THEME.inkDim, marginTop: 4 } }, `${t('human_organs')}${M.c}${hm.organs.map((o) => `${labelIn(M, 'emotion', o.label, o.emotion)}→${labelIn(M, 'organ', o.organ)}`).join(M.d)}`)] : []),
               )
             })(),
           )

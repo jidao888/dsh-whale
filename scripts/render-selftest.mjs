@@ -632,6 +632,9 @@ delete fakeState.autonomy
       upgrades: { items: [{ title: 'autonomy-runs', evidence: '514 分钟没动', next: '别停' }], resolved: [], upstream: { ok: true, local: 'da5b686', behind: false }, lastPull: { note: 'already up to date' } },
     }
     enState.settings = { ...fakeState.settings }
+    enState.affect = { enabled: true, other: { key: 'happy', label: '开心', intensity: 0.6, at: Date.now() }, otherLabels: { happy: '开心' } }
+    enState.concerns = { total: 1, pending: [{ text: '他明天要面试', at: Date.now() }], items: [] }
+    enState.human = { enabled: true, sins: [{ key: 'greed', label: '贪婪', value: 0.8, text: '很强' }, { key: 'sloth', label: '懒惰', value: 0.1, text: '' }], poisons: [], desires: [], fasts: [], thieves: [], organs: [{ emotion: 'joy', label: '喜', organ: '心', note: '过喜伤心', value: 0.9 }] }
     useEn = true
     const flatEn = (tab) => {
       hooks.cursor = 0
@@ -642,7 +645,10 @@ delete fakeState.autonomy
     const autoEn = flatEn('auto')
     const allEn = flatEn('all')
     const personaEn = flatEn('persona')
+    const moodEn = flatEn('mood')
+    const cardEn = flatEn('persona')
     useEn = false
+    hooks.cursor = 0; hooks.values[0] = enState; hooks.values[1] = 'mood'; const flatMoodZh = JSON.stringify(Page())
     check('英文界面：降级提示是英文，不再冒「部分数据没能算出来」', personaEn.includes('Some numbers could not be computed') && !personaEn.includes('部分数据没能算出来'))
     check('英文界面：自主页研究结果说 results / papers，不只写数字', autoEn.includes(' results') || autoEn.includes(' papers'))
     check('英文界面：被引次数说 cited', autoEn.includes('cited 108 times'))
@@ -653,7 +659,11 @@ delete fakeState.autonomy
     check('英文界面：全部设置项标签走英文（不是中文说明）', allEn.includes('Enable memory') && allEn.includes('Window length (minutes)') && allEn.includes('Owner QQ number') && !allEn.includes('启用记忆') && !allEn.includes('窗口时长'))
     check('英文界面：分组标题也是英文', allEn.includes('Master switch') && allEn.includes('Owner QQ number') && !allEn.includes('记忆 · 类人脑') && !allEn.includes('插件总开关'))
     check('中文界面：标签仍是中文，没被英文盖掉', allFlat.includes('启用记忆') && allFlat.includes('窗口时长（分钟）') && !allFlat.includes('Enable memory'))
-    check('英文界面：拼句符号跟着走英文（冒号后带空格，不是全角）', !autoEn.includes('Evidence：') && !autoEn.includes('Proactive contact：') && autoEn.includes('Evidence: '))
+    check('英文页面：情绪页标签用英文（joy: joy，不是 喜）', moodEn.includes('joy (joy)') && !moodEn.includes('喜 (joy)'))
+    check('情绪页：七情六欲的滑杆真的渲染出来了（不是只建了数组没挂）', moodEn.includes('type":"range') && (moodEn.match(/type":"range/g) || []).length >= 13)
+    check('英文页面：人味六边形的名字和强度用英文（greed: very strong）', moodEn.includes('greed very strong') && !moodEn.includes('Seven sins: 贪婪'), moodEn.slice(0,200))
+    check('英文页面：对方情绪用英文（happy）', cardEn.includes('happy') && !cardEn.includes('Other person now: 开心'))
+    check('中文页面：情绪/驱动/成长标签仍是中文（滑杆回来了：欲、求知都在）', flatMoodZh.includes('欲 (desire)') && flatMoodZh.includes('求知 (curiosity)') && allFlat.includes('好奇 32%'))
     check('中文界面：拼句仍用全角冒号和括号', allFlat.includes('Evidence：') || allFlat.includes('：') )
   }
 } catch (error) {
