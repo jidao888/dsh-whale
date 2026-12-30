@@ -600,6 +600,31 @@ delete fakeState.autonomy
     check('手边项目为空时照旧显示「无」', JSON.stringify(Page()).includes('手边项目'))
   }
 
+  // 0.37.123：情绪页的四块各自有开关，可 client 从不看 enabled——关了以后旧数据照旧摆在页面上。
+  {
+    const humanOn = { enabled: true, sins: [{ key: 'greed', label: '贪婪', value: 0.8, text: '很强' }], poisons: [], desires: [], fasts: [], thieves: [], organs: [] }
+    const base = {
+      ...fakeState,
+      affect: { enabled: true, other: { key: 'happy', label: '开心', intensity: 0.6 }, otherLabels: { happy: '开心' } },
+      concerns: { total: 1, pending: [{ text: '他明天要面试', at: Date.now() }], items: [] },
+      human: humanOn,
+      rhythm: { enabled: true, rendered: '白天，精神正好', quiet: false },
+      projects: { enabled: true, stats: {}, due: [], items: [{ id: 'p1', title: '在做的项目X', stages: [], currentStage: null }] },
+    }
+    const draw = (st) => { hooks.cursor = 0; hooks.values[0] = st; hooks.values[1] = 'mood'; return JSON.stringify(Page()) }
+    const allOn = draw(base)
+    check('情绪页：四块开着时都在（三层情感/人味/节律/项目）', allOn.includes('三层情感') && allOn.includes('人性六边形') && allOn.includes('现在时段') && allOn.includes('在做的项目X'))
+    const allOff = draw({ ...base, affect: { ...base.affect, enabled: false }, human: { ...humanOn, enabled: false }, rhythm: { ...base.rhythm, enabled: false }, projects: { ...base.projects, enabled: false } })
+    check('关掉「三层情感」这块不显示（对方/牵挂都没了）', !allOff.includes('三层情感（我 / 对方 / 牵挂）') && !allOff.includes('对方此刻') && !allOff.includes('牵挂的事'))
+    check('关掉「人味」六边形不显示', !allOff.includes('人性六边形') && !allOff.includes('七宗罪'))
+    check('关掉「生活节律」不显示现在时段', !allOff.includes('现在时段'))
+    check('关掉「跨日项目」不显示手边项目', !allOff.includes('手边项目'))
+    check('只关一块：其余三块还在（各看各的开关）', (() => { const onlyAffOff = draw({ ...base, affect: { ...base.affect, enabled: false } }); return !onlyAffOff.includes('三层情感（我 / 对方 / 牵挂）') && onlyAffOff.includes('人性六边形') && onlyAffOff.includes('现在时段') && onlyAffOff.includes('手边项目') })())
+    check('全关以后七情六欲的滑杆仍在（不是整页清空）', (allOff.match(/type":"range/g) || []).length >= 13)
+    check('只关一块：其余三块还在（各看各的开关）', (() => { const onlyAffOff = draw({ ...base, affect: { ...base.affect, enabled: false } }); return !onlyAffOff.includes('三层情感') && onlyAffOff.includes('人性六边形') && onlyAffOff.includes('现在时段') && onlyAffOff.includes('在做的项目X') })())
+    check('全关以后七情六欲的滑杆仍在（不是整页清空）', (allOff.match(/type":"range/g) || []).length >= 13)
+  }
+
   // 主动联系：以前只显示「先安静（让路中）」，不管为什么（真机卡在「前面几条没回」三天，页面看不出来）。
   {
     const moodWith = (contact) => {

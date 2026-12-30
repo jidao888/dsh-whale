@@ -1649,19 +1649,23 @@ window.__ModuleLoader__.load({
               const aff = state.affect || {}
               const other = aff.other
               const concerns = (state.concerns && state.concerns.pending) || []
+              // 「三层情感」「生活节律」「跨日项目」关了以后这块别再把旧数据摆出来。
+              const affOn = aff.enabled !== false
+              const rhyOn = !state.rhythm || state.rhythm.enabled !== false
+              const pjOn = !state.projects || state.projects.enabled !== false
               return h('div', { style: { ...C.item, marginTop: 12 } },
-                h('div', { style: { fontSize: 12, color: THEME.inkDim, marginBottom: 4 } }, t('affectTitle')),
-                h('div', { style: { fontSize: 13 } },
+                affOn ? h('div', { style: { fontSize: 12, color: THEME.inkDim, marginBottom: 4 } }, t('affectTitle')) : null,
+                affOn ? h('div', { style: { fontSize: 13 } },
                   other && other.key && other.key !== 'neutral'
                     ? `${t('affectOther')}${M.c}${labelIn(M, 'other', other.label || other.key, other.key)}${M.lp}${Math.round((Number(other.intensity) || 0) * 100)}%${M.rp}`
-                    : `${t('affectOther')}${M.c}${t('none')}`),
-                h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
+                    : `${t('affectOther')}${M.c}${t('none')}`) : null,
+                affOn ? h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
                   concerns.length > 0
                     ? `${t('affectConcerns')}${M.c}${concerns.slice(-3).map((c) => c.text.slice(0, 30)).join(M.s)}`
-                    : `${t('affectConcerns')}${M.c}${t('none')}`),
-                h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
-                  `${t('rhythmNow')}${M.c}${(state.rhythm && state.rhythm.rendered) || t('none')}${state.rhythm && state.rhythm.quiet ? t('rhythmQuiet') : ''}`),
-                (() => {
+                    : `${t('affectConcerns')}${M.c}${t('none')}`) : null,
+                rhyOn ? h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
+                  `${t('rhythmNow')}${M.c}${(state.rhythm && state.rhythm.rendered) || t('none')}${state.rhythm && state.rhythm.quiet ? t('rhythmQuiet') : ''}`) : null,
+                pjOn ? (() => {
                   const pj = (state.projects && state.projects.items) || []
                   if (pj.length === 0) return h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } }, `${t('projectsNow')}${M.c}${t('none')}`)
                   return h('div', { style: { marginTop: 10, borderTop: '1px solid rgba(255,255,255,.08)', paddingTop: 8 } },
@@ -1678,7 +1682,7 @@ window.__ModuleLoader__.load({
                       )
                     }),
                   )
-                })(),
+                })() : null,
                 h('div', { style: { fontSize: 12, color: THEME.inkDim, marginTop: 6 } },
                   (() => {
                     const c = state.contact
@@ -1692,7 +1696,7 @@ window.__ModuleLoader__.load({
             // 人性六边形（七宗罪·五毒·六欲·四戒·四贼）：由当前情绪/驱动/生命状态实时算出
             (() => {
               const hm = state.human
-              if (!hm) return null
+              if (!hm || hm.enabled === false) return null
               const top = (list) => (list || []).filter((x) => Number(x.value) >= 0.3).sort((a, b) => b.value - a.value).slice(0, 2)
               const line = (name, list) => {
                 const t2 = top(list)
