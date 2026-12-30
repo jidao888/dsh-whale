@@ -333,7 +333,7 @@ export function apply(ctx, pluginConfig) {
   // DSH 的 HMR 认不出要重载（它看的是入口文件），页面会一直跑旧代码；有这两项，
   // 看 state 就知道「跑的是不是刚 push 的那版」，不用去猜。顺手清掉上次留下的未完成态。
   try {
-    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b14', researchBuild: RESEARCH_BUILD || '(缺)' }
+    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b15', researchBuild: RESEARCH_BUILD || '(缺)' }
     stateStore.schedule()
   } catch {}
 
@@ -4348,7 +4348,8 @@ const indexEvent = (session, event) => {
       const last = Number(stateStore.value.autonomy.lastRunAt) || 0
       if (Date.now() - last < intervalMs) return
       // 睡着了就不产生念头（真会睡：23:00 后或困到 9.5）
-      if (stateStore.value.life && stateStore.value.life.asleep) return
+      // 关掉「小日子」时不再认 asleep：那个值已不是她在按作息睡，别让残值把自主节拍憋死。
+      if (s.agency?.enabled !== false && stateStore.value.life && stateStore.value.life.asleep) return
       // 太久没动的线索自动归档（不占着位置）
       try { archiveStale(stateStore.value.agenda, Date.now()) } catch {}
       // 退避：上一次同类失败还在冷却里就先别动（不狂刷）
@@ -4399,7 +4400,11 @@ const indexEvent = (session, event) => {
           delete stateStore.value.life.careEvents
           if (Array.isArray(ev) && ev.length > 0) log(`whale: 小日子（${ev.join(',')}）困=${Math.round(stateStore.value.life.sleepiness)} 饿=${Math.round(stateStore.value.life.hunger)}`)
         } else {
-          stateStore.value.life = tickLife(stateStore.value.life ?? createLifeState(), Date.now())
+          // 关掉「小日子」：不再按时辰睡/醒，也不再被喂。但要是关的时候她正睡着，
+          // 得先叫醒——否则 life.asleep 永远是 true，自主节拍（asleep 就 return）从此再也不会跑，
+          // 主人发消息也走不到「睡着也会被叫醒」那一句，等于关掉一个开关把她冻在梦里。
+          const cur = stateStore.value.life ?? createLifeState()
+          stateStore.value.life = tickLife(cur.asleep ? wakeUp(cur, Date.now()) : cur, Date.now())
         }
       }
       // 18 层 · 梦境：深夜（23:00 后）或每天一次，只读地做一次离线反思（不写回记忆）

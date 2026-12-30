@@ -237,6 +237,10 @@ console.log('=== 6. 自己琢磨 → 记进小本子，可以追溯 ===')
   check('state 初始化 notebook/research', /notebook: \[\],\n\s+research: null,/.test(src))
   check('提示词用小本子里的想法', /你自己之前琢磨出来的/.test(src) && /notebook \?\? \[\]\)\.filter/.test(src))
   check('renderLife 仍能读（醒/睡）', renderLife(createLifeState(at(10)), at(10)).includes('醒着'))
+  // 关掉「小日子」不能把正睡着的她冻在梦里：asleep 残留 → 自主节拍永远 return / 主人说话也叫不醒。
+  check('关掉小日子：维护节拍把那点 asleep 残值叫醒（wakeUp）', /stateStore\.value\.life = tickLife\(cur\.asleep \? wakeUp\(cur, Date\.now\(\)\) : cur, Date\.now\(\)\)/.test(src))
+  check('关掉小日子：维护节拍不再 careTick（不按时辰睡/醒、不被喂）', /if \(ag\.enabled !== false\) \{\s*\n\s*stateStore\.value\.life = careTick/.test(src))
+  check('关掉小日子：自主节拍的 asleep 门也跟着开关（不再被残值憋死）', /if \(s\.agency\?\.enabled !== false && stateStore\.value\.life && stateStore\.value\.life\.asleep\) return/.test(src))
 }
 
 console.log('')
