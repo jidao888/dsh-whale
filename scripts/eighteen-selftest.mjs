@@ -148,6 +148,11 @@ console.log('=== 6. index.js 接线 ===')
   check('/state 返回 eighteen', /eighteen: \{/.test(src) && /mimosa: mimosaSummary\(/.test(src))
   check('维护节拍里做只读的梦', /stateStore\.value\.dreamLast = dream\(memory\.chunks/.test(src))
   check('碰一碰用 reinforceHits:false（不强化）', /reinforceHits: false/.test(src))
+  // 0.37.124：工具绕过了开关——总开关关了还能种种子/做梦/看星云/记洛希；dream/atlas 子开关也一样。
+  check('whale_garden 看十八层总开关', /const garden = s\.eighteen \?\? \{\}[\s\S]{0,200}?if \(garden\.enabled === false\) return \{ ok: false, error:/.test(src))
+  check('whale_garden 的 dream 看 eighteen.dream', /if \(action === 'dream'\) \{\n\s*if \(garden\.dream === false\) return \{ ok: false, error:/.test(src))
+  check('whale_garden 的 atlas 看 eighteen.atlas', /if \(action === 'atlas'\) \{\n\s*if \(garden\.atlas === false\) return \{ ok: false, error:/.test(src))
+  check('whale_garden 先过总开关再建 mimosa/loci', /if \(garden\.enabled === false\) return[\s\S]{0,160}?const mimosa = stateStore\.value\.mimosa/.test(src))
 }
 
 console.log('')

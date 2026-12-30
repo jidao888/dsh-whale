@@ -333,7 +333,7 @@ export function apply(ctx, pluginConfig) {
   // DSH 的 HMR 认不出要重载（它看的是入口文件），页面会一直跑旧代码；有这两项，
   // 看 state 就知道「跑的是不是刚 push 的那版」，不用去猜。顺手清掉上次留下的未完成态。
   try {
-    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b17', researchBuild: RESEARCH_BUILD || '(缺)' }
+    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b18', researchBuild: RESEARCH_BUILD || '(缺)' }
     stateStore.schedule()
   } catch {}
 
@@ -3211,6 +3211,8 @@ const indexEvent = (session, event) => {
     execute: async (args) => {
       const action = String(args?.action ?? 'seeds')
       const s = settings()
+      const garden = s.eighteen ?? {}
+      if (garden.enabled === false) return { ok: false, error: '十八层记忆总开关没开（设置 → 18 层记忆）' }
       const now = Date.now()
       const mimosa = stateStore.value.mimosa ?? (stateStore.value.mimosa = createMimosa())
       const loci = stateStore.value.loci ?? (stateStore.value.loci = createLoci())
@@ -3234,12 +3236,14 @@ const indexEvent = (session, event) => {
         return { ok: true, hit: hit.map((h) => ({ id: h.id, text: h.text, touched: h.touched })) }
       }
       if (action === 'dream') {
+        if (garden.dream === false) return { ok: false, error: '离线做梦没开（设置 → 18 层记忆 → 离线做梦）' }
         const d = dream(memory.chunks, { now })
         stateStore.value.dreamLast = d
         stateStore.schedule()
         return { ok: true, dream: d }
       }
       if (action === 'atlas') {
+        if (garden.atlas === false) return { ok: false, error: '星云地图没开（设置 → 18 层记忆 → 星云地图）' }
         return { ok: true, atlas: atlasOf(memory.chunks, now) }
       }
       if (action === 'loci_list') {
