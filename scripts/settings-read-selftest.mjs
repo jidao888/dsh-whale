@@ -92,6 +92,11 @@ check('QQ 收到的每条、发回的每条都过 autoMemoryOn', /if \(autoMemor
 check('自己琢磨、翻到的东西走 autoMemoryOn', /if \(autoMemoryOn\(\)\) memory\.add\(\{ sessionId: 'whale:musings'/.test(idx) && /if \(autoMemoryOn\(\)\) memory\.add\(\{ sessionId: 'whale:saw'/.test(idx))
 check('显式 whale_remember / POST /remember 仍不看开关（用户明确要记的照记）', /const added = memory\.add\(\{\n        sessionId: 'whale-notes'/.test(idx) && /const added = memory\.add\(\{ sessionId: 'whale-notes'/.test(idx))
 
+// 0.37.122：以前 indexEvent 开头 `if (!settings().memory.enabled) return` 把情绪/学习/成长/共情/牵挂/联系/含羞草
+// 一起关死了——「启用记忆」的说明只是「启用记忆」，别的子系统各有各的开关。
+check('indexEvent 不再整段 return（memory 关了别的子系统照跑）', !/const indexEvent = \(session, event\) => \{\n\s*if \(!settings\(\)\.memory\.enabled\) return/.test(idx))
+check('user / assistant 两条 memory.add 都过 autoMemoryOn', /if \(autoMemoryOn\(\)\) memory\.add\(\{ sessionId, seq: Number\(event\.seq\) \|\| 0, time: Number\(event\.time\) \|\| Date\.now\(\), role, text \}\)/.test(idx) && (idx.match(/if \(autoMemoryOn\(\)\) memory\.add\(\{ sessionId, seq: Number\(event\.seq\)/g) || []).length === 2)
+check('情绪 / 成长 / 学习 / 共情 / 联系 / 含羞草 仍在 indexEvent 里各自看开关', /if \(settings\(\)\.mood\.enabled\)/.test(idx) && /if \(settings\(\)\.enabled && settings\(\)\.growth\?\.enabled !== false\)/.test(idx) && /learnFrom\(text, \{ sessionId, seq: Number\(event\.seq\) \|\| 0, source: 'chat' \}\)/.test(idx) && /if \(settings\(\)\.affect\?\.enabled !== false\)/.test(idx) && /if \(settings\(\)\.contact\?\.enabled !== false\)/.test(idx) && /if \(settings\(\)\.eighteen\?\.enabled !== false\)/.test(idx))
 console.log('')
 console.log(`通过 ${pass}，失败 ${fail}`)
 if (fail > 0) { for (const f of failures) console.log('  - ' + f); process.exit(1) }

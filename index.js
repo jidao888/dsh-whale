@@ -333,7 +333,7 @@ export function apply(ctx, pluginConfig) {
   // DSH 的 HMR 认不出要重载（它看的是入口文件），页面会一直跑旧代码；有这两项，
   // 看 state 就知道「跑的是不是刚 push 的那版」，不用去猜。顺手清掉上次留下的未完成态。
   try {
-    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b16', researchBuild: RESEARCH_BUILD || '(缺)' }
+    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b17', researchBuild: RESEARCH_BUILD || '(缺)' }
     stateStore.schedule()
   } catch {}
 
@@ -1402,7 +1402,8 @@ const isInjectedSource = (event) => {
     /** 「启用记忆」关了就不自动往索引里写：QQ 对话、自己琢磨、翻到的东西、学到的条目都不进。显式调 whale_remember / POST /remember 仍按用户要求写。 */
   const autoMemoryOn = () => settings().memory?.enabled !== false
 const indexEvent = (session, event) => {
-    if (!settings().memory.enabled) return
+    // 注意：「启用记忆」只管写不写索引——不能整段 return，不然情绪/学习/成长/共情/牵挂/联系/含羞草这些
+    // 各自有开关的子系统全都被这一个开关连带关死。原来这里就是整段 return（0.37.122 才拆开）。
     const role = roleOfEventType(event?.type)
     if (role === null) return
     const text = extractMessageText(event.data)
@@ -1422,7 +1423,7 @@ const indexEvent = (session, event) => {
     if (isWorkDirectiveEvent(event)) return
     // 来源不是主人：DSH 的压缩摘要/上下文/提醒/目标轮等，一律不当主人说话。
     if (isInjectedSource(event)) return
-    memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
+    if (autoMemoryOn()) memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
       lastUserBySession.set(sessionId, text)
       lastActiveSessionId = sessionId
       // 用户的话推动情绪
@@ -1480,7 +1481,7 @@ const indexEvent = (session, event) => {
       }
     } else {
       // assistant 的消息照常进记忆（用于跨会话回忆）
-      memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
+      if (autoMemoryOn()) memory.add({ sessionId, seq: Number(event.seq) || 0, time: Number(event.time) || Date.now(), role, text })
       // 注意：不再把助手输出发回 QQ。QQ 走自己的对话通道（answerQq），编程会话的碎碎念不该发到 QQ。
     }
   }
