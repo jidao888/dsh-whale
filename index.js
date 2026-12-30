@@ -333,7 +333,7 @@ export function apply(ctx, pluginConfig) {
   // DSH 的 HMR 认不出要重载（它看的是入口文件），页面会一直跑旧代码；有这两项，
   // 看 state 就知道「跑的是不是刚 push 的那版」，不用去猜。顺手清掉上次留下的未完成态。
   try {
-    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b15', researchBuild: RESEARCH_BUILD || '(缺)' }
+    stateStore.value.runtime = { loadedVersion, loadedAt: Date.now(), build: 'b16', researchBuild: RESEARCH_BUILD || '(缺)' }
     stateStore.schedule()
   } catch {}
 
@@ -652,7 +652,7 @@ if (stateStore.value.upgrades._pulling === true && !pullLocked(stateStore.value.
   /** 拼「自己此刻是谁」的提示词片段：人格/成长/情绪/生命/人性/回忆。QQ、自己琢磨、主动说话共用。 */
   const selfParts = (memoryLine = '') => {
     let humanText = ''
-    try { if (settings().human?.enabled !== false) humanText = renderHumanity(humanityOf(decayState(stateStore.value.emotion), stateStore.value.life)) } catch {}
+    try { if (settings().human?.enabled !== false) humanText = renderHumanity(humanityOf(emotionView(), stateStore.value.life)) } catch {}
     return { persona: personaText(), growth: growthText(), mood: moodText(), life: lifeText(), human: humanText, memory: memoryLine }
   }
 
@@ -663,7 +663,7 @@ if (stateStore.value.upgrades._pulling === true && !pullLocked(stateStore.value.
   const chatParts = (memoryLine = '') => {
     let humanText = ''
     try {
-      if (settings().human?.enabled !== false) humanText = renderHumanity(humanityOf(decayState(stateStore.value.emotion), { hunger: 0, sleepiness: 0 }))
+      if (settings().human?.enabled !== false) humanText = renderHumanity(humanityOf(emotionView(), { hunger: 0, sleepiness: 0 }))
     } catch {}
     return { persona: personaText(), growth: growthText(), mood: moodText(), human: humanText, memory: memoryLine }
   }
@@ -1622,6 +1622,11 @@ const indexEvent = (session, event) => {
    * 这是「经历 → 人格」最轻的一步，不覆盖用户写的人格文本。
    */
   const emotionAt = (now = Date.now()) => {
+    // 「情绪会变」关着：不衰减、不叠成长底色，原样返回——不然体检、提示词、工具每读一次
+    // 就替她改一次情绪，关掉开关反倒照旧在变。
+    const sc = settings()
+    // 时间戳按现在读，但不写回：开着以后不会把关掉的这段一股东风补衰减回来。
+    if (!sc.enabled || sc.mood?.enabled === false) return { ...stateStore.value.emotion, at: now }
     const state = decayState(stateStore.value.emotion, now)
     const shift = settings().enabled && settings().growth?.enabled !== false ? baselineShift(stateStore.value.growth, settings().growth) : {}
     for (const [key, delta] of Object.entries(shift)) {
@@ -1629,6 +1634,12 @@ const indexEvent = (session, event) => {
       else if (state.drives && key in state.drives) state.drives[key] = Math.max(0, Math.min(1, Number(state.drives[key]) + delta))
     }
     return state
+  }
+
+  /** 只读的情绪视图（不给提示词注入、不加成长底色）：关掉「情绪会变」时冻结在当前值。 */
+  const emotionView = (now = Date.now()) => {
+    const sc = settings()
+    return !sc.enabled || sc.mood?.enabled === false ? { ...stateStore.value.emotion, at: now } : decayState(stateStore.value.emotion, now)
   }
 
   const moodText = () => {
@@ -2055,7 +2066,7 @@ const indexEvent = (session, event) => {
   disposers.push(ctx.systemPrompt.context({ name: 'whale/growth', order: 125, text: () => growthText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/affect', order: 130, text: () => affectText() }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/rhythm', order: 135, text: () => rhythmText() }))
-  disposers.push(ctx.systemPrompt.context({ name: 'whale/human', order: 138, text: () => { try { if (settings().human?.enabled === false) return ''; return renderHumanity(humanityOf(decayState(stateStore.value.emotion), stateStore.value.life)) } catch { return '' } } }))
+  disposers.push(ctx.systemPrompt.context({ name: 'whale/human', order: 138, text: () => { try { if (settings().human?.enabled === false) return ''; return renderHumanity(humanityOf(emotionView(), stateStore.value.life)) } catch { return '' } } }))
   disposers.push(ctx.systemPrompt.context({ name: 'whale/lifecycle', order: 170, text: () => lifecycleText() }))
   disposers.push(ctx.systemPrompt.context({
     name: 'whale/garden',
@@ -3300,7 +3311,7 @@ const indexEvent = (session, event) => {
 
     if (method === 'GET' && route === '/state') {
       try {
-      const emotion = decayState(stateStore.value.emotion)
+      const emotion = emotionView()
       sendJson(res, 200, {
         ok: true,
         settings: settings(),
@@ -3321,7 +3332,7 @@ const indexEvent = (session, event) => {
           otherLabels: OTHER_LABELS,
         },
         // 人性六边形（七宗罪·五毒·六欲·四戒·四贼）：由当前情绪/驱动/生命状态实时算出
-        human: (() => { try { return { enabled: settings().human?.enabled !== false, ...humanityView(humanityOf(decayState(stateStore.value.emotion), stateStore.value.life)) } } catch { return null } })(),
+        human: (() => { try { return { enabled: settings().human?.enabled !== false, ...humanityView(humanityOf(emotionView(), stateStore.value.life)) } } catch { return null } })(),
         concerns: {
           total: Array.isArray(stateStore.value.concerns?.items) ? stateStore.value.concerns.items.length : 0,
           pending: pendingConcerns(stateStore.value.concerns, Date.now(), { staleDays: 0 }),

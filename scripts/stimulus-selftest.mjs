@@ -123,6 +123,13 @@ console.log('=== 4. 启动清理：已入库的系统注入块要被清掉 ===')
 }
 
 console.log('')
+console.log('=== 5. 关掉「情绪会变」：读情绪不再顺手改它（0.37.121） ===')
+// 关掉以后 emotionAt 原来照样 decayState + 成长底色，体检（每 10 分钟）、提示词、/state、工具每读一次就改一次。
+check('emotionAt：mood.enabled 关了就直接返回原状态（不衰减、不叠底色；时间戳取现在，解除后不补衰减）', /if \(!sc\.enabled \|\| sc\.mood\?\.enabled === false\) return \{ \.\.\.stateStore\.value\.emotion, at: now \}/.test(src))
+check('/state 的路由读走 emotionView：mood 关了冻结、不写回', /const emotionView = \(now = Date\.now\(\)\) => \{[\s\S]{0,260}?sc\.mood\?\.enabled === false \? \{ \.\.\.stateStore\.value\.emotion, at: now \} : decayState\(stateStore\.value\.emotion, now\)/.test(src) && /const emotion = emotionView\(\)/.test(src))
+check('人味/共情读的也是 emotionView（关掉情绪会变后不再偷衰减）', (src.match(/humanityOf\(emotionView\(\)/g) || []).length >= 3 && !/humanityOf\(decayState\(stateStore\.value\.emotion/.test(src))
+check('开着时仍走 decayState（emotionAt 里那行还在）', /const state = decayState\(stateStore\.value\.emotion, now\)/.test(src))
+console.log('')
 if (fail > 0) {
   console.log(`失败 ${fail} 项：`)
   for (const f of failures) console.log('  - ' + f)
