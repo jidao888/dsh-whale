@@ -168,6 +168,8 @@ console.log('=== 6. index.js 接线检查 ===')
   check('import projects', (src.includes("from './src/projects.js'") || src.includes("loadSrc('projects.js')")))
   check('import contact', (src.includes("from './src/contact.js'") || src.includes("loadSrc('contact.js')")))
   check('注册 whale_project 工具', src.includes("name: 'whale_project'"))
+  // 0.37.125：关掉「跨日项目」以后 whale_project 工具照样能开项目/推进阶段——它从来没看这个开关。
+  check('whale_project 看 projects.enabled（关了直接拒，连 list 都不干活）', /if \(settings\(\)\.projects\?\.enabled === false\) return \{ ok: false, error: '跨日项目没开/.test(src))
   check('提示词注册 whale/lifecycle', /name: 'whale\/lifecycle'/.test(src))
   check('用户消息记录 recordIncoming', /recordIncoming\(stateStore\.value\.contact/.test(src))
   check('chat send 有 canContact 门禁', /canContact\(stateStore\.value\.contact/.test(src))
